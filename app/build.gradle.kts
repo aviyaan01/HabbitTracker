@@ -45,6 +45,19 @@ android {
     }
 }
 
+tasks.register<Copy>("syncWebAssets") {
+    description = "Automatically sync web files into Android assets before build"
+    from(rootDir) {
+        include("index.html", "login.html", "sw.js", "manifest.json", "icon-192.png", "icon-512.png")
+    }
+    into(file("src/main/assets"))
+}
+
+tasks.named("preBuild") {
+    dependsOn("syncWebAssets")
+}
+
+
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)

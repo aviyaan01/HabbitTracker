@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "sync:android": "node -e \"const fs=require('fs'); ['index.html','login.html','sw.js','manifest.json','icon-192.png','icon-512.png'].forEach(f=>fs.existsSync(f)&&fs.copyFileSync(f,'app/src/main/assets/'+f)); console.log('Assets synced to Android app/src/main/assets');\""
   },
   "dependencies": {
     "cors": "^2.8.5",

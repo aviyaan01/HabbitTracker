@@ -6047,6 +6047,11 @@
               console.warn('Could not fetch server config:', cfgErr);
             }
 
+            // Fallback for static hosting (Netlify, Vercel, GitHub Pages)
+            if (!clientId) {
+              clientId = '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com';
+            }
+
             if (!clientId) {
               showToast('ℹ️ Please configure GOOGLE_CLIENT_ID in your .env file to activate Google Sign-In.');
               return;

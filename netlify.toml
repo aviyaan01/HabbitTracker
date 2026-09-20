@@ -1,6 +1,5 @@
-# Netlify configuration for root repository
+# Netlify configuration when habit-tracker-full is deployed directly
 [build]
-  base = "habit-tracker-full"
   publish = "."
 
 [[redirects]]

@@ -21,33 +21,26 @@ This repository contains the full codebase, documentation, backend, and Android 
 ## 🗂️ Workspace Architecture
 
 ```
-habit-tracker-complete (3)/
+HabbitTracker/                      # Single Unified Project (Android Studio + Web + Backend)
 │
-├── habit-tracker-full/             # Web App, PWA, Backend, & Documentation
-│   ├── index.html                  # Core single-page PWA application (HTML5/CSS3/Vanilla JS)
-│   ├── habit_tracker_preview.html  # Standalone browser preview file
-│   ├── manifest.json               # Web App Manifest for mobile installation
-│   ├── sw.js                       # Service Worker for offline asset caching
-│   ├── server.js                   # Lightweight Express.js backend server for Auth & Data Sync
-│   ├── package.json                # Dependencies for backend server & tools
-│   ├── convert_docs.js             # Automation script to convert Markdown docs to HTML/Word format
-│   ├── icon-192.png / icon-512.png # Application branding assets
-│   ├── README.txt                  # Quick deployment guide
-│   ├── details.txt                 # Technical features breakdown
-│   └── docs/                       # Complete specification document suite
-│       ├── 1_PRD_Product_Requirements_Document.md (.docx)
-│       ├── 2_TRD_Technical_Requirements_Document.md (.docx)
-│       ├── 3_App_Document_Flow.md (.docx)
-│       ├── 4_UIUX_Design_Brief.md (.docx)
-│       ├── 5_Backend_Schema_Document.md (.docx)
-│       └── 6_Implementation_Plan.md (.docx)
-│
-├── habit-tracker-android/          # Native Android Wrapper Project
-│   ├── app/src/main/
-│   │   ├── java/com/example/habittracker/MainActivity.kt  # WebView Kotlin container
-│   │   └── assets/                                         # Bundled web assets (index.html, sw.js, etc.)
-│   └── build.gradle.kts            # Android build configuration
-│
+├── app/                            # Android Application Module (Jetpack Compose / WebView wrapper)
+│   ├── src/main/java/              # Kotlin source files (MainActivity.kt, etc.)
+│   ├── src/main/res/               # Android resources (icons, strings, themes)
+│   ├── src/main/assets/            # Bundled web assets (auto-synced during Gradle build)
+│   └── build.gradle.kts            # Android module build configuration (with auto-sync task)
+├── build.gradle.kts                # Android root project build configuration
+├── settings.gradle.kts             # Android project settings (rootProject.name = "HabbitTracker")
+├── gradlew / gradlew.bat           # Gradle wrapper scripts
+├── gradle/                         # Gradle wrapper & version catalog (libs.versions.toml)
+├── index.html                      # Core single-page PWA application (HTML5/CSS3/Vanilla JS)
+├── login.html                      # Login & authentication interface
+├── admin.html                      # Admin portal
+├── manifest.json                   # Web App Manifest for mobile installation
+├── sw.js                           # Service Worker for offline asset caching
+├── server.js                       # Lightweight Express.js backend server for Auth & Data Sync
+├── package.json                    # Backend dependencies & npm scripts ("start", "sync:android")
+├── icon-192.png / icon-512.png     # Application branding assets
+├── docs/                           # Complete specification document suite
 ├── README.md                       # Project overview (This document)
 ├── PROJECT_SUMMARY.md              # Detailed implementation summary (Bangla)
 └── FUTURE_WORK.md                  # Comprehensive Future Roadmap & Upcoming Features Document
@@ -57,7 +50,7 @@ habit-tracker-complete (3)/
 
 ## 🛠️ Key Components & What Has Been Implemented
 
-### 1. Web & PWA App (`habit-tracker-full/index.html`)
+### 1. Web & PWA App (`index.html`)
 - **Ember & Tide Nocturnal Luxury Design System:** Roasted charcoal canvas (`#120E0C`), Smoked quartz glass cards (`rgba(30, 24, 20, 0.72)` with 24px blur), Cream text (`#FBF3EA`), Warm muted labels (`#A8988A`), Ember streak flame & primary actions (`#FF5A36`), Tide teal AI & Pro accents (`#1FC2B0`), Marigold rewards/milestones (`#FFC145`), Crimson red alerts (`#E63960`), and Pro gradient (`linear-gradient(135deg, #1FC2B0 0%, #0EA5E9 52%, #7C3AED 100%)`).
 - **Typography:** Google Fonts *Plus Jakarta Sans* (UI headings/body) and *JetBrains Mono* (metrics/timestamps).
 - **Habit Tracking Core:**

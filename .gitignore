@@ -36,12 +36,20 @@ yarn-error.log*
 **/*.log
 
 # Android Build & Local Properties
-**/habit-tracker-android/.gradle/
-**/habit-tracker-android/build/
-**/habit-tracker-android/*/build/
-**/habit-tracker-android/local.properties
-**/habit-tracker-android/.cxx/
+.gradle/
+**/.gradle/
+build/
+**/build/
+app/build/
+local.properties
+**/local.properties
+.cxx/
+**/.cxx/
+.kotlin/
+**/.kotlin/
+*.apk
 **/*.apk
+*.aab
 **/*.aab
 
 # OS & IDE Files
