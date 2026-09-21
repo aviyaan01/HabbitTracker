@@ -2724,68 +2724,124 @@
       box-shadow: 0 0 8px rgba(255, 90, 54, 0.4);
     }
 
-    /* ===== HEATMAP ANALYTICS ===== */
+    /* ===== HEATMAP ANALYTICS (CODEFORCES STYLE) ===== */
     .heatmap-container {
       overflow-x: auto;
-      padding-bottom: 10px;
+      padding-bottom: 8px;
       -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 90, 54, 0.35) transparent;
+      border-radius: 8px;
+    }
+
+    .heatmap-container::-webkit-scrollbar {
+      height: 6px;
+    }
+
+    .heatmap-container::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: 4px;
+    }
+
+    .heatmap-container::-webkit-scrollbar-thumb {
+      background: rgba(255, 90, 54, 0.3);
+      border-radius: 4px;
+    }
+
+    .heatmap-container::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 90, 54, 0.6);
     }
 
     .heatmap-grid {
       display: flex;
-      gap: 4px;
+      gap: 3.5px;
       width: max-content;
     }
 
     .heatmap-col {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3.5px;
+      width: 12px;
     }
 
     .heatmap-cell {
-      width: 14px;
-      height: 14px;
-      border-radius: 3px;
-      transition: all .2s ease;
+      width: 12px;
+      height: 12px;
+      border-radius: 2.5px;
+      transition: transform .15s ease, box-shadow .15s ease;
+      cursor: pointer;
+      box-sizing: border-box;
     }
 
     .heatmap-cell:hover {
-      transform: scale(1.3);
+      transform: scale(1.35);
       z-index: 10;
       position: relative;
-      box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 0 10px rgba(255, 90, 54, 0.7);
     }
 
     .heatmap-cell.level-0 {
-      background: rgba(251, 243, 234, 0.04);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.05);
     }
 
     .heatmap-cell.level-1 {
-      background: rgba(255, 90, 54, 0.25);
+      background: rgba(255, 90, 54, 0.28);
     }
 
     .heatmap-cell.level-2 {
-      background: rgba(255, 90, 54, 0.5);
+      background: rgba(255, 90, 54, 0.52);
     }
 
     .heatmap-cell.level-3 {
-      background: rgba(255, 90, 54, 0.75);
+      background: rgba(255, 90, 54, 0.78);
     }
 
     .heatmap-cell.level-4 {
       background: #FF5A36;
-      box-shadow: 0 0 8px rgba(255, 90, 54, 0.6);
+      box-shadow: 0 0 8px rgba(255, 90, 54, 0.65);
+    }
+
+    .cf-summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      margin-bottom: 14px;
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .cf-stat-val {
+      color: var(--ink);
+      font-weight: 800;
+    }
+
+    .cf-stat-accent {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .cf-stat-gold {
+      color: var(--gold);
+      font-weight: 700;
     }
 
     .heatmap-months {
       display: flex;
-      gap: 4px;
       font-family: var(--mono);
       font-size: 9.5px;
       color: var(--muted);
-      margin-bottom: 6px;
-      padding-left: 0;
+      margin-bottom: 5px;
+      height: 14px;
+      position: relative;
+      user-select: none;
     }
 
     .heatmap-legend {
@@ -2800,7 +2856,7 @@
 
     .heatmap-legend-cells {
       display: flex;
-      gap: 4px;
+      gap: 3.5px;
     }
 
     .insight-grid {
@@ -8479,49 +8535,165 @@
         }
 
         // =============================================
-        // HEATMAP ANALYTICS RENDER
+        // HEATMAP ANALYTICS RENDER (CODEFORCES STYLE)
         // =============================================
+        window.showHeatmapDetail = function(friendlyDate, doneCount, totalCount, pct) {
+          if (doneCount > 0) {
+            showToast(`🔥 ${friendlyDate}: ${doneCount} of ${totalCount} habit${totalCount > 1 ? 's' : ''} completed (${pct}%)`);
+          } else {
+            showToast(`📅 ${friendlyDate}: No habits completed`);
+          }
+        };
+
         function renderAnalytics() {
           if (habits.length === 0) {
             return `<div class="card section" id="profile-progress-section" style="scroll-margin-top:24px;">
       <div class="empty-state-box" style="padding:48px 16px;">
         <div class="empty-state-icon">📊</div>
         <div class="empty-state-title">No Habit Analytics Yet</div>
-        <div class="empty-state-desc">Your 52-week activity heatmap, weekly consistency trends, and peak performance days will appear here once you begin logging habits.</div>
+        <div class="empty-state-desc">Your 53-week activity calendar, consistency streaks, and peak performance days will appear here once you begin logging habits.</div>
         <button class="empty-state-btn" onclick="setTab('daily')">⚡ Start Your First Habit</button>
       </div>
     </div>`;
           }
 
-          // Build 52-week heatmap (GitHub style)
+          // Build 53-week calendar aligned from Monday to Sunday (Codeforces / GitHub style)
           const today = new Date();
-          const heatmapDays = [];
-          for (let i = 363; i >= 0; i--) {
-            const d = new Date(today); d.setDate(d.getDate() - i);
-            const ds = fmtDate(d);
-            const pct = dayPercent(ds);
-            let level = 0;
-            if (pct > 0) level = 1;
-            if (pct >= 33) level = 2;
-            if (pct >= 66) level = 3;
-            if (pct >= 90) level = 4;
-            heatmapDays.push({ ds, pct, level, d });
-          }
+          const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+          const todayDow = (today.getDay() + 6) % 7; // 0=Mon, ..., 6=Sun
+          const endOfWeek = new Date(today.getFullYear(), today.getMonth(), today.getDate() + (6 - todayDow));
+          const startDate = new Date(endOfWeek.getFullYear(), endOfWeek.getMonth(), endOfWeek.getDate() - (53 * 7) + 1);
 
-          // Group into weeks (columns of 7)
+          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const monthSlots = [];
+          let lastLabeledMonth = -1;
+          let lastLabeledWeek = -99;
+
+          let yearTotalDone = 0;
+          let activeDays = 0;
+          const dayRecords = [];
           const weeks = [];
-          for (let i = 0; i < heatmapDays.length; i += 7) {
-            weeks.push(heatmapDays.slice(i, i + 7));
+
+          for (let w = 0; w < 53; w++) {
+            const weekStart = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + w * 7);
+
+            // Check month label for this week
+            let monthToLabel = null;
+            for (let d = 0; d < 7; d++) {
+              const cur = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + d);
+              if (cur.getDate() === 1) {
+                monthToLabel = cur.getMonth();
+                break;
+              }
+            }
+            if (w === 0 && monthToLabel === null) {
+              const daysInMonth = new Date(weekStart.getFullYear(), weekStart.getMonth() + 1, 0).getDate();
+              if (daysInMonth - weekStart.getDate() >= 14) {
+                monthToLabel = weekStart.getMonth();
+              }
+            }
+
+            if (monthToLabel !== null && monthToLabel !== lastLabeledMonth && (w - lastLabeledWeek) >= 3) {
+              monthSlots.push(months[monthToLabel]);
+              lastLabeledMonth = monthToLabel;
+              lastLabeledWeek = w;
+            } else {
+              monthSlots.push('');
+            }
+
+            // Build 7 days in this week column (Mon..Sun)
+            const weekDays = [];
+            for (let d = 0; d < 7; d++) {
+              const cur = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + d);
+              const isFuture = cur > todayMidnight;
+              const ds = fmtDate(cur);
+              const friendlyDate = cur.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+              if (isFuture) {
+                weekDays.push({ isFuture: true, ds, friendlyDate });
+              } else {
+                const dayCompletions = (completions[ds] && typeof completions[ds] === 'object') ? Object.values(completions[ds]).filter(Boolean).length : 0;
+                const list = scheduledHabits(ds);
+                const scheduledDone = list.filter(h => isDone(ds, h.id)).length;
+                const doneCount = Math.max(dayCompletions, scheduledDone);
+                const totalCount = Math.max(list.length, doneCount);
+                const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : (doneCount > 0 ? 100 : 0);
+
+                let level = 0;
+                if (doneCount > 0) {
+                  if (pct < 34) level = 1;
+                  else if (pct < 67) level = 2;
+                  else if (pct < 100) level = 3;
+                  else level = 4;
+                }
+
+                yearTotalDone += doneCount;
+                if (doneCount > 0) activeDays++;
+
+                const rec = { isFuture: false, ds, friendlyDate, doneCount, totalCount, pct, level, cur };
+                weekDays.push(rec);
+                dayRecords.push(rec);
+              }
+            }
+            weeks.push(weekDays);
           }
 
+          // Longest streak and current streak in the year
+          let longestStreak = 0;
+          let runStreak = 0;
+          for (let i = 0; i < dayRecords.length; i++) {
+            if (dayRecords[i].doneCount > 0) {
+              runStreak++;
+              if (runStreak > longestStreak) longestStreak = runStreak;
+            } else {
+              runStreak = 0;
+            }
+          }
+
+          let currentStreak = 0;
+          let startIdx = dayRecords.length - 1;
+          if (dayRecords[startIdx] && dayRecords[startIdx].doneCount === 0 && dayRecords.length > 1) {
+            startIdx = dayRecords.length - 2;
+          }
+          for (let i = startIdx; i >= 0; i--) {
+            if (dayRecords[i].doneCount > 0) currentStreak++;
+            else break;
+          }
+
+          // Month header HTML
+          const monthHeaderHtml = monthSlots.map(m => `
+            <div style="width:12px;margin-right:3.5px;position:relative;flex-shrink:0;">
+              ${m ? `<span style="position:absolute;left:0;top:0;white-space:nowrap;font-weight:700;color:var(--muted);font-size:9.5px;">${m}</span>` : ''}
+            </div>
+          `).join('');
+
+          // 53 Columns HTML
           const heatmapHtml = weeks.map(week => `
-    <div class="heatmap-col">
-      ${week.map(day => `<div class="heatmap-cell level-${day.level}" title="${day.ds}: ${day.pct}%" aria-label="${day.ds} ${day.pct}%"></div>`).join('')}
-    </div>`).join('');
+            <div class="heatmap-col">
+              ${week.map(day => {
+                if (day.isFuture) {
+                  return `<div class="heatmap-cell" style="opacity:0;pointer-events:none;"></div>`;
+                }
+                const label = day.doneCount > 0 
+                  ? `${day.doneCount} habit${day.doneCount > 1 ? 's' : ''} completed on ${day.friendlyDate} (${day.pct}%)` 
+                  : `No habits completed on ${day.friendlyDate}`;
+                return `<div class="heatmap-cell level-${day.level}" 
+                  title="${label}" 
+                  aria-label="${label}" 
+                  onclick="showHeatmapDetail('${day.friendlyDate}', ${day.doneCount}, ${day.totalCount}, ${day.pct})"></div>`;
+              }).join('')}
+            </div>
+          `).join('');
+
+          // Auto-scroll to latest week after render
+          setTimeout(() => {
+            const el = document.getElementById('profile-heatmap-container');
+            if (el) el.scrollLeft = el.scrollWidth;
+          }, 60);
 
           // Best/worst days analysis
           const dayAverages = DAY_NAMES.map(dayName => {
-            const dayDates = heatmapDays.filter(d => DAY_NAMES[(d.d.getDay() + 6) % 7] === dayName);
+            const dayDates = dayRecords.filter(d => DAY_NAMES[(d.cur.getDay() + 6) % 7] === dayName);
             const avg = dayDates.length ? Math.round(dayDates.reduce((s, d) => s + d.pct, 0) / dayDates.length) : 0;
             return { day: dayName, avg };
           });
@@ -8537,20 +8709,69 @@
 
           return `
     <div class="card section" id="profile-progress-section" style="scroll-margin-top:24px;">
-      <h2 class="stitle">📊 Habit Progress &amp; Heatmap — Last 52 Weeks</h2>
-      <div class="heatmap-container">
-        <div class="heatmap-grid">${heatmapHtml}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 class="stitle" style="margin:0;display:flex;align-items:center;gap:8px;">
+          <span>📊</span> Habit Activity Calendar
+        </h2>
+        <span style="font-family:var(--mono);font-size:10.5px;color:var(--muted);background:rgba(255,255,255,0.04);padding:3px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.08);">Last 53 Weeks</span>
       </div>
-      <div class="heatmap-legend">
-        <span>Less</span>
-        <div class="heatmap-legend-cells">
-          <div class="heatmap-cell level-0" style="width:13px;height:13px;border-radius:3px;"></div>
-          <div class="heatmap-cell level-1" style="width:13px;height:13px;border-radius:3px;"></div>
-          <div class="heatmap-cell level-2" style="width:13px;height:13px;border-radius:3px;"></div>
-          <div class="heatmap-cell level-3" style="width:13px;height:13px;border-radius:3px;"></div>
-          <div class="heatmap-cell level-4" style="width:13px;height:13px;border-radius:3px;"></div>
+
+      <!-- Codeforces-style Activity Summary Bar -->
+      <div class="cf-summary-bar">
+        <div><span class="cf-stat-val">${yearTotalDone}</span> habits completed in the last year</div>
+        <div style="opacity:0.35;">•</div>
+        <div><span class="cf-stat-accent">${activeDays}</span> active days</div>
+        <div style="opacity:0.35;">•</div>
+        <div>Longest streak: <span class="cf-stat-gold">${longestStreak} days</span></div>
+        <div style="opacity:0.35;">•</div>
+        <div>Current streak: <span class="cf-stat-accent">${currentStreak} days</span></div>
+      </div>
+
+      <!-- Scrollable Calendar Area -->
+      <div class="heatmap-container" id="profile-heatmap-container">
+        <div style="width:max-content;padding:4px 2px;">
+          <!-- Months Header Row -->
+          <div style="display:flex;margin-left:28px;margin-bottom:6px;height:14px;position:relative;pointer-events:none;">
+            ${monthHeaderHtml}
+          </div>
+
+          <!-- Calendar Body: Left Weekdays + 53 Columns Grid -->
+          <div style="display:flex;gap:6px;align-items:flex-start;">
+            <!-- Weekday Labels (Mon, Wed, Fri) aligned to cells -->
+            <div style="display:flex;flex-direction:column;gap:3.5px;width:22px;font-family:var(--mono);font-size:9px;color:var(--muted);text-align:right;user-select:none;padding-top:1px;">
+              <div style="height:12px;line-height:12px;">Mon</div>
+              <div style="height:12px;line-height:12px;"></div>
+              <div style="height:12px;line-height:12px;">Wed</div>
+              <div style="height:12px;line-height:12px;"></div>
+              <div style="height:12px;line-height:12px;">Fri</div>
+              <div style="height:12px;line-height:12px;"></div>
+              <div style="height:12px;line-height:12px;"></div>
+            </div>
+
+            <!-- Heatmap Grid -->
+            <div class="heatmap-grid">
+              ${heatmapHtml}
+            </div>
+          </div>
         </div>
-        <span>More</span>
+      </div>
+
+      <!-- Legend & Tip -->
+      <div class="heatmap-legend" style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-family:var(--mono);font-size:10px;color:var(--muted);">
+        <div style="font-size:10px;color:var(--muted);display:flex;align-items:center;gap:4px;">
+          <span>💡</span> Tap any square to view details
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span>Less</span>
+          <div class="heatmap-legend-cells">
+            <div class="heatmap-cell level-0" style="width:12px;height:12px;border-radius:2.5px;"></div>
+            <div class="heatmap-cell level-1" style="width:12px;height:12px;border-radius:2.5px;"></div>
+            <div class="heatmap-cell level-2" style="width:12px;height:12px;border-radius:2.5px;"></div>
+            <div class="heatmap-cell level-3" style="width:12px;height:12px;border-radius:2.5px;"></div>
+            <div class="heatmap-cell level-4" style="width:12px;height:12px;border-radius:2.5px;"></div>
+          </div>
+          <span>More</span>
+        </div>
       </div>
     </div>
     <div class="card section">
@@ -10092,11 +10313,6 @@
               </h2>
               <p>Member of HabbitTracker • Local-First &amp; Privacy-First</p>
               <div class="profile-badge-row">
-                <span class="badge-plan ${isPro() ? 'pro' : 'free'}">${isPro() ? 'Pro Tier' : 'Standard Edition'}</span>
-                <span class="badge-server ${syncStatus === 'synced' ? 'online' : 'offline'}">
-                  <span style="width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;"></span>
-                  ${syncStatus === 'synced' ? 'Local-First Protected' : syncStatus === 'pending' ? 'Syncing...' : 'Offline'}
-                </span>
                 ${displayBlood}
                 <span class="badge-plan" style="background:rgba(255,114,82,0.12);color:var(--ember);border:1px solid rgba(255,114,82,0.3);cursor:pointer;" onclick="document.getElementById('profile-friends-section').scrollIntoView({behavior:'smooth'})" title="View Friends & Partners">👥 ${cachedFriends.length} ${cachedFriends.length === 1 ? 'Friend' : 'Friends'}</span>
               </div>
