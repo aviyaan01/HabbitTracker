@@ -2861,6 +2861,129 @@
       gap: 3.5px;
     }
 
+    /* ===== ALARM & 30s RINGTONE CUSTOMIZER MODAL ===== */
+    .ringtone-preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .ringtone-preset-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all .2s ease;
+      user-select: none;
+    }
+    .ringtone-preset-card:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 90, 54, 0.4);
+    }
+    .ringtone-preset-card.active {
+      background: rgba(255, 90, 54, 0.12);
+      border-color: var(--ember);
+      box-shadow: 0 0 12px rgba(255, 90, 54, 0.25);
+    }
+    .ringtone-preset-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .ringtone-preset-desc {
+      font-size: 9.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    
+    /* Instagram Story Style 30s Waveform Scrubber */
+    .insta-audio-selector {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid rgba(255, 90, 54, 0.35);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+      position: relative;
+    }
+    .waveform-track-wrap {
+      position: relative;
+      height: 46px;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      margin-bottom: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .waveform-bars-container {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      width: 100%;
+      height: 100%;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .waveform-bar {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 2px;
+      min-width: 2px;
+      max-width: 5px;
+    }
+    .waveform-selection-window {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(255, 90, 54, 0.25);
+      border: 2px solid var(--ember);
+      border-radius: 8px;
+      box-shadow: 0 0 14px rgba(255, 90, 54, 0.45);
+      pointer-events: none;
+      transition: left .05s linear, width .05s linear;
+    }
+    .insta-range-slider {
+      width: 100%;
+      accent-color: var(--ember);
+      height: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 8px 0;
+    }
+
+    /* Active Ringing Alarm Overlay Banner */
+    .active-ringing-banner {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 32px);
+      max-width: 460px;
+      background: linear-gradient(135deg, #1f120e, #2a1510);
+      border: 2px solid var(--ember);
+      border-radius: 20px;
+      padding: 14px 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 25px rgba(255, 90, 54, 0.6);
+      z-index: 100000;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      animation: alarmPulse 1.5s infinite;
+    }
+    @keyframes alarmPulse {
+      0% { box-shadow: 0 16px 40px rgba(0,0,0,0.85), 0 0 15px rgba(255,90,54,0.4); }
+      50% { box-shadow: 0 16px 40px rgba(0,0,0,0.85), 0 0 35px rgba(255,90,54,0.8); }
+      100% { box-shadow: 0 16px 40px rgba(0,0,0,0.85), 0 0 15px rgba(255,90,54,0.4); }
+    }
+
     .insight-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -5180,6 +5303,289 @@
       border-top-right-radius: 12px;
       border-bottom-right-radius: 12px;
     }
+
+    /* ============================================= */
+    /* ALARM & RINGTONE CUSTOMIZER (INSTAGRAM-STYLE) */
+    /* ============================================= */
+    .ringtone-preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .ringtone-preset-card {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1.5px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: all .2s cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      position: relative;
+      user-select: none;
+    }
+    .ringtone-preset-card:hover {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 90, 54, 0.35);
+      transform: translateY(-2px);
+    }
+    .ringtone-preset-card.selected {
+      background: rgba(255, 90, 54, 0.12);
+      border-color: var(--ember);
+      box-shadow: 0 0 16px rgba(255, 90, 54, 0.28);
+    }
+    .ringtone-preset-card .check-badge {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--ember);
+      color: #fff;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 900;
+    }
+    .ringtone-preset-card.selected .check-badge {
+      display: flex;
+    }
+    .ringtone-preset-card .preset-icon {
+      font-size: 20px;
+      line-height: 1;
+    }
+    .ringtone-preset-card .preset-name {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .ringtone-preset-card .preset-desc {
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+
+    /* Custom Audio Dropzone */
+    .custom-audio-dropzone {
+      border: 2px dashed rgba(255, 90, 54, 0.4);
+      border-radius: 16px;
+      padding: 18px 14px;
+      text-align: center;
+      background: rgba(255, 90, 54, 0.03);
+      transition: all .2s ease;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .custom-audio-dropzone:hover {
+      border-color: var(--ember);
+      background: rgba(255, 90, 54, 0.08);
+      transform: translateY(-1px);
+    }
+
+    /* Instagram-Style 30s Audio Segment Selector */
+    .insta-audio-selector {
+      background: rgba(18, 14, 12, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 16px;
+      margin-top: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .insta-waveform-container {
+      position: relative;
+      height: 72px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03);
+      overflow: hidden;
+      margin: 12px 0 10px 0;
+      display: flex;
+      align-items: center;
+      padding: 0 4px;
+    }
+    .insta-waveform-bars {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      height: 100%;
+      gap: 2px;
+      opacity: 0.4;
+      pointer-events: none;
+    }
+    .insta-waveform-bar {
+      flex: 1;
+      background: linear-gradient(180deg, var(--ember), var(--gold));
+      border-radius: 3px;
+      min-height: 8px;
+    }
+    .waveform-highlight-window {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(255, 90, 54, 0.28);
+      border-left: 3px solid var(--ember);
+      border-right: 3px solid var(--ember);
+      border-top: 1.5px solid rgba(255, 90, 54, 0.6);
+      border-bottom: 1.5px solid rgba(255, 90, 54, 0.6);
+      border-radius: 6px;
+      box-shadow: 0 0 18px rgba(255, 90, 54, 0.45);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      transition: left 0.06s ease, width 0.06s ease;
+    }
+    .waveform-handle-pill {
+      width: 4px;
+      height: 24px;
+      background: #fff;
+      border-radius: 2px;
+      opacity: 0.85;
+    }
+    .waveform-playhead-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #fff;
+      box-shadow: 0 0 8px #fff;
+      pointer-events: none;
+      display: none;
+      z-index: 5;
+    }
+    .insta-range-slider {
+      width: 100%;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      outline: none;
+      cursor: pointer;
+      margin: 6px 0;
+    }
+    .insta-range-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--ember), #ff7252);
+      border: 2px solid #fff;
+      box-shadow: 0 0 10px rgba(255, 90, 54, 0.8);
+      cursor: ew-resize;
+    }
+    .insta-range-slider::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--ember), #ff7252);
+      border: 2px solid #fff;
+      box-shadow: 0 0 10px rgba(255, 90, 54, 0.8);
+      cursor: ew-resize;
+    }
+
+    /* Vibration Switch Row */
+    .vibration-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      margin-top: 14px;
+    }
+    .vibe-switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+    .vibe-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .vibe-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: rgba(255, 255, 255, 0.16);
+      transition: .25s ease;
+      border-radius: 26px;
+    }
+    .vibe-slider:before {
+      position: absolute;
+      content: "";
+      height: 20px;
+      width: 20px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .25s ease;
+      border-radius: 50%;
+    }
+    .vibe-switch input:checked + .vibe-slider {
+      background-color: var(--ember);
+      box-shadow: 0 0 12px rgba(255, 90, 54, 0.6);
+    }
+    .vibe-switch input:checked + .vibe-slider:before {
+      transform: translateX(20px);
+    }
+
+    /* Active Ringing Alarm Sticky Banner */
+    .active-ringing-alarm-banner {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(94vw, 560px);
+      z-index: 999999;
+      background: linear-gradient(135deg, #2b130e 0%, #1e110c 100%);
+      border: 2px solid var(--ember);
+      border-radius: 20px;
+      box-shadow: 0 12px 40px rgba(255, 90, 54, 0.5), 0 0 50px rgba(0, 0, 0, 0.9);
+      backdrop-filter: blur(20px);
+      padding: 14px 18px;
+      color: #FBF3EA;
+      display: none;
+      animation: bannerSlideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes bannerSlideDown {
+      from { transform: translate(-50%, -30px); opacity: 0; }
+      to { transform: translate(-50%, 0); opacity: 1; }
+    }
+    @keyframes bellRingAnim {
+      0%, 100% { transform: rotate(0); }
+      15%, 45%, 75% { transform: rotate(-22deg) scale(1.1); }
+      30%, 60%, 90% { transform: rotate(22deg) scale(1.1); }
+    }
+    .pulsing-ringing-bell {
+      animation: bellRingAnim 1.4s infinite ease-in-out;
+      transform-origin: top center;
+      display: inline-block;
+      font-size: 26px;
+    }
+    .alarm-countdown-progress {
+      height: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .alarm-countdown-progress-bar {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, var(--ember), var(--gold));
+      transition: width 0.25s linear;
+    }
   </style>
 </head>
 
@@ -5760,6 +6166,180 @@
     </div>
   </div>
 
+  <!-- Global Alarm & 30-Second Ringtone Customizer Modal -->
+  <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;">
+    <div class="modal-card login-glass-panel"
+      style="max-width:460px;border-radius:24px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 24px 60px rgba(0,0,0,0.8);padding:22px;text-align:left;max-height:90vh;overflow-y:auto;">
+      
+      <!-- Modal Header -->
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:40px;height:40px;border-radius:12px;background:rgba(255,90,54,0.16);display:flex;align-items:center;justify-content:center;font-size:20px;border:1px solid rgba(255,90,54,0.3);flex-shrink:0;">
+            🔔
+          </div>
+          <div>
+            <div style="font-size:16px;font-weight:800;color:var(--ink);letter-spacing:-0.01em;">Alarm &amp; Ringtone Settings</div>
+            <div style="font-size:11.5px;color:var(--muted);" id="modal-active-alarms-summary">30s Ringtone • Vibration • Custom Music</div>
+          </div>
+        </div>
+        <button type="button" onclick="closeRingtoneSettingsModal()"
+          style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;"
+          aria-label="Close">✕</button>
+      </div>
+
+      <!-- Alarms Scheduled for Today List -->
+      <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Today's Active Alarms</span>
+          <span id="ringtone-today-badge" style="font-family:var(--mono);font-size:10px;background:rgba(255,90,54,0.15);color:var(--ember);padding:1px 6px;border-radius:6px;font-weight:700;">0 active</span>
+        </div>
+        <div id="ringtone-today-alarms-list" style="font-size:12px;color:var(--ink);display:flex;flex-direction:column;gap:4px;">
+          <!-- dynamically rendered -->
+        </div>
+      </div>
+
+      <!-- Ringtone Selection Section -->
+      <div style="margin-bottom:16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <label style="font-size:12px;font-weight:800;color:var(--ink);text-transform:uppercase;letter-spacing:0.04em;">Select Ringtone (30s)</label>
+          <span style="font-size:10.5px;color:var(--muted);font-family:var(--mono);" id="current-ringtone-badge">Ember (Default)</span>
+        </div>
+
+        <!-- Built-in Preset Ringtones -->
+        <div class="ringtone-preset-grid">
+          <div class="ringtone-preset-card active" id="preset-card-ember" onclick="selectRingtonePreset('ember')">
+            <div>
+              <div class="ringtone-preset-name">🎵 Ember Chime</div>
+              <div class="ringtone-preset-desc">Harmonic &amp; warm</div>
+            </div>
+            <span style="font-size:12px;">✨</span>
+          </div>
+          <div class="ringtone-preset-card" id="preset-card-zen" onclick="selectRingtonePreset('zen')">
+            <div>
+              <div class="ringtone-preset-name">🔔 Zen Bell</div>
+              <div class="ringtone-preset-desc">Peaceful resonant</div>
+            </div>
+            <span style="font-size:12px;">🧘</span>
+          </div>
+          <div class="ringtone-preset-card" id="preset-card-digital" onclick="selectRingtonePreset('digital')">
+            <div>
+              <div class="ringtone-preset-name">⏰ Digital Pulse</div>
+              <div class="ringtone-preset-desc">Crisp wake-up alert</div>
+            </div>
+            <span style="font-size:12px;">⚡</span>
+          </div>
+          <div class="ringtone-preset-card" id="preset-card-energize" onclick="selectRingtonePreset('energize')">
+            <div>
+              <div class="ringtone-preset-name">🚀 Energize</div>
+              <div class="ringtone-preset-desc">Upbeat motivational</div>
+            </div>
+            <span style="font-size:12px;">🔥</span>
+          </div>
+          <div class="ringtone-preset-card" id="preset-card-waves" onclick="selectRingtonePreset('waves')">
+            <div>
+              <div class="ringtone-preset-name">🌊 Marimba</div>
+              <div class="ringtone-preset-desc">Acoustic melodic</div>
+            </div>
+            <span style="font-size:12px;">🌴</span>
+          </div>
+        </div>
+
+        <!-- Custom Audio Upload Button -->
+        <div style="background:rgba(255,255,255,0.03);border:1px dashed rgba(255,90,54,0.4);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:20px;">📱</span>
+              <div>
+                <div style="font-size:12.5px;font-weight:700;color:var(--ink);">Use Own Song from Phone</div>
+                <div style="font-size:10.5px;color:var(--muted);" id="custom-audio-file-name">No custom song selected</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" onclick="document.getElementById('custom-ringtone-file-input').click()"
+                style="background:rgba(255,90,54,0.15);border:1px solid rgba(255,90,54,0.35);color:var(--ember);padding:6px 12px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;">
+                📂 Choose File
+              </button>
+              <button type="button" id="clear-custom-audio-btn" onclick="clearCustomRingtone()"
+                style="display:none;background:rgba(230,57,96,0.12);border:1px solid rgba(230,57,96,0.3);color:var(--danger);padding:6px 10px;border-radius:8px;font-size:11.5px;cursor:pointer;"
+                title="Remove custom song">
+                🗑️
+              </button>
+            </div>
+          </div>
+          <input type="file" id="custom-ringtone-file-input" accept="audio/*" style="display:none;" onchange="handleCustomAudioUpload(event)">
+        </div>
+      </div>
+
+      <!-- Instagram-Story Style 30-Second Clip Selector -->
+      <div class="insta-audio-selector" id="insta-story-selector-box" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <div style="font-size:12px;font-weight:800;color:var(--ember);display:flex;align-items:center;gap:6px;">
+            <span>✂️</span> 30s Audio Window (Instagram Story Style)
+          </div>
+          <span style="font-family:var(--mono);font-size:10px;color:var(--muted);" id="insta-duration-indicator">Total: 03:20</span>
+        </div>
+
+        <!-- Waveform Visualizer with Highlighted 30s Window -->
+        <div class="waveform-track-wrap" id="waveform-track">
+          <div class="waveform-bars-container" id="waveform-bars"></div>
+          <div class="waveform-selection-window" id="waveform-highlight-window" style="left:0%;width:25%;"></div>
+        </div>
+
+        <!-- Scrubber Slider -->
+        <input type="range" class="insta-range-slider" id="insta-audio-slider" min="0" max="100" step="1" value="0" oninput="onInstaSliderChange(this.value)">
+
+        <div style="display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:4px;">
+          <span id="insta-start-label">Start: 00:00</span>
+          <span style="color:var(--ember);font-weight:700;">⏱️ 30s Alarm Clip</span>
+          <span id="insta-end-label">End: 00:30</span>
+        </div>
+      </div>
+
+      <!-- Settings: Vibration Toggle -->
+      <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:20px;">📳</span>
+            <div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--ink);">Phone Vibration</div>
+              <div style="font-size:10.5px;color:var(--muted);">Vibrate device when alarm rings</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" onclick="testVibration()" style="background:rgba(255,255,255,0.06);border:1px solid var(--line);color:var(--muted);padding:4px 8px;border-radius:6px;font-size:10.5px;cursor:pointer;">
+              Test Vibrate
+            </button>
+            <label class="switch" style="position:relative;display:inline-block;width:40px;height:22px;margin:0;">
+              <input type="checkbox" id="alarm-vibration-toggle" checked onchange="toggleAlarmVibration(this.checked)" style="opacity:0;width:0;height:0;">
+              <span class="slider" style="position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:rgba(255,255,255,0.15);border-radius:22px;transition:.3s;"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Bottom Actions -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:16px;">
+        <!-- 30s Live Preview Button -->
+        <button type="button" id="ringtone-preview-btn" onclick="toggleRingtonePreview()"
+          style="background:rgba(255,255,255,0.06);border:1px solid var(--line);color:var(--ink);padding:10px 14px;border-radius:12px;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;transition:all .15s ease;">
+          <span id="ringtone-preview-icon">▶️</span>
+          <span id="ringtone-preview-label">Preview (30s)</span>
+        </button>
+
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="modal-btn secondary" onclick="closeRingtoneSettingsModal()" style="padding:10px 16px;">
+            Close
+          </button>
+          <button type="button" class="modal-btn primary" onclick="saveRingtoneSettings()"
+            style="background:var(--ember);box-shadow:var(--glow-ember);font-weight:800;padding:10px 20px;">
+            💾 Save Settings
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
   <!-- Google Drive Guide & Fallback Modal -->
   <div class="modal-overlay" id="gdrive-guide-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;">
     <div class="modal-card login-glass-panel"
@@ -5886,6 +6466,237 @@
               </button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Sticky Active Ringing Alarm Banner (Plays for 30s with countdown & stop button) -->
+      <div class="active-ringing-alarm-banner" id="active-ringing-alarm-banner" role="alert" aria-live="assertive">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="pulsing-ringing-bell">🔔</div>
+            <div>
+              <div style="font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:0.1em;color:var(--ember);" id="active-alarm-badge">
+                ALARM RINGING (30s)
+              </div>
+              <div style="font-size:15px;font-weight:800;color:#fff;line-height:1.2;" id="active-alarm-title">
+                Habit Reminder
+              </div>
+              <div style="font-size:11px;color:rgba(255,255,255,0.7);margin-top:2px;" id="active-alarm-countdown-text">
+                Stopping automatically in 30s...
+              </div>
+            </div>
+          </div>
+          <button type="button" onclick="stopActiveAlarm()" style="background:linear-gradient(135deg,#ff3b30,#ff5a36);color:#fff;border:none;padding:10px 18px;border-radius:12px;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 4px 16px rgba(255,59,48,0.5);display:flex;align-items:center;gap:6px;flex-shrink:0;transition:transform .15s ease;" onmousedown="this.style.transform='scale(0.95)'" onmouseup="this.style.transform='none'">
+            <span>🛑 Stop Alarm</span>
+          </button>
+        </div>
+        <div class="alarm-countdown-progress">
+          <div class="alarm-countdown-progress-bar" id="active-alarm-progress-bar"></div>
+        </div>
+      </div>
+
+      <!-- Alarm & Ringtone Settings Modal -->
+      <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog">
+        <div class="modal-card login-glass-panel" style="max-width:540px;border-radius:24px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 24px 60px rgba(0,0,0,0.75);max-height:88vh;display:flex;flex-direction:column;padding:0;overflow:hidden;">
+          
+          <!-- Modal Header (Fixed) -->
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(23,18,16,0.6);">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div style="width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--ember),#FF7252);display:flex;align-items:center;justify-content:center;box-shadow:var(--glow-ember);font-size:17px;">
+                🔔
+              </div>
+              <div>
+                <div style="font-size:16px;font-weight:900;color:var(--ink);letter-spacing:0.02em;">Alarm & Ringtone Settings</div>
+                <div style="font-size:11px;color:var(--muted);">30-Second Alarm, Custom Music Trimmer & Vibration</div>
+              </div>
+            </div>
+            <button type="button" onclick="closeRingtoneSettingsModal()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;" aria-label="Close">✕</button>
+          </div>
+
+          <!-- Modal Scrollable Content -->
+          <div style="padding:20px 22px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:18px;">
+
+            <!-- Notification & Alarms Overview Banner -->
+            <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div>
+                <div style="font-size:12px;font-weight:800;color:var(--ink);" id="modal-notif-status-title">🔔 Today's Active Alarms</div>
+                <div style="font-size:11px;color:var(--muted);margin-top:2px;" id="modal-notif-status-desc">Loading active schedule...</div>
+              </div>
+              <button type="button" id="modal-req-notif-btn" onclick="requestModalNotificationPerm()" style="font-size:11px;font-weight:700;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:var(--ink);cursor:pointer;display:none;white-space:nowrap;">
+                Enable Push
+              </button>
+            </div>
+
+            <!-- Ringtone Sound Selector -->
+            <div>
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                <label style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink);display:flex;align-items:center;gap:6px;">
+                  <span>🎵</span> Select Ringtone (30 Seconds)
+                </label>
+                <span style="font-size:10.5px;font-family:var(--mono);color:var(--ember);background:rgba(255,90,54,0.1);padding:2px 6px;border-radius:4px;" id="current-ringtone-badge">Preset: Ember Dawn</span>
+              </div>
+              <p style="font-size:11px;color:var(--muted);margin-bottom:10px;">
+                Alarms will play for 30 seconds when it rings. Pick one of our melodic chimes or upload your own song from your mobile/PC.
+              </p>
+
+              <!-- Built-in Presets -->
+              <div class="ringtone-preset-grid">
+                <div class="ringtone-preset-card selected" id="preset-card-ember" onclick="selectRingtonePreset('ember')">
+                  <div class="check-badge">✓</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="preset-icon">🌅</span>
+                    <button type="button" onclick="event.stopPropagation();previewPresetInline('ember')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                  </div>
+                  <div class="preset-name">Ember Dawn</div>
+                  <div class="preset-desc">Warm harmonic chime, uplifting tone</div>
+                </div>
+
+                <div class="ringtone-preset-card" id="preset-card-zen" onclick="selectRingtonePreset('zen')">
+                  <div class="check-badge">✓</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="preset-icon">🧘</span>
+                    <button type="button" onclick="event.stopPropagation();previewPresetInline('zen')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                  </div>
+                  <div class="preset-name">Zen Bell</div>
+                  <div class="preset-desc">Peaceful acoustic bowl resonance</div>
+                </div>
+
+                <div class="ringtone-preset-card" id="preset-card-cyber" onclick="selectRingtonePreset('cyber')">
+                  <div class="check-badge">✓</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="preset-icon">⚡</span>
+                    <button type="button" onclick="event.stopPropagation();previewPresetInline('cyber')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                  </div>
+                  <div class="preset-name">Cyber Pulse</div>
+                  <div class="preset-desc">Crisp digital arpeggio rhythm</div>
+                </div>
+
+                <div class="ringtone-preset-card" id="preset-card-energize" onclick="selectRingtonePreset('energize')">
+                  <div class="check-badge">✓</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="preset-icon">🚀</span>
+                    <button type="button" onclick="event.stopPropagation();previewPresetInline('energize')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                  </div>
+                  <div class="preset-name">Energize</div>
+                  <div class="preset-desc">Upbeat morning groove, motivating</div>
+                </div>
+
+                <div class="ringtone-preset-card" id="preset-card-cascade" onclick="selectRingtonePreset('cascade')">
+                  <div class="check-badge">✓</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="preset-icon">🌊</span>
+                    <button type="button" onclick="event.stopPropagation();previewPresetInline('cascade')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                  </div>
+                  <div class="preset-name">Gentle Cascade</div>
+                  <div class="preset-desc">Soft marimba droplets, serene</div>
+                </div>
+              </div>
+
+              <!-- Custom Song / Ringtone Upload Button -->
+              <div style="margin-top:14px;">
+                <input type="file" id="custom-ringtone-file-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" style="display:none;" onchange="handleCustomAudioFileSelected(event)" />
+                
+                <div class="custom-audio-dropzone" id="custom-audio-dropzone" onclick="document.getElementById('custom-ringtone-file-input').click()">
+                  <div style="font-size:24px;margin-bottom:4px;">🎼</div>
+                  <div style="font-weight:800;font-size:13px;color:var(--ink);">Choose Custom Song from Phone / Storage</div>
+                  <div style="font-size:11px;color:var(--muted);margin-top:2px;">
+                    Select any MP3, WAV, M4A or AAC track from your device
+                  </div>
+                </div>
+              </div>
+
+              <!-- Instagram-Style 30s Audio Segment Selector (Visible when custom song selected) -->
+              <div class="insta-audio-selector" id="insta-audio-selector" style="display:none;">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
+                    <span style="font-size:16px;">🎧</span>
+                    <div style="overflow:hidden;">
+                      <div style="font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="custom-audio-filename">MySong.mp3</div>
+                      <div style="font-size:10.5px;color:var(--muted);" id="custom-audio-duration-tag">Total: 3m 45s</div>
+                    </div>
+                  </div>
+                  <button type="button" onclick="removeCustomRingtone()" style="background:rgba(255,59,48,0.15);border:1px solid rgba(255,59,48,0.3);color:#ff7a70;font-size:11px;font-weight:700;padding:4px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;">
+                    ✕ Remove
+                  </button>
+                </div>
+
+                <!-- Instagram Window Badge -->
+                <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.04);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);">
+                  <div style="font-size:11px;font-weight:700;color:var(--gold);display:flex;align-items:center;gap:5px;">
+                    <span>📐</span> Instagram-Story 30s Window:
+                  </div>
+                  <div style="font-family:var(--mono);font-size:11.5px;font-weight:800;color:var(--ink);" id="insta-window-time-range">
+                    00:00 - 00:30 (30s)
+                  </div>
+                </div>
+
+                <!-- Interactive Waveform Track -->
+                <div class="insta-waveform-container" id="insta-waveform-container">
+                  <div class="insta-waveform-bars" id="insta-waveform-bars">
+                    <!-- Dynamic Waveform Bars Generated via JS -->
+                  </div>
+                  <!-- The Highlight Window Box (30s segment) -->
+                  <div class="waveform-highlight-window" id="waveform-highlight-window" style="left:0%;width:30%;">
+                    <div class="waveform-handle-pill"></div>
+                    <div style="font-size:9px;font-weight:900;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,0.8);letter-spacing:0.04em;">30s RING</div>
+                    <div class="waveform-handle-pill"></div>
+                  </div>
+                  <!-- Playhead Line -->
+                  <div class="waveform-playhead-line" id="waveform-playhead-line"></div>
+                </div>
+
+                <!-- Range Slider Controller -->
+                <div style="margin-top:4px;">
+                  <input type="range" class="insta-range-slider" id="insta-range-slider" min="0" max="100" step="0.5" value="0" oninput="onInstaSliderInput(this.value)" />
+                  <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-top:2px;">
+                    <span id="insta-slider-start-label">00:00</span>
+                    <span style="color:var(--ember);font-weight:700;">Drag slider to slide 30s selection window</span>
+                    <span id="insta-slider-end-label">03:45</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Vibration Settings -->
+            <div class="vibration-toggle-row">
+              <div style="display:flex;align-items:center;gap:12px;">
+                <div style="width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:18px;">
+                  📳
+                </div>
+                <div>
+                  <div style="font-size:13px;font-weight:800;color:var(--ink);">Vibrate on Alarm</div>
+                  <div style="font-size:11px;color:var(--muted);line-height:1.2;">Pulsing vibration pattern while alarm rings for 30s</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <button type="button" onclick="testVibration()" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:var(--ink);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;" title="Test device vibration">
+                  ⚡ Test Vibe
+                </button>
+                <label class="vibe-switch">
+                  <input type="checkbox" id="alarm-vibration-toggle" checked onchange="handleVibrationToggleChange(this.checked)">
+                  <span class="vibe-slider"></span>
+                </label>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Modal Footer with Preview 30s & Save Button -->
+          <div style="padding:14px 22px;border-top:1px solid rgba(255,255,255,0.08);background:rgba(23,18,16,0.85);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <button type="button" id="modal-preview-btn" onclick="toggleRingtonePreview()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:var(--ink);padding:10px 16px;border-radius:12px;font-weight:800;font-size:12.5px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:all .15s ease;">
+              <span id="modal-preview-icon">▶</span>
+              <span id="modal-preview-text">Preview 30s Alarm</span>
+            </button>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button type="button" onclick="closeRingtoneSettingsModal()" style="background:transparent;border:none;color:var(--muted);padding:10px 14px;font-size:12.5px;font-weight:700;cursor:pointer;">
+                Cancel
+              </button>
+              <button type="button" onclick="saveRingtoneSettings()" style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:var(--glow-ember);transition:transform .15s ease;" onmousedown="this.style.transform='scale(0.96)'" onmouseup="this.style.transform='none'">
+                💾 Save Settings
+              </button>
+            </div>
+          </div>
+
         </div>
       </div>
 
@@ -7450,82 +8261,729 @@
         }
 
         // =============================================
-        // ALARM & NOTIFICATION
+        // ALARM & RINGTONE CUSTOMIZER ENGINE
         // =============================================
-        function playAlarmSound() {
-          try {
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (!Ctx) return;
-            const beep = delay => setTimeout(() => { try { const ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = 880; g.gain.setValueAtTime(0.22, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4); o.start(); o.stop(ctx.currentTime + 0.4); } catch (e) { } }, delay);
-            beep(0); beep(500); beep(1000);
-          } catch (e) { console.warn('alarm sound failed', e); }
+        const HT_AUDIO_DB_NAME = 'HabbitTrackerAudioDB';
+        const HT_AUDIO_STORE_NAME = 'custom_ringtones';
+        const STORAGE_RINGTONE_KEY = 'ht_ringtone_settings';
+        const STORAGE_VIBRATION_KEY = 'ht_alarm_vibration';
+
+        let currentRingtoneSettings = {
+          type: 'preset', // 'preset' | 'custom'
+          preset: 'ember', // 'ember', 'zen', 'cyber', 'energize', 'cascade'
+          customMeta: null // { fileName, duration, startOffset }
+        };
+        let isAlarmVibrationEnabled = true;
+
+        // Active Alarm & Audio Runtime State
+        let activeAlarmAudio = null;
+        let activeSynthCtx = null;
+        let activeSynthInterval = null;
+        let activeAlarmTimeout = null;
+        let activeAlarmCountdownInterval = null;
+        let activeAlarmVibrationInterval = null;
+        let isPreviewActive = false;
+        let previewCountdownTimer = null;
+        let loadedCustomAudioBlob = null;
+        let loadedCustomAudioUrl = null;
+        let pendingUploadBlob = null;
+        let pendingUploadMeta = null;
+
+        // Initialize Settings from LocalStorage
+        try {
+          const savedRingtone = localStorage.getItem(STORAGE_RINGTONE_KEY);
+          if (savedRingtone) {
+            currentRingtoneSettings = JSON.parse(savedRingtone);
+          }
+          const savedVibe = localStorage.getItem(STORAGE_VIBRATION_KEY);
+          if (savedVibe !== null) {
+            isAlarmVibrationEnabled = savedVibe !== 'false';
+          }
+        } catch (e) {
+          console.warn('Error reading ringtone settings', e);
         }
 
-        function showToast(message, duration = 6000) {
+        // =============================================
+        // INDEXEDDB AUDIO STORAGE HELPER
+        // =============================================
+        function openAudioDB() {
+          return new Promise((resolve, reject) => {
+            if (!('indexedDB' in window)) {
+              reject(new Error('IndexedDB not supported'));
+              return;
+            }
+            const req = indexedDB.open(HT_AUDIO_DB_NAME, 1);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains(HT_AUDIO_STORE_NAME)) {
+                db.createObjectStore(HT_AUDIO_STORE_NAME, { keyPath: 'id' });
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+        }
+
+        async function idbSaveCustomAudio(blob, meta) {
+          try {
+            const db = await openAudioDB();
+            return new Promise((resolve, reject) => {
+              const tx = db.transaction(HT_AUDIO_STORE_NAME, 'readwrite');
+              const store = tx.objectStore(HT_AUDIO_STORE_NAME);
+              store.put({
+                id: 'active_custom_ringtone',
+                blob: blob,
+                fileName: meta.fileName,
+                duration: meta.duration,
+                startOffset: meta.startOffset || 0,
+                updatedAt: Date.now()
+              });
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => reject(tx.error);
+            });
+          } catch (e) {
+            console.error('Failed to save audio to IndexedDB:', e);
+            return false;
+          }
+        }
+
+        async function idbLoadCustomAudio() {
+          try {
+            const db = await openAudioDB();
+            return new Promise((resolve, reject) => {
+              const tx = db.transaction(HT_AUDIO_STORE_NAME, 'readonly');
+              const store = tx.objectStore(HT_AUDIO_STORE_NAME);
+              const req = store.get('active_custom_ringtone');
+              req.onsuccess = () => resolve(req.result || null);
+              req.onerror = () => reject(req.error);
+            });
+          } catch (e) {
+            console.warn('IndexedDB load audio error:', e);
+            return null;
+          }
+        }
+
+        async function idbDeleteCustomAudio() {
+          try {
+            const db = await openAudioDB();
+            return new Promise((resolve, reject) => {
+              const tx = db.transaction(HT_AUDIO_STORE_NAME, 'readwrite');
+              const store = tx.objectStore(HT_AUDIO_STORE_NAME);
+              store.delete('active_custom_ringtone');
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => reject(tx.error);
+            });
+          } catch (e) {
+            console.warn('IndexedDB delete audio error:', e);
+            return false;
+          }
+        }
+
+        // =============================================
+        // 30-SECOND SYNTHESIZER PRESETS (WEB AUDIO API)
+        // =============================================
+        const PRESET_MELODIES = {
+          ember: [
+            { f: 523.25, d: 0.28 }, { f: 659.25, d: 0.28 }, { f: 783.99, d: 0.32 },
+            { f: 880.00, d: 0.32 }, { f: 1046.50, d: 0.55 }, { f: 783.99, d: 0.4 }
+          ],
+          zen: [
+            { f: 261.63, d: 1.2 }, { f: 392.00, d: 1.4 }, { f: 523.25, d: 1.6 }, { f: 659.25, d: 2.0 }
+          ],
+          cyber: [
+            { f: 440.00, d: 0.16 }, { f: 554.37, d: 0.16 }, { f: 659.25, d: 0.18 },
+            { f: 880.00, d: 0.22 }, { f: 1108.73, d: 0.32 }, { f: 880.00, d: 0.2 }
+          ],
+          energize: [
+            { f: 587.33, d: 0.22 }, { f: 739.99, d: 0.22 }, { f: 880.00, d: 0.25 },
+            { f: 987.77, d: 0.25 }, { f: 1174.66, d: 0.45 }, { f: 880.00, d: 0.3 }
+          ],
+          cascade: [
+            { f: 392.00, d: 0.32 }, { f: 493.88, d: 0.32 }, { f: 587.33, d: 0.35 },
+            { f: 659.25, d: 0.35 }, { f: 783.99, d: 0.65 }
+          ]
+        };
+
+        function playSynthesizerPreset(presetName = 'ember', maxDurationSec = 30) {
+          try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            const ctx = new Ctx();
+            activeSynthCtx = ctx;
+
+            const notes = PRESET_MELODIES[presetName] || PRESET_MELODIES.ember;
+            const totalLoopTime = notes.reduce((sum, n) => sum + n.d, 0) + (presetName === 'zen' ? 1.0 : 0.4);
+
+            function scheduleLoop(startTime) {
+              if (!activeSynthCtx || activeSynthCtx.state === 'closed') return;
+              let t = startTime;
+              notes.forEach(note => {
+                try {
+                  const osc = ctx.createOscillator();
+                  const gain = ctx.createGain();
+                  osc.type = presetName === 'zen' ? 'sine' : (presetName === 'cyber' ? 'sawtooth' : 'triangle');
+                  osc.frequency.setValueAtTime(note.f, t);
+
+                  gain.gain.setValueAtTime(0.001, t);
+                  gain.gain.exponentialRampToValueAtTime(0.24, t + 0.04);
+                  gain.gain.exponentialRampToValueAtTime(0.001, t + note.d);
+
+                  osc.connect(gain);
+                  gain.connect(ctx.destination);
+
+                  osc.start(t);
+                  osc.stop(t + note.d + 0.05);
+                } catch (err) { }
+                t += note.d;
+              });
+            }
+
+            const startTime = ctx.currentTime + 0.05;
+            const loops = Math.ceil(maxDurationSec / totalLoopTime) + 1;
+            for (let i = 0; i < loops; i++) {
+              scheduleLoop(startTime + (i * totalLoopTime));
+            }
+
+            return ctx;
+          } catch (e) {
+            console.warn('Synthesizer playback error:', e);
+            return null;
+          }
+        }
+
+        function stopSynthesizerPreset() {
+          if (activeSynthCtx) {
+            try {
+              activeSynthCtx.close();
+            } catch (e) { }
+            activeSynthCtx = null;
+          }
+        }
+
+        // =============================================
+        // ACTIVE 30-SECOND ALARM CONTROLLER
+        // =============================================
+        function formatRingtoneTime(sec) {
+          if (isNaN(sec) || sec < 0) return '00:00';
+          const m = Math.floor(sec / 60);
+          const s = Math.floor(sec % 60);
+          return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        async function playAlarmSound(alarmTitle = 'Habit Reminder') {
+          // 1. Clear any active alarm session first
+          stopActiveAlarm();
+
+          // 2. Show the Sticky Active Ringing Banner at top
+          const banner = document.getElementById('active-ringing-alarm-banner');
+          const bannerTitle = document.getElementById('active-alarm-title');
+          const countdownText = document.getElementById('active-alarm-countdown-text');
+          const progressBar = document.getElementById('active-alarm-progress-bar');
+
+          if (banner) {
+            if (bannerTitle) bannerTitle.textContent = alarmTitle;
+            if (countdownText) countdownText.textContent = 'Auto-stopping in 30s...';
+            if (progressBar) {
+              progressBar.style.transition = 'none';
+              progressBar.style.width = '100%';
+              setTimeout(() => {
+                if (progressBar) {
+                  progressBar.style.transition = 'width 30s linear';
+                  progressBar.style.width = '0%';
+                }
+              }, 50);
+            }
+            banner.style.display = 'block';
+          }
+
+          // 3. Vibration Controller (Repeating 30s pulse if enabled)
+          if (isAlarmVibrationEnabled && 'vibrate' in navigator) {
+            try {
+              navigator.vibrate([450, 180, 450, 180, 700]);
+              activeAlarmVibrationInterval = setInterval(() => {
+                navigator.vibrate([450, 180, 450, 180, 700]);
+              }, 2200);
+            } catch (ve) {
+              console.warn('Vibration failed', ve);
+            }
+          }
+
+          // 4. Play Ringtone: Custom Audio or Preset Chime
+          let isAudioHandled = false;
+          if (currentRingtoneSettings.type === 'custom') {
+            try {
+              let blob = loadedCustomAudioBlob;
+              if (!blob) {
+                const rec = await idbLoadCustomAudio();
+                if (rec && rec.blob) {
+                  blob = rec.blob;
+                  loadedCustomAudioBlob = blob;
+                  loadedCustomAudioUrl = URL.createObjectURL(blob);
+                }
+              }
+
+              if (blob) {
+                if (!loadedCustomAudioUrl) {
+                  loadedCustomAudioUrl = URL.createObjectURL(blob);
+                }
+                const audio = new Audio(loadedCustomAudioUrl);
+                activeAlarmAudio = audio;
+
+                const startOffset = (currentRingtoneSettings.customMeta && currentRingtoneSettings.customMeta.startOffset) || 0;
+                audio.currentTime = startOffset;
+
+                // Handle loop or cut within 30s window
+                audio.ontimeupdate = () => {
+                  if (audio.currentTime >= startOffset + 30) {
+                    audio.currentTime = startOffset;
+                  }
+                };
+
+                const playPromise = audio.play();
+                if (playPromise !== undefined) {
+                  playPromise.catch(err => {
+                    console.warn('Custom audio playback blocked, falling back to preset chime:', err);
+                    playSynthesizerPreset(currentRingtoneSettings.preset || 'ember', 30);
+                  });
+                }
+                isAudioHandled = true;
+              }
+            } catch (err) {
+              console.warn('Custom audio load error, fallback to synth:', err);
+            }
+          }
+
+          if (!isAudioHandled) {
+            playSynthesizerPreset(currentRingtoneSettings.preset || 'ember', 30);
+          }
+
+          // 5. 30-Second Countdown & Auto-Stop Timeout
+          let secondsLeft = 30;
+          activeAlarmCountdownInterval = setInterval(() => {
+            secondsLeft--;
+            if (countdownText) {
+              countdownText.textContent = `Auto-stopping in ${secondsLeft}s...`;
+            }
+            if (secondsLeft <= 0) {
+              stopActiveAlarm();
+            }
+          }, 1000);
+
+          activeAlarmTimeout = setTimeout(() => {
+            stopActiveAlarm();
+          }, 30000);
+        }
+
+        function stopActiveAlarm() {
+          // Stop audio
+          if (activeAlarmAudio) {
+            try {
+              activeAlarmAudio.pause();
+              activeAlarmAudio.currentTime = 0;
+            } catch (e) { }
+            activeAlarmAudio = null;
+          }
+          stopSynthesizerPreset();
+
+          // Stop vibration
+          if (activeAlarmVibrationInterval) {
+            clearInterval(activeAlarmVibrationInterval);
+            activeAlarmVibrationInterval = null;
+          }
+          if ('vibrate' in navigator) {
+            try { navigator.vibrate(0); } catch (e) { }
+          }
+
+          // Clear timers
+          if (activeAlarmCountdownInterval) {
+            clearInterval(activeAlarmCountdownInterval);
+            activeAlarmCountdownInterval = null;
+          }
+          if (activeAlarmTimeout) {
+            clearTimeout(activeAlarmTimeout);
+            activeAlarmTimeout = null;
+          }
+
+          // Hide banner
+          const banner = document.getElementById('active-ringing-alarm-banner');
+          if (banner) banner.style.display = 'none';
+
+          // Reset preview button in modal if active
+          resetPreviewButtonUI();
+        }
+
+        function showAlarmBanner(name) {
+          playAlarmSound(name);
+        }
+
+        function showToast(message, duration = 5000) {
           const el = document.createElement('div');
           el.className = 'alarm-toast';
           el.setAttribute('role', 'alert');
           el.setAttribute('aria-live', 'assertive');
           el.textContent = message;
           document.body.appendChild(el);
-          setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s ease'; setTimeout(() => el.remove(), 350); }, duration);
+          setTimeout(() => {
+            el.style.opacity = '0';
+            el.style.transition = 'opacity .3s ease';
+            setTimeout(() => el.remove(), 350);
+          }, duration);
         }
 
-        function showAlarmBanner(name) { showToast('⏰ Time\'s up: ' + name); }
-
+        // =============================================
+        // ALARM MODAL & INSTAGRAM-STYLE CONTROLS
+        // =============================================
         async function handleBellClick() {
-          // 1. Always play chime on user click to unlock AudioContext
-          playAlarmSound();
+          // 1. Prime AudioContext on user touch/click gesture
+          try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) {
+              const dummyCtx = new Ctx();
+              dummyCtx.resume();
+            }
+          } catch (e) { }
 
+          // 2. Open Ringtone & Alarm Settings Modal
+          await openRingtoneSettingsModal();
+        }
+
+        async function openRingtoneSettingsModal() {
+          const modal = document.getElementById('ringtone-settings-modal');
+          if (!modal) return;
+
+          // Populate Today's Alarms Overview
           const todayStr = fmtDate(new Date());
           const activeHabitAlarms = habits.filter(h => h.reminderTime && isScheduledFor(h, todayStr) && !isDone(todayStr, h.id));
           const activeTaskAlarms = taskList(todayStr).filter(t => t.reminderTime && !t.done);
           const totalActive = activeHabitAlarms.length + activeTaskAlarms.length;
-          const totalConfigured = habits.filter(h => h.reminderTime).length + taskList(todayStr).filter(t => t.reminderTime).length;
 
-          if (typeof Notification === 'undefined') {
-            notifPermission = 'granted';
-            showToast(`🔔 Alarm chime active! 🎵 Test sound played. (${totalActive} reminder${totalActive === 1 ? '' : 's'} scheduled for today)`);
-            render();
+          const notifTitle = document.getElementById('modal-notif-status-title');
+          const notifDesc = document.getElementById('modal-notif-status-desc');
+          const reqNotifBtn = document.getElementById('modal-req-notif-btn');
+
+          if (notifTitle && notifDesc) {
+            if (totalActive > 0) {
+              const alarmSchedule = [...activeHabitAlarms, ...activeTaskAlarms]
+                .map(x => `${x.name} at ${formatLogTime(x.reminderTime)}`)
+                .join(', ');
+              notifTitle.textContent = `🔔 ${totalActive} Alarm${totalActive === 1 ? '' : 's'} Scheduled Today`;
+              notifDesc.textContent = alarmSchedule;
+            } else {
+              notifTitle.textContent = '🔔 No Alarms Left for Today';
+              notifDesc.textContent = 'Set reminder time on any habit or task card using ⏰ icon.';
+            }
+          }
+
+          if (reqNotifBtn) {
+            if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+              reqNotifBtn.style.display = 'block';
+            } else {
+              reqNotifBtn.style.display = 'none';
+            }
+          }
+
+          // Restore Vibration Switch
+          const vibeToggle = document.getElementById('alarm-vibration-toggle');
+          if (vibeToggle) vibeToggle.checked = isAlarmVibrationEnabled;
+
+          // Restore Current Ringtone Selection (Preset or Custom)
+          syncRingtoneModalUI();
+
+          // If custom ringtone is saved, load its metadata & waveform
+          if (currentRingtoneSettings.type === 'custom' && currentRingtoneSettings.customMeta) {
+            const meta = currentRingtoneSettings.customMeta;
+            renderInstaWaveform(meta.duration || 30, meta.startOffset || 0, meta.fileName || 'Custom Ringtone.mp3');
+          }
+
+          modal.classList.add('active');
+          modal.setAttribute('aria-hidden', 'false');
+        }
+
+        function closeRingtoneSettingsModal() {
+          stopActiveAlarm();
+          const modal = document.getElementById('ringtone-settings-modal');
+          if (modal) {
+            modal.classList.remove('active');
+            modal.setAttribute('aria-hidden', 'true');
+          }
+        }
+
+        function syncRingtoneModalUI() {
+          // Deselect all presets
+          document.querySelectorAll('.ringtone-preset-card').forEach(card => card.classList.remove('selected'));
+
+          const badge = document.getElementById('current-ringtone-badge');
+          const instaSelector = document.getElementById('insta-audio-selector');
+
+          if (currentRingtoneSettings.type === 'custom' && currentRingtoneSettings.customMeta) {
+            if (badge) badge.textContent = `Custom: ${currentRingtoneSettings.customMeta.fileName || 'My Audio'}`;
+            if (instaSelector) instaSelector.style.display = 'block';
+          } else {
+            const pName = currentRingtoneSettings.preset || 'ember';
+            const card = document.getElementById(`preset-card-${pName}`);
+            if (card) card.classList.add('selected');
+            if (badge) badge.textContent = `Preset: ${pName.charAt(0).toUpperCase() + pName.slice(1)}`;
+            if (instaSelector) instaSelector.style.display = 'none';
+          }
+        }
+
+        function selectRingtonePreset(presetName) {
+          stopActiveAlarm();
+          currentRingtoneSettings.type = 'preset';
+          currentRingtoneSettings.preset = presetName;
+          syncRingtoneModalUI();
+        }
+
+        function previewPresetInline(presetName) {
+          stopActiveAlarm();
+          playSynthesizerPreset(presetName, 4); // Quick 4-second audition
+        }
+
+        // =============================================
+        // INSTAGRAM STORY 30S AUDIO TRIMMER & UPLOADER
+        // =============================================
+        function handleCustomAudioFileSelected(event) {
+          const file = event.target.files && event.target.files[0];
+          if (!file) return;
+
+          // Check if audio file
+          if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|wav|ogg|m4a|aac|flac)$/i)) {
+            showToast('⚠️ Please select a valid audio file (MP3, WAV, AAC, M4A, etc.)');
             return;
           }
 
-          if (Notification.permission === 'default') {
-            try {
-              const p = await Notification.requestPermission();
-              notifPermission = p;
-              if (p === 'granted') {
-                showToast(`🎉 Notifications & Alarms Enabled! 🎵 Test chime played. (${totalActive} active reminder${totalActive === 1 ? '' : 's'})`);
-                try {
-                  new Notification('🔔 HabbitTracker Alarms Active', {
-                    body: `You have ${totalActive} reminder${totalActive === 1 ? '' : 's'} scheduled for today. Audio and notification alerts will ring on time!`,
-                    icon: 'icon-192.png'
-                  });
-                } catch (e) {}
-              } else {
-                showToast('⚠️ Notifications permission not granted. In-app audio chime will still ring!');
-              }
-            } catch (e) {
-              notifPermission = 'granted';
-              showToast('🔔 In-app alarms active! 🎵 Test chime played.');
+          const fileUrl = URL.createObjectURL(file);
+          const tempAudio = new Audio(fileUrl);
+
+          showToast('⏳ Reading audio track duration...');
+
+          tempAudio.addEventListener('loadedmetadata', () => {
+            const duration = tempAudio.duration || 30;
+            pendingUploadBlob = file;
+            pendingUploadMeta = {
+              fileName: file.name,
+              duration: duration,
+              startOffset: 0
+            };
+
+            currentRingtoneSettings.type = 'custom';
+            currentRingtoneSettings.customMeta = pendingUploadMeta;
+            loadedCustomAudioBlob = file;
+            loadedCustomAudioUrl = fileUrl;
+
+            syncRingtoneModalUI();
+            renderInstaWaveform(duration, 0, file.name);
+            showToast(`🎵 Loaded "${file.name}" (${formatRingtoneTime(duration)} total)`);
+          });
+
+          tempAudio.addEventListener('error', () => {
+            showToast('❌ Failed to parse audio format. Please try another audio file.');
+          });
+        }
+
+        function renderInstaWaveform(duration, startOffset = 0, fileName = 'Audio Track') {
+          const instaContainer = document.getElementById('insta-audio-selector');
+          const fileNameEl = document.getElementById('custom-audio-filename');
+          const durationTagEl = document.getElementById('custom-audio-duration-tag');
+          const slider = document.getElementById('insta-range-slider');
+          const timeRangeEl = document.getElementById('insta-window-time-range');
+          const highlightWindow = document.getElementById('waveform-highlight-window');
+          const barsContainer = document.getElementById('insta-waveform-bars');
+          const startLabel = document.getElementById('insta-slider-start-label');
+          const endLabel = document.getElementById('insta-slider-end-label');
+
+          if (!instaContainer) return;
+          instaContainer.style.display = 'block';
+
+          if (fileNameEl) fileNameEl.textContent = fileName;
+          if (durationTagEl) durationTagEl.textContent = `Total: ${formatRingtoneTime(duration)}`;
+
+          // Generate simulated audio waveform bars
+          if (barsContainer && barsContainer.children.length === 0) {
+            barsContainer.innerHTML = '';
+            for (let i = 0; i < 48; i++) {
+              const bar = document.createElement('div');
+              bar.className = 'insta-waveform-bar';
+              // Organic wave curve height
+              const h = Math.round(18 + Math.sin(i * 0.45) * 16 + Math.cos(i * 0.9) * 14 + (Math.random() * 12));
+              bar.style.height = `${Math.min(62, Math.max(10, h))}px`;
+              barsContainer.appendChild(bar);
             }
-          } else if (Notification.permission === 'granted') {
-            notifPermission = 'granted';
-            if (totalActive > 0) {
-              const nextNames = [...activeHabitAlarms, ...activeTaskAlarms]
-                .map(x => `${x.name} (${formatLogTime(x.reminderTime)})`)
-                .slice(0, 2)
-                .join(', ');
-              showToast(`🔔 Alarms active! 🎵 Test chime played. Next: ${nextNames}${totalActive > 2 ? ` (+${totalActive - 2} more)` : ''}`);
-            } else if (totalConfigured > 0) {
-              showToast(`🔔 All reminders completed for today! 🎵 (${totalConfigured} total configured)`);
-            } else {
-              showToast('🔔 Alarm system active! 🎵 Click ⏰ on any habit card to set an alarm time.');
+          }
+
+          // Slider & 30s selection window math (Instagram-Story style)
+          const maxSliderValue = Math.max(0, Math.floor(duration - 30));
+          if (slider) {
+            slider.min = 0;
+            slider.max = maxSliderValue;
+            slider.step = 0.5;
+            slider.value = Math.min(startOffset, maxSliderValue);
+          }
+
+          if (startLabel) startLabel.textContent = '00:00';
+          if (endLabel) endLabel.textContent = formatRingtoneTime(duration);
+
+          updateInstaWindowPosition(startOffset, duration);
+        }
+
+        function onInstaSliderInput(val) {
+          const offset = parseFloat(val) || 0;
+          if (currentRingtoneSettings.customMeta) {
+            currentRingtoneSettings.customMeta.startOffset = offset;
+            if (pendingUploadMeta) pendingUploadMeta.startOffset = offset;
+          }
+          const duration = (currentRingtoneSettings.customMeta && currentRingtoneSettings.customMeta.duration) || 30;
+          updateInstaWindowPosition(offset, duration);
+        }
+
+        function updateInstaWindowPosition(startOffset, totalDuration) {
+          const highlightWindow = document.getElementById('waveform-highlight-window');
+          const timeRangeEl = document.getElementById('insta-window-time-range');
+
+          const safeDuration = Math.max(1, totalDuration);
+          const windowWidthPct = safeDuration > 30 ? (30 / safeDuration) * 100 : 100;
+          const leftOffsetPct = safeDuration > 30 ? (startOffset / safeDuration) * 100 : 0;
+
+          if (highlightWindow) {
+            highlightWindow.style.width = `${Math.min(100, Math.max(6, windowWidthPct))}%`;
+            highlightWindow.style.left = `${Math.min(100 - windowWidthPct, Math.max(0, leftOffsetPct))}%`;
+          }
+
+          if (timeRangeEl) {
+            const endSec = Math.min(safeDuration, startOffset + 30);
+            timeRangeEl.textContent = `${formatRingtoneTime(startOffset)} - ${formatRingtoneTime(endSec)} (30s Ringtone)`;
+          }
+        }
+
+        async function removeCustomRingtone() {
+          stopActiveAlarm();
+          await idbDeleteCustomAudio();
+          loadedCustomAudioBlob = null;
+          loadedCustomAudioUrl = null;
+          pendingUploadBlob = null;
+          pendingUploadMeta = null;
+
+          currentRingtoneSettings.type = 'preset';
+          currentRingtoneSettings.preset = 'ember';
+          currentRingtoneSettings.customMeta = null;
+
+          localStorage.setItem(STORAGE_RINGTONE_KEY, JSON.stringify(currentRingtoneSettings));
+          syncRingtoneModalUI();
+          showToast('🗑️ Custom ringtone removed. Reverted to Ember Dawn chime.');
+        }
+
+        function handleVibrationToggleChange(checked) {
+          isAlarmVibrationEnabled = checked;
+          localStorage.setItem(STORAGE_VIBRATION_KEY, checked ? 'true' : 'false');
+          if (checked) {
+            testVibration();
+          }
+        }
+
+        function testVibration() {
+          if ('vibrate' in navigator) {
+            try {
+              navigator.vibrate([250, 120, 350, 120, 500]);
+              showToast('📳 Device vibration pulse tested!');
+            } catch (e) {
+              showToast('⚠️ Vibration not supported on this device/browser.');
             }
           } else {
-            showToast('⚠️ Notifications are blocked in browser/device settings. In-app audio chime will still ring! 🎵');
+            showToast('⚠️ Vibration API not supported on this device.');
           }
+        }
+
+        // =============================================
+        // PREVIEW 30-SECOND BUTTON
+        // =============================================
+        function toggleRingtonePreview() {
+          if (isPreviewActive) {
+            stopActiveAlarm();
+            return;
+          }
+
+          isPreviewActive = true;
+          const previewBtn = document.getElementById('modal-preview-btn');
+          const previewIcon = document.getElementById('modal-preview-icon');
+          const previewText = document.getElementById('modal-preview-text');
+
+          if (previewBtn) {
+            previewBtn.style.background = 'rgba(255, 90, 54, 0.25)';
+            previewBtn.style.borderColor = 'var(--ember)';
+          }
+          if (previewIcon) previewIcon.textContent = '⏹';
+          if (previewText) previewText.textContent = 'Stop (30s)';
+
+          playAlarmSound('🎵 Ringtone Preview (30s)');
+
+          let remaining = 30;
+          previewCountdownTimer = setInterval(() => {
+            remaining--;
+            if (previewText) previewText.textContent = `Stop (${remaining}s)`;
+            if (remaining <= 0) {
+              resetPreviewButtonUI();
+            }
+          }, 1000);
+        }
+
+        function resetPreviewButtonUI() {
+          isPreviewActive = false;
+          if (previewCountdownTimer) {
+            clearInterval(previewCountdownTimer);
+            previewCountdownTimer = null;
+          }
+          const previewBtn = document.getElementById('modal-preview-btn');
+          const previewIcon = document.getElementById('modal-preview-icon');
+          const previewText = document.getElementById('modal-preview-text');
+
+          if (previewBtn) {
+            previewBtn.style.background = 'rgba(255, 255, 255, 0.08)';
+            previewBtn.style.borderColor = 'rgba(255, 255, 255, 0.14)';
+          }
+          if (previewIcon) previewIcon.textContent = '▶';
+          if (previewText) previewText.textContent = 'Preview 30s Alarm';
+        }
+
+        async function saveRingtoneSettings() {
+          // If a custom audio file was selected, persist to IndexedDB
+          if (pendingUploadBlob && pendingUploadMeta) {
+            await idbSaveCustomAudio(pendingUploadBlob, pendingUploadMeta);
+            loadedCustomAudioBlob = pendingUploadBlob;
+            pendingUploadBlob = null;
+            pendingUploadMeta = null;
+          }
+
+          localStorage.setItem(STORAGE_RINGTONE_KEY, JSON.stringify(currentRingtoneSettings));
+          localStorage.setItem(STORAGE_VIBRATION_KEY, isAlarmVibrationEnabled ? 'true' : 'false');
+
+          stopActiveAlarm();
+          closeRingtoneSettingsModal();
+
+          const label = currentRingtoneSettings.type === 'custom'
+            ? `Custom song (${currentRingtoneSettings.customMeta ? currentRingtoneSettings.customMeta.fileName : 'Audio'})`
+            : `${currentRingtoneSettings.preset.toUpperCase()} chime`;
+          showToast(`✅ Saved! Alarm will ring with ${label} for 30s ${isAlarmVibrationEnabled ? 'with vibration' : ''}.`);
           render();
+        }
+
+        async function requestModalNotificationPerm() {
+          if (typeof Notification === 'undefined') {
+            showToast('⚠️ Notifications not supported on this browser.');
+            return;
+          }
+          try {
+            const p = await Notification.requestPermission();
+            notifPermission = p;
+            if (p === 'granted') {
+              showToast('🎉 Push Notifications enabled!');
+              const reqBtn = document.getElementById('modal-req-notif-btn');
+              if (reqBtn) reqBtn.style.display = 'none';
+            } else {
+              showToast('⚠️ Notification permission was not granted.');
+            }
+          } catch (e) {
+            console.warn(e);
+          }
         }
 
         function requestNotifPermission() {
@@ -7669,7 +9127,7 @@
             const ringKey = todayStr + '|' + h.id + '|ring';
             if (nowStr >= h.reminderTime && !firedAlarms.has(ringKey)) {
               firedAlarms.add(ringKey); anyFired = true;
-              playAlarmSound(); showAlarmBanner(h.name);
+              playAlarmSound('Habit: ' + h.name);
               if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                 try { new Notification('🔔 Habit Reminder', { body: h.name + ' — Time\'s up!', icon: 'icon-192.png' }); } catch (e) { }
               }
@@ -7691,7 +9149,7 @@
             const taskRingKey = todayStr + '|task|' + t.id + '|ring';
             if (nowStr >= t.reminderTime && !firedAlarms.has(taskRingKey)) {
               firedAlarms.add(taskRingKey); anyFired = true;
-              playAlarmSound(); showAlarmBanner(t.name);
+              playAlarmSound('Task: ' + t.name);
               if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                 try { new Notification('🔔 Task Reminder', { body: t.name + ' — Time\'s up!', icon: 'icon-192.png' }); } catch (e) { }
               }
@@ -8747,7 +10205,7 @@
               <div style="height:12px;line-height:12px;"></div>
               <div style="height:12px;line-height:12px;">Fri</div>
               <div style="height:12px;line-height:12px;"></div>
-              <div style="height:12px;line-height:12px;"></div>
+              <div style="height:12px;line-height:12px;">Sun</div>
             </div>
 
             <!-- Heatmap Grid -->
@@ -10855,8 +12313,8 @@
           const totalActiveAlarmsToday = activeHabitAlarmsCount + activeTaskAlarmsCount;
           const isBellActive = (notifPermission === 'granted') || (totalActiveAlarmsToday > 0);
           const bellTooltip = totalActiveAlarmsToday > 0
-            ? `🔔 ${totalActiveAlarmsToday} active reminder${totalActiveAlarmsToday === 1 ? '' : 's'} scheduled for today (Click to test chime)`
-            : (notifPermission === 'granted' ? '🔔 Alarm notifications ON (Click to test sound)' : 'Enable alarm notifications & test sound');
+            ? `🔔 ${totalActiveAlarmsToday} active reminder${totalActiveAlarmsToday === 1 ? '' : 's'} scheduled for today (Click to customize ringtone, 30s trimmer & vibration)`
+            : '🔔 Alarm & Ringtone Settings (Click to customize sound, 30s trimmer & vibration)';
 
           app.innerHTML = `
     <div class="topbar">
