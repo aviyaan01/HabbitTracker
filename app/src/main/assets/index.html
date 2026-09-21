@@ -12,6 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="HabbitTracker">
   <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -262,12 +263,13 @@
       align-items: center;
       justify-content: center;
       box-shadow: var(--glow-ember);
+      flex-shrink: 0;
     }
 
     .brand-mark svg {
       width: 20px;
       height: 20px;
-      color: #ebe0dc;
+      color: #ffffff;
     }
 
     .brand h1 {
@@ -10860,7 +10862,7 @@
     <div class="topbar">
       <div class="brand" onclick="setTab('daily')" style="cursor:pointer;" title="Go to Daily Habits">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
         </div>
         <div>
           <h1>HabbitTracker${isPro() ? `<span class="pro-badge-brand">⭐ ${currentPlan.toUpperCase()}</span>` : ''}</h1>
