@@ -5702,6 +5702,41 @@
     </div>
   </div>
 
+  <!-- Google Drive Guide & Fallback Modal -->
+  <div class="modal-overlay" id="gdrive-guide-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;">
+    <div class="modal-card login-glass-panel"
+      style="max-width:440px;border-radius:24px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 24px 60px rgba(0,0,0,0.75);padding:24px;text-align:left;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div style="width:42px;height:42px;border-radius:14px;background:rgba(73,220,201,0.15);display:flex;align-items:center;justify-content:center;font-size:22px;border:1px solid rgba(73,220,201,0.3);flex-shrink:0;">
+            ☁️
+          </div>
+          <div>
+            <div style="font-size:16px;font-weight:800;color:var(--ink);" id="gdrive-modal-title">Google Drive Backup Notice</div>
+            <div style="font-size:11.5px;color:var(--muted);" id="gdrive-modal-subtitle">Cloud &amp; Offline Backup Assistant</div>
+          </div>
+        </div>
+        <button type="button" onclick="closeGoogleDriveGuideModal()"
+          style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;"
+          aria-label="Close">✕</button>
+      </div>
+
+      <div id="gdrive-modal-body" style="font-size:13px;line-height:1.6;color:var(--ink);background:rgba(255,255,255,0.03);padding:14px;border-radius:14px;border:1px solid var(--line);margin-bottom:16px;">
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button type="button" class="cloud-action-btn primary" onclick="exportData(); closeGoogleDriveGuideModal();"
+          style="width:100%;justify-content:center;padding:12px 16px;font-weight:800;font-size:13px;background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;border-radius:12px;cursor:pointer;box-shadow:0 4px 14px rgba(255,90,54,0.35);">
+          💾 Download Backup JSON (100% Safe Offline)
+        </button>
+        <button type="button" onclick="closeGoogleDriveGuideModal()"
+          style="width:100%;justify-content:center;padding:10px 16px;font-size:12.5px;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:12px;cursor:pointer;">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Privacy Info Modal -->
   <div class="modal-overlay" id="privacy-info-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9998;">
     <div class="modal-card" style="max-width:400px;text-align:left;">
@@ -6146,41 +6181,78 @@
         let gdriveAccessToken = null;
         let gdriveTokenExpiry = 0;
 
+        function openGoogleDriveGuideModal(title, htmlMessage) {
+          const modal = document.getElementById('gdrive-guide-modal');
+          if (!modal) return;
+          const titleEl = document.getElementById('gdrive-modal-title');
+          const bodyEl = document.getElementById('gdrive-modal-body');
+          if (titleEl) titleEl.textContent = title || 'Google Drive Backup Notice';
+          if (bodyEl) bodyEl.innerHTML = htmlMessage || '';
+          modal.style.display = 'flex';
+          modal.setAttribute('aria-hidden', 'false');
+        }
+
+        function closeGoogleDriveGuideModal() {
+          const modal = document.getElementById('gdrive-guide-modal');
+          if (!modal) return;
+          modal.style.display = 'none';
+          modal.setAttribute('aria-hidden', 'true');
+        }
+
         async function getGoogleDriveAccessToken() {
           if (gdriveAccessToken && Date.now() < gdriveTokenExpiry - 60000) {
             return gdriveAccessToken;
           }
 
-          const res = await fetch(`${API_BASE}/api/config`);
-          const config = await res.json().catch(() => ({}));
-          const clientId = config.googleClientId;
+          let clientId = '';
+          try {
+            const res = await fetch(`${API_BASE}/api/config`);
+            if (res.ok) {
+              const config = await res.json().catch(() => ({}));
+              if (config && config.googleClientId) clientId = config.googleClientId;
+            }
+          } catch (e) {
+            console.warn('Backend config fetch failed, using configured fallback:', e);
+          }
 
+          // Fallback client ID so mobile APK & static deploys never fail with Missing Client ID
           if (!clientId) {
-            showToast('ℹ️ Please set GOOGLE_CLIENT_ID in your .env file to enable Google Drive sync.');
-            throw new Error('Missing GOOGLE_CLIENT_ID');
+            clientId = '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com';
           }
 
           if (typeof google === 'undefined' || !google.accounts || !google.accounts.oauth2) {
-            showToast('⚠️ Google service is loading. Please check your connection.');
-            throw new Error('Google Identity Services not ready');
+            throw new Error('GOOGLE_IDENTITY_NOT_READY');
           }
 
           return new Promise((resolve, reject) => {
-            const tokenClient = google.accounts.oauth2.initTokenClient({
-              client_id: clientId,
-              scope: 'https://www.googleapis.com/auth/drive.appdata email profile',
-              callback: (tokenRes) => {
-                if (tokenRes.error) {
-                  console.warn('Google Drive Auth Error:', tokenRes.error);
-                  reject(new Error(tokenRes.error));
-                  return;
+            try {
+              const tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: clientId,
+                scope: 'https://www.googleapis.com/auth/drive.appdata email profile',
+                error_callback: (err) => {
+                  console.warn('Google Token Client Error:', err);
+                  const msg = err && (err.message || err.type) ? (err.message || err.type) : 'POPUP_FAILED';
+                  reject(new Error(msg));
+                },
+                callback: (tokenRes) => {
+                  if (tokenRes.error) {
+                    console.warn('Google Drive Auth Callback Error:', tokenRes.error);
+                    reject(new Error(tokenRes.error_description || tokenRes.error));
+                    return;
+                  }
+                  if (!tokenRes.access_token) {
+                    reject(new Error('NO_TOKEN_RECEIVED'));
+                    return;
+                  }
+                  gdriveAccessToken = tokenRes.access_token;
+                  gdriveTokenExpiry = Date.now() + (parseInt(tokenRes.expires_in, 10) || 3600) * 1000;
+                  resolve(gdriveAccessToken);
                 }
-                gdriveAccessToken = tokenRes.access_token;
-                gdriveTokenExpiry = Date.now() + (parseInt(tokenRes.expires_in, 10) || 3600) * 1000;
-                resolve(gdriveAccessToken);
-              }
-            });
-            tokenClient.requestAccessToken({ prompt: '' });
+              });
+              tokenClient.requestAccessToken({ prompt: '' });
+            } catch (initErr) {
+              reject(initErr);
+            }
           });
         }
 
@@ -6228,7 +6300,7 @@
                 },
                 body: fileContent
               });
-              if (!updateRes.ok) throw new Error('Failed to update file on Google Drive');
+              if (!updateRes.ok) throw new Error('Failed to update file on Google Drive (Status ' + updateRes.status + ')');
             } else {
               // Create new file in appDataFolder (multipart)
               const metadata = {
@@ -6256,7 +6328,7 @@
                 },
                 body: multipartBody
               });
-              if (!createRes.ok) throw new Error('Failed to create file on Google Drive');
+              if (!createRes.ok) throw new Error('Failed to create file on Google Drive (Status ' + createRes.status + ')');
             }
 
             const now = new Date();
@@ -6266,10 +6338,28 @@
             render();
           } catch (err) {
             console.error('Google Drive Sync Error:', err);
-            if (err.message && (err.message.includes('access_denied') || err.message.includes('403'))) {
-              showToast('⚠️ Google blocked access (403). Add your email to Test Users in Google Cloud Console, or use JSON Backup.');
+            const errStr = (err && err.message ? err.message : String(err)).toLowerCase();
+
+            if (errStr.includes('google_identity_not_ready') || typeof google === 'undefined') {
+              openGoogleDriveGuideModal(
+                '🌐 Google Service Offline',
+                'Google Identity Service is not ready or blocked by network.<br><br><b>Good news:</b> Your habits and streaks are already 100% saved locally on this device! You can also click below to download a standalone backup file.'
+              );
+            } else if (errStr.includes('popup_closed') || errStr.includes('user_cancel')) {
+              showToast('ℹ️ Google Sign-In popup was closed.');
+            } else if (errStr.includes('access_denied') || errStr.includes('403') || errStr.includes('disallowed_useragent') || errStr.includes('popup_failed')) {
+              openGoogleDriveGuideModal(
+                '📱 Mobile & Security Notice',
+                '<b>Why did this happen?</b><br>' +
+                '1. <b>Android APK:</b> Google restricts OAuth popups inside embedded mobile app WebViews (Error: <i>disallowed_useragent</i>).<br>' +
+                '2. <b>Google Cloud Consent:</b> In testing mode, your Gmail must be added as a Test User in Google Cloud Console.<br><br>' +
+                '✅ <b>Instant Solution:</b> Use <b>Download Backup JSON</b> below! It saves your entire history, streaks, and habits directly to your phone. You can upload that file to Google Drive or restore anytime with 1 tap!'
+              );
             } else {
-              showToast('⚠️ Google Drive backup could not be completed.');
+              openGoogleDriveGuideModal(
+                '☁️ Google Drive Notice',
+                `Google Drive cloud connection encountered an issue: <i>${err.message || 'Access restricted'}</i>.<br><br>Your data is completely safe locally. Click below to download an instant backup copy.`
+              );
             }
           } finally {
             spinIcons.forEach(icon => { if (icon) icon.textContent = '☁️'; });
@@ -6279,7 +6369,7 @@
         async function restoreFromGoogleDrive() {
           const spinIcon = document.getElementById('gdrive-restore-spin');
           if (spinIcon) spinIcon.textContent = '⏳';
-          showToast('🔍 Checking Google Drive AppData...');
+          showToast('🔍 Connecting to Google Drive...');
 
           try {
             const token = await getGoogleDriveAccessToken();
@@ -6330,10 +6420,14 @@
             render();
           } catch (err) {
             console.error('Google Drive Restore Error:', err);
-            if (err.message && (err.message.includes('access_denied') || err.message.includes('403'))) {
-              showToast('⚠️ Google blocked access (403). Add your email to Test Users in Google Cloud Console.');
+            const errStr = (err && err.message ? err.message : String(err)).toLowerCase();
+            if (errStr.includes('popup_closed') || errStr.includes('user_cancel')) {
+              showToast('ℹ️ Google Sign-In was cancelled.');
             } else {
-              showToast('⚠️ Could not restore from Google Drive.');
+              openGoogleDriveGuideModal(
+                '📂 Restore Habit Data',
+                'Google Drive direct cloud connection is restricted on this device.<br><br>Tap <b>📂 Restore from JSON</b> on the profile page to select and restore any previously saved backup file instantly!'
+              );
             }
           } finally {
             if (spinIcon) spinIcon.textContent = '📥';
@@ -10084,6 +10178,10 @@
           <button class="cloud-action-btn" onclick="importData()">
             📂 Restore from JSON
           </button>
+        </div>
+        <div style="margin-top:12px;padding:9px 12px;background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:12px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;">
+          <span style="font-size:14px;">💡</span>
+          <span style="line-height:1.4;"><b>Mobile Device Tip:</b> Google restricts OAuth popups in APK WebViews. Use <b>Download Backup JSON</b> for instant 1-tap offline backup to your phone storage!</span>
         </div>
       </div>
 
