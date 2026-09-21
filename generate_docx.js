@@ -90,20 +90,16 @@ function markdownToHtml(md) {
   return wrapped.join('\n');
 }
 
-async function convertFutureWork() {
-  const rootMdPath = path.resolve(__dirname, '..', 'FUTURE_WORK.md');
-  const rootDocxPath = path.resolve(__dirname, '..', 'FUTURE_WORK.docx');
-  const docsDocxPath = path.resolve(__dirname, 'docs', 'FUTURE_WORK.docx');
-
-  console.log(`Reading: ${rootMdPath}`);
-  const mdContent = fs.readFileSync(rootMdPath, 'utf8');
+async function convertMdFile(mdFilePath, docxFilePath, title = 'HabbitTracker Documentation') {
+  console.log(`Converting: ${mdFilePath} -> ${docxFilePath}`);
+  const mdContent = fs.readFileSync(mdFilePath, 'utf8');
   const innerHtml = markdownToHtml(mdContent);
 
   const fullHtml = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
-  <title>HabbitTracker — Future Work & Product Roadmap</title>
+  <title>${title}</title>
   <style>
     body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11pt; line-height: 1.6; color: #222; }
     h1 { font-size: 22pt; color: #ff5a36; margin-bottom: 8pt; }
@@ -124,32 +120,46 @@ async function convertFutureWork() {
 </html>`;
 
   const docxOptions = {
-    title: 'HabbitTracker Future Work Roadmap',
-    description: 'Comprehensive Roadmap for Gemini AI Coach, Universal Mobile Auto-Fit, and Pro Subscriptions',
-    creator: 'HabbitTracker Product Team',
+    title: title,
+    description: 'HabbitTracker Specification Document',
+    creator: 'HabbitTracker Product & Engineering Team',
     header: true,
     footer: true,
     font: 'Calibri'
   };
 
-  console.log('Generating DOCX buffer...');
   const docxBuffer = await htmlToDocx(fullHtml, null, docxOptions);
-
-  fs.writeFileSync(rootDocxPath, docxBuffer);
-  console.log(`Saved to root: ${rootDocxPath}`);
-
-  // Also ensure docs directory exists and save copy
-  const docsDir = path.resolve(__dirname, 'docs');
-  if (!fs.existsSync(docsDir)) {
-    fs.mkdirSync(docsDir, { recursive: true });
-  }
-  fs.writeFileSync(docsDocxPath, docxBuffer);
-  console.log(`Saved to docs folder: ${docsDocxPath}`);
-
-  console.log('✅ Conversion completed successfully!');
+  fs.writeFileSync(docxFilePath, docxBuffer);
+  console.log(`✅ Saved DOCX: ${docxFilePath}`);
 }
 
-convertFutureWork().catch(err => {
-  console.error('Error generating docx:', err);
+async function runAllConversions() {
+  const docsDir = path.resolve(__dirname, 'docs');
+  const filesToConvert = [
+    { md: path.resolve(__dirname, 'FUTURE_WORK.md'), docx: path.resolve(docsDir, 'FUTURE_WORK.docx'), title: 'HabbitTracker Future Work Roadmap' },
+    { md: path.resolve(__dirname, 'FUTURE_WORK.md'), docx: path.resolve(__dirname, 'FUTURE_WORK.docx'), title: 'HabbitTracker Future Work Roadmap' },
+    { md: path.resolve(docsDir, '1_PRD_Product_Requirements_Document.md'), docx: path.resolve(docsDir, '1_PRD_Product_Requirements_Document.docx'), title: 'HabbitTracker — Product Requirements Document' },
+    { md: path.resolve(docsDir, '2_TRD_Technical_Requirements_Document.md'), docx: path.resolve(docsDir, '2_TRD_Technical_Requirements_Document.docx'), title: 'HabbitTracker — Technical Requirements Document' },
+    { md: path.resolve(docsDir, '3_App_Document_Flow.md'), docx: path.resolve(docsDir, '3_App_Document_Flow.docx'), title: 'HabbitTracker — App Document Flow' },
+    { md: path.resolve(docsDir, '4_UIUX_Design_Brief.md'), docx: path.resolve(docsDir, '4_UIUX_Design_Brief.docx'), title: 'HabbitTracker — UI/UX Design Brief' },
+    { md: path.resolve(docsDir, '5_Backend_Schema_Document.md'), docx: path.resolve(docsDir, '5_Backend_Schema_Document.docx'), title: 'HabbitTracker — Backend Schema Document' },
+    { md: path.resolve(docsDir, '6_Implementation_Plan.md'), docx: path.resolve(docsDir, '6_Implementation_Plan.docx'), title: 'HabbitTracker — Implementation Plan' },
+  ];
+
+  for (const item of filesToConvert) {
+    if (fs.existsSync(item.md)) {
+      try {
+        await convertMdFile(item.md, item.docx, item.title);
+      } catch (err) {
+        console.error(`Error converting ${item.md}:`, err.message);
+      }
+    }
+  }
+
+  console.log('🎉 All DOCX conversions completed!');
+}
+
+runAllConversions().catch(err => {
+  console.error('Fatal conversion error:', err);
   process.exit(1);
 });

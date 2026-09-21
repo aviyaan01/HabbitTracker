@@ -1,8 +1,8 @@
 # HabbitTracker — UI/UX Design Brief
-**Version:** 1.0  
-**Date:** July 30, 2026  
-**Author:** Design Team  
-**Status:** Approved  
+**Version:** 1.2  
+**Date:** September 2026  
+**Author:** Design & Engineering Team  
+**Status:** Live / Approved  
 
 ---
 
@@ -10,15 +10,15 @@
 
 HabbitTracker's design is built on three core principles:
 
-1. **Premium Dark-First** — A rich, dark interface that feels sophisticated and reduces eye strain during evening use
-2. **Clarity Under Complexity** — Complex data (streaks, analytics, challenges) is presented in simple, scannable formats
-3. **Motion as Feedback** — Every user action has a micro-animation that confirms the action and delights the user
+1. **Premium Dark-First (Ember & Tide)** — A rich, dark obsidian interface (`#120E0C` & `#171210`) with glowing Ember accents (`#FF5A36`) that feels sophisticated and eliminates eye strain during day and evening use
+2. **Clarity Under Complexity** — Complex data (streaks, Codeforces-style analytics, audio waveforms) is presented in simple, scannable formats
+3. **Motion as Feedback** — Every user action has a micro-animation (confetti, glowing selection windows, pulsing bell, toast slide-ins) that confirms the action and delights the user
 
 ### Design Inspiration
-- **GitHub's** contribution heatmap for the analytics visualization
-- **Linear's** minimal dark UI for the card layouts
+- **Codeforces & GitHub** for the 53-week analytics heatmap with top month headers, left weekday labels (`Mon`, `Wed`, `Fri`, `Sun`), and summary bar
+- **Instagram Stories & Reels** for the 30-second music segment trimmer with interactive waveform track, glowing selection window, and scrubbing slider
+- **Linear's** minimal dark UI for the card layouts and glassmorphism panels
 - **Duolingo's** gamification approach for streaks and challenges
-- **Stripe's** pricing page for the upgrade modal layout
 
 ---
 
@@ -305,6 +305,52 @@ shadow: 0 12px 40px rgba(0,0,0,0.50)
 animation: toastIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)
 duration: 6 seconds (default)
 exit: opacity fade 0.3s
+```
+
+### 5.9 Alarm & Ringtone Settings Modal
+```css
+max-width: 540px
+border-radius: 24px
+background: rgba(23, 18, 16, 0.92) (Glassmorphism)
+border: 1px solid rgba(255, 255, 255, 0.12)
+box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75)
+preset grid: 2 columns, repeat(auto-fill, minmax(170px, 1fr))
+preset card: background rgba(255,255,255,0.035), border 1.5px solid line, hover translateY(-2px)
+selected preset: background rgba(255,90,54,0.12), border var(--ember), glow 0 0 16px rgba(255,90,54,0.28)
+```
+
+### 5.10 Instagram-Style 30s Audio Trimmer (`.insta-audio-selector`)
+```css
+background: rgba(18, 14, 12, 0.92)
+border: 1px solid rgba(255, 255, 255, 0.12)
+border-radius: 16px
+waveform track: height 72px, background rgba(255,255,255,0.03), 48 organic wave bars
+highlight window: border 3px solid var(--ember), background rgba(255,90,54,0.28), box-shadow 0 0 18px rgba(255,90,54,0.45)
+window width: Math.min(100%, (30 / duration) * 100%)
+window left: (startOffset / duration) * 100%
+range slider thumb: width 24px, height 24px, gradient(var(--ember), #ff7252), 2px white border
+```
+
+### 5.11 Active Ringing Alarm Banner (`#active-ringing-alarm-banner`)
+```css
+position: fixed, top 14px, left 50%, transform translateX(-50%)
+width: min(94vw, 560px), z-index: 999999
+background: linear-gradient(135deg, #2b130e 0%, #1e110c 100%)
+border: 2px solid var(--ember)
+border-radius: 20px
+box-shadow: 0 12px 40px rgba(255, 90, 54, 0.5), 0 0 50px rgba(0, 0, 0, 0.9)
+bell animation: bellRingAnim 1.4s infinite ease-in-out (-22deg to +22deg rotation)
+countdown progress: 4px height, background linear-gradient(90deg, var(--ember), var(--gold))
+stop button: linear-gradient(135deg, #ff3b30, #ff5a36), border-radius 12px, font-weight 800
+```
+
+### 5.12 Codeforces-Style 53-Week Activity Heatmap
+```css
+summary bar: flex, font-family JetBrains Mono, font-size 11px, gold highlight for longest streak
+month row: 53 slots, width 12px, margin-right 3.5px, absolute positioned labels with overlap prevention
+weekday column: width 22px, font-size 9px, text-align right, aligned Mon (Row 1), Wed (Row 3), Fri (Row 5), Sun (Row 7)
+heatmap cells: 12px x 12px, border-radius 3px, gap 3.5px, 4 levels of emerald/ember glow
+scrollbar: custom styled, auto-scrolls to rightmost (current) week on load
 ```
 
 ---

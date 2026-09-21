@@ -1,8 +1,8 @@
 # HabbitTracker — Technical Requirements Document (TRD)
-**Version:** 1.0  
-**Date:** July 30, 2026  
+**Version:** 1.2  
+**Date:** September 2026  
 **Author:** Engineering Team  
-**Status:** Approved  
+**Status:** Live / Approved  
 
 ---
 
@@ -70,7 +70,11 @@ index.html (Single-Page Application)
 │   │   ├── loadState() — localStorage + server sync
 │   │   ├── triggerSaveAndSync() — local + cloud
 │   │   ├── loadFromServer() — GET /api/sync
-│   │   └── syncWithServer() — POST /api/sync
+│   │   ├── syncWithServer() — POST /api/sync
+│   │   ├── openAudioDB() — IndexedDB (HabbitTrackerAudioDB)
+│   │   ├── idbSaveCustomAudio() — Store audio Blobs (MP3, WAV, M4A)
+│   │   ├── idbLoadCustomAudio() — Retrieve cached ringtone Blob
+│   │   └── idbDeleteCustomAudio() — Remove custom ringtone
 │   │
 │   ├── BUSINESS LOGIC
 │   │   ├── toggle() — habit completion
@@ -78,6 +82,14 @@ index.html (Single-Page Application)
 │   │   ├── getHabitStatus() — upcoming/available/missed
 │   │   ├── isHabitLocked() — freemium check
 │   │   └── activatePro() — plan upgrade
+│   │
+│   ├── ALARM & RINGTONE ENGINE
+│   │   ├── playSynthesizerPreset() — 5 Web Audio API melodies (Ember, Zen, Cyber, Energize, Cascade)
+│   │   ├── playAlarmSound() — 30s ringing duration, custom offset playback & vibration
+│   │   ├── stopActiveAlarm() — 1-tap immediate silence, cancels vibration and timers
+│   │   ├── renderInstaWaveform() — Instagram-style dynamic waveform & 30s selection window
+│   │   ├── updateInstaWindowPosition() — Real-time window math & timestamp display
+│   │   └── testVibration() — Haptic pulse feedback verification
 │   │
 │   ├── RENDER ENGINE
 │   │   ├── render() — main orchestrator
@@ -87,13 +99,14 @@ index.html (Single-Page Application)
 │   │   ├── renderHistory()
 │   │   ├── renderAICoach()
 │   │   ├── renderChallenges()
-│   │   ├── renderAnalytics()
+│   │   ├── renderAnalytics() — Codeforces-style 53-week activity calendar
 │   │   └── renderProPage()
 │   │
 │   └── UTILITIES
 │       ├── donutSVG() — SVG chart generator
 │       ├── fireConfetti() — canvas animation
-│       ├── checkAlarms() — 15s interval timer
+│       ├── checkAlarms() — 15s interval timer checking habit/task times
+│       ├── showAlarmBanner() — sticky top ringing banner with 30s countdown
 │       └── showToast() — notification UI
 │
 └── PWA Layer
@@ -115,9 +128,12 @@ index.html (Single-Page Application)
 | Google Fonts | — | Typography | Plus Jakarta Sans, JetBrains Mono |
 | Canvas API | Native | Confetti animation | No library needed |
 | Web Notifications API | Native | Habit reminders | Native browser notifications |
-| Web Audio API | Native | Alarm sound | Synthesized beep tones |
+| Web Audio API | Native | Synthesizer & Alarm sound | 5 melodic harmonic presets (Ember, Zen, Cyber, Energize, Cascade) |
+| IndexedDB | Native | Audio file persistence | Stores high-capacity audio files (5–20MB) beyond 5MB localStorage limit |
+| Vibration API | Native | Haptic alarm feedback | Rhythmic pulsing vibration on mobile devices |
 | Service Worker | Native | Offline PWA | Cache first strategy |
-| localStorage | Native | Client data | Persistent offline storage |
+| localStorage | Native | Client data | Persistent offline metadata & state storage |
+| CSS Custom Properties | Native | Theme system | Runtime theme switching |
 | CSS Custom Properties | Native | Theme system | Runtime theme switching |
 
 ### 3.2 Backend Stack
@@ -135,9 +151,11 @@ index.html (Single-Page Application)
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | Kotlin | 1.9.x | Native Android language |
-| Android SDK | API 24+ | Android platform |
-| WebView | Built-in | PWA wrapper |
+| Android SDK | API 24+ (target 34) | Android platform (Min SDK 24 / Android 7.0+) |
+| WebView | Built-in | PWA wrapper with `WebChromeClient.onShowFileChooser` & JavaScriptBridge |
 | ComponentActivity | Jetpack | Activity base class |
+| Android Permissions | Native | `VIBRATE`, `POST_NOTIFICATIONS`, `INTERNET`, `GET_ACCOUNTS` |
+| Launcher Icons | Native WebP/PNG | Tick mark brand logo across all mipmap densities (mdpi–xxxhdpi) |
 
 ### 3.4 DevOps / Build
 
@@ -443,24 +461,57 @@ interface ActiveChallenge {
   id: string;           // Challenge pack ID
   startedAt: number;    // Unix timestamp (ms)
 }
+
+### 5.7 Ringtone & Audio Schemas
+
+```typescript
+// LocalStorage: 'ht_ringtone_settings'
+interface RingtoneSettings {
+  type: "preset" | "custom";
+  preset: "ember" | "zen" | "cyber" | "energize" | "cascade";
+  customMeta: {
+    fileName: string;     // e.g. "Closer.mp3"
+    duration: number;     // Total track duration in seconds
+    startOffset: number;  // 30s selection window start time (seconds)
+  } | null;
+}
+
+// IndexedDB: 'HabbitTrackerAudioDB' -> 'custom_ringtones'
+interface CustomRingtoneRecord {
+  id: "active_custom_ringtone";
+  blob: Blob;             // Raw binary audio file (MP3, WAV, AAC, M4A)
+  fileName: string;
+  duration: number;
+  startOffset: number;
+  updatedAt: number;      // Unix timestamp
+}
 ```
 
 ---
 
-## 6. localStorage Keys
+## 6. Client Storage Keys
+
+### 6.1 LocalStorage Keys
 
 | Key | Type | Description |
 |-----|------|-------------|
 | `habits` | JSON string | Array of Habit objects |
-| `completions` | JSON string | Completions map |
-| `dailyTasks` | JSON string | Daily tasks map |
-| `weeklyMeta` | JSON string | Weekly planning data |
-| `habitHistory` | JSON string | Historical logs |
-| `currentUser` | string | Logged-in username |
-| `HabbitTracker_plan` | string | Current plan (free/pro/team) |
-| `HabbitTracker_theme` | string | Selected theme ID |
+| `completions` | JSON string | Completions map (`date` -> `{ habitId: boolean }`) |
+| `dailyTasks` | JSON string | Daily tasks map (`date` -> `Task[]`) |
+| `weeklyMeta` | JSON string | Weekly planning data (affirmations, goals) |
+| `habitHistory` | JSON string | Historical logs & missed habit status |
+| `currentUser` | string | Active username |
+| `HabbitTracker_plan` | string | Current plan (`free` or `pro`) |
+| `ht_ringtone_settings` | JSON string | Ringtone selection (preset or custom + 30s offset) |
+| `ht_alarm_vibration` | string | Boolean (`'true'` or `'false'`) for alarm vibration |
+| `HabbitTracker_theme` | string | Selected visual theme ID |
 | `HabbitTracker_active_challenges` | JSON string | Active challenge array |
-| `HabbitTracker_referral` | string | User's referral code |
+
+### 6.2 IndexedDB Stores
+
+| Database | Store Name | Primary Key | Description |
+|----------|------------|-------------|-------------|
+| `HabbitTrackerAudioDB` | `custom_ringtones` | `id` | Stores raw audio file Blobs for high-quality, offline 30s alarms without quota limitations |
 
 ---
 
@@ -492,12 +543,21 @@ interface ActiveChallenge {
 
 ```kotlin
 settings.apply {
-  javaScriptEnabled = true       // Required for app logic
-  domStorageEnabled = true        // Required for localStorage
-  allowFileAccess = true          // Required for asset loading
-  allowContentAccess = true       // Required for local content
-  databaseEnabled = true          // Required for IndexedDB
-  mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW  // HTTP + HTTPS
+  javaScriptEnabled = true                  // Required for app logic
+  domStorageEnabled = true                  // Required for localStorage
+  allowFileAccess = true                    // Required for asset loading
+  allowContentAccess = true                 // Required for local content
+  databaseEnabled = true                    // Required for IndexedDB audio storage
+  mediaPlaybackRequiresUserGesture = false  // Allows 30s alarms to play audio reliably
+  mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+}
+
+// File Chooser for Mobile Audio/Song Picking
+webChromeClient = object : WebChromeClient() {
+  override fun onShowFileChooser(webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
+    // Launches native Android document picker for audio/*
+    return launchFileChooser(filePathCallback)
+  }
 }
 loadUrl("file:///android_asset/index.html")
 ```
@@ -511,10 +571,11 @@ loadUrl("file:///android_asset/index.html")
 | First Contentful Paint | < 1.5s (WiFi) | Chrome DevTools Lighthouse |
 | Time to Interactive | < 2.5s (WiFi) | Chrome DevTools Lighthouse |
 | Habit Toggle Response | < 100ms | Manual timing |
-| Heatmap Render (52 weeks) | < 500ms | Performance.now() |
+| Activity Heatmap Render (53 weeks) | < 500ms | Performance.now() |
+| IndexedDB Audio Retrieval | < 80ms | Performance.now() |
 | localStorage Read | < 50ms | Performance.now() |
 | Server API Response | < 300ms | curl timing |
-| Bundle Size (HTML) | < 200KB | File system |
+| Bundle Size (HTML) | Self-contained SPA | File system |
 
 ---
 

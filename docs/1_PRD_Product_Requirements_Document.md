@@ -1,8 +1,8 @@
 # HabbitTracker — Product Requirements Document (PRD)
-**Version:** 1.0  
-**Date:** July 30, 2026  
-**Author:** Product Team  
-**Status:** Approved  
+**Version:** 1.2  
+**Date:** September 2026  
+**Author:** Product & Engineering Team  
+**Status:** Live / Approved  
 
 ---
 
@@ -168,15 +168,22 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
   - Progress tracked with days-remaining counter
   - Active challenges shown in dashboard
 
-#### F11: Advanced Analytics + Heatmap
-- **Description:** 52-week habit heatmap and performance insights
+#### F11: Advanced Analytics + Codeforces-Style Activity Calendar
+- **Description:** 53-week Codeforces/GitHub-inspired habit activity heatmap with timeline headers and performance insights
 - **Priority:** P1 — Pro differentiator
 - **Acceptance Criteria:**
-  - GitHub-style contribution heatmap for 52 weeks
-  - 4 intensity levels (0–4) based on daily completion %
+  - 53-week horizontal scrolling calendar grid starting on Monday and ending on Sunday
+  - Dynamically aligned month markers (`Jan`, `Feb`, `Mar`, etc.) placed above week columns where each month starts
+  - Left weekday labels aligned to cell rows: `Mon` (Row 1), `Wed` (Row 3), `Fri` (Row 5), and `Sun` (Row 7) with intervening gaps
+  - Codeforces Activity Summary Bar showing:
+    - Total habits completed in the last year
+    - Total active days count
+    - Longest streak in days
+    - Current streak in days
+  - 4 completion intensity levels (0–4) with custom glow on hover/tap
   - Best day / Worst day analysis
-  - 7-day vs 30-day trend comparison
-  - Day-of-week consistency bar chart
+  - 7-day vs 30-day trend comparison (`Improving`, `Declining`, or `Stable`)
+  - Auto-scrolls to the most recent week on load for instant mobile access
 
 #### F12: Premium Themes
 - **Description:** 5 color themes for the UI
@@ -202,6 +209,31 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
   - Each Pro user gets a unique referral code
   - Code is copyable with one tap
   - 3-step referral flow is displayed visually
+
+#### F17: Alarm & Ringtone Customizer System (Instagram-Style 30s Trimmer)
+- **Description:** Comprehensive alarm audio and vibration personalization suite with Instagram-style music segment selection and persistent offline storage
+- **Priority:** P1 — User Engagement & Habit Adherence
+- **Acceptance Criteria:**
+  - Topbar bell icon opens dedicated **Alarm & Ringtone Settings** modal (`#ringtone-settings-modal`)
+  - 5 built-in Web Audio API melodic synthesizer chimes: `Ember Dawn`, `Zen Bell`, `Cyber Pulse`, `Energize`, and `Gentle Cascade`
+  - Inline 4-second preview auditioning button for each preset chime
+  - Custom audio file uploader supporting MP3, WAV, M4A, AAC, OGG, and FLAC from mobile phone/desktop storage
+  - **IndexedDB Storage:** Uploaded audio Blobs are permanently cached offline in `HabbitTrackerAudioDB` to bypass `localStorage` 5MB quota restrictions
+  - **Instagram-Story Style 30-Second Audio Trimmer:**
+    - Interactive audio waveform track with animated bars
+    - Highlighted glowing 30s selection window
+    - Smooth scrubbing range slider allowing selection of any 30s slice from long songs
+    - Live time range badges displaying start and end timestamps (e.g. `00:15 - 00:45`)
+  - **Device Vibration Settings:**
+    - Dedicated "Vibrate on Alarm" toggle switch
+    - `[⚡ Test Vibe]` button providing instantaneous haptic pulse feedback
+    - Rhythmic vibration pattern (`[450ms, 180ms, 450ms, 180ms, 700ms]`) repeating every 2.2s during alarms
+  - **30-Second Alarm Ringing & Active Sticky Banner:**
+    - Alarms play for full 30 seconds
+    - Sticky `#active-ringing-alarm-banner` pinned to the top of the viewport with animated ringing bell 🔔
+    - Live 30s countdown timer and animated progress bar
+    - Prominent `[🛑 Stop Alarm]` button allowing immediate 1-tap silence and vibration cancellation
+    - Automatic dismissal after 30 seconds
 
 ### 5.3 Team Plan Features (৳999/month)
 
@@ -231,6 +263,8 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
 | US-10 | Any user | Export my data as JSON | I have a backup of my progress | P1 |
 | US-11 | Any user | Login and sync to cloud | My data works on all my devices | P1 |
 | US-12 | Team manager | Manage team habits | I build wellness culture at work | P3 |
+| US-13 | Any user | Upload custom songs & select a 30s alarm window with vibration | My habits ring with my favorite motivational songs | P1 |
+| US-14 | Any user | View Codeforces-style 53-week heatmap with Mon-Sun labels and summary stats | I can clearly visualize my annual habit consistency | P1 |
 
 ---
 

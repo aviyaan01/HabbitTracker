@@ -1,14 +1,14 @@
 # HabbitTracker — App Document Flow
-**Version:** 1.0  
-**Date:** July 30, 2026  
+**Version:** 1.2  
+**Date:** September 2026  
 **Author:** Product & Engineering Team  
-**Status:** Approved  
+**Status:** Live / Approved  
 
 ---
 
 ## 1. Overview
 
-This document defines the complete user journey, screen flows, navigation architecture, and interaction states for the HabbitTracker application. It covers every user flow from first-time onboarding to advanced Pro features.
+This document defines the complete user journey, screen flows, navigation architecture, and interaction states for the HabbitTracker application. It covers every user flow from first-time onboarding to advanced Pro features, alarm ringtone customization, and offline resilience.
 
 ---
 
@@ -18,28 +18,39 @@ This document defines the complete user journey, screen flows, navigation archit
 HabbitTracker (index.html — SPA)
 │
 ├── TOP BAR
-│   ├── Brand (Logo + Name + Pro Badge)
-│   └── Profile Section
-│       ├── [IF LOGGED IN] Sync Badge + Username + Logout Button
-│       └── [IF GUEST] Login Button
+│   ├── Brand (Tick Mark Brand Icon + "HabbitTracker" + Pro Badge)
+│   ├── Theme Quick Menu (Ember, Sakura, Ocean, Sunset, Matrix)
+│   └── Profile & Alarm Section
+│       ├── Profile Header (Avatar + Username + Blood Group + Friends count)
+│       └── 🔔 Alarm Bell Button (Active alarm counter badge -> opens Alarm & Ringtone Modal)
 │
 ├── TAB BAR (8 tabs)
 │   ├── [1] Daily
 │   ├── [2] Weekly
 │   ├── [3] Monthly
 │   ├── [4] History
-│   ├── [5] 🤖 AI Coach  ← PRO ONLY (gold dot if free)
+│   ├── [5] 🤖 AI Coach
 │   ├── [6] 🏆 Challenges
-│   ├── [7] 📊 Analytics  ← PRO ONLY (gold dot if free)
-│   └── [8] 💎 Pro / Settings
+│   ├── [7] 📊 Analytics (Codeforces-Style 53-Week Heatmap Calendar)
+│   └── [8] 👤 Profile / Account
 │
-└── MAIN CONTENT AREA
-    └── (Renders based on active tab)
-
-OVERLAYS (z-index: 99999)
-├── Auth Modal (Login/Register)
-├── Pricing Modal
-└── Success Overlay (Pro activation animation)
+├── ACTIVE RINGING BANNER (Sticky Top: z-index 999999)
+│   ├── 🔔 Pulsing animated ringing bell
+│   ├── Habit/Task Name & "ALARM RINGING (30s)"
+│   ├── Live countdown ("Auto-stopping in 30s...") + Progress bar
+│   └── [🛑 Stop Alarm] Button (Immediate silence + vibration stop)
+│
+└── OVERLAYS & MODALS (z-index: 100000+)
+    ├── Alarm & Ringtone Settings Modal (#ringtone-settings-modal)
+    │   ├── 5 Melodic Synthesizer Presets with 4s audition buttons
+    │   ├── Custom Song Uploader (Phone/Storage) + IndexedDB Cache
+    │   ├── Instagram-Story 30s Waveform Trimmer with scrubbing slider
+    │   └── Vibration Toggle (ON/OFF) + [⚡ Test Vibe] Button
+    ├── Auth Modal (Sign In / Register)
+    ├── Pricing Modal (Pro & Challenge upgrades)
+    ├── Edit Profile Modal (Name, username, email, blood group, avatar)
+    ├── Google Drive Connection & Offline Backup Guide Modal
+    └── Success Overlay (Pro activation confetti celebration)
 ```
 
 ---
@@ -493,6 +504,88 @@ OVERLAYS (z-index: 99999)
            [showToast("Logged out!")]
               ↓
            [render() — guest state shown]
+```
+
+---
+
+### Flow 13: Alarm Ringing & 30-Second Active Banner Flow
+
+```
+[Interval Timer (checkAlarms) fires every 15s]
+                  ↓
+[nowTimeStr >= habit.reminderTime or task.reminderTime]
+                  ↓
+[Check if alarm key already fired today]
+        ↙                     ↘
+     [Yes]                   [No]
+       ↓                       ↓
+    [Ignore]        [Mark key in firedAlarms]
+                               ↓
+                   [playAlarmSound(alarmTitle)]
+                               ↓
+       ┌───────────────────────┴──────────────────────┐
+       ↓                                              ↓
+[Audio Playback Engine]                      [Vibration Controller]
+  • If Custom: loads Blob from IndexedDB       • If vibration enabled:
+    plays from startOffset for 30s               pulses [450,180,450,180,700]ms
+  • If Preset: Web Audio synth loops             repeating every 2.2s for 30s
+    melodic sequence for 30s
+       │                                              │
+       └───────────────────────┬──────────────────────┘
+                               ↓
+          [Show #active-ringing-alarm-banner at Top]
+          • 🔔 Pulsing animated bell
+          • Alarm Title & "ALARM RINGING (30s)"
+          • Live Countdown ("Auto-stopping in 30s... 29s...")
+          • Animated Progress Bar (100% -> 0% in 30s)
+                               ↓
+         User interacts? 
+          ↙          ↘
+     [Yes: 1-Tap]   [No: User ignores]
+          ↓                  ↓
+  [Click Stop Alarm]  [30s Timeout Reached]
+          ↓                  ↓
+   [stopActiveAlarm() triggered]
+   • Audio.pause() and reset currentTime
+   • Close Web Audio context
+   • Clear vibration interval & navigator.vibrate(0)
+   • Hide #active-ringing-alarm-banner
+```
+
+### Flow 14: Ringtone Customizer & Instagram-Style Trimmer Flow
+
+```
+[User clicks Topbar 🔔 Bell Button]
+                  ↓
+[handleBellClick() unlocks Web AudioContext]
+                  ↓
+[openRingtoneSettingsModal() displays #ringtone-settings-modal]
+• Shows Today's Alarms schedule & Push status
+• Highlights active Ringtone (Preset or Custom)
+                  ↓
+   What does user select?
+   ↙                                ↘
+[Preset Chime]                 [Upload Song from Device]
+  • User picks Ember / Zen /     • Triggers <input type="file" accept="audio/*">
+    Cyber / Energize / Cascade   • Reads audio duration with Audio object
+  • Optional: tap ▶ for 4s       • Saves Blob into IndexedDB (HabbitTrackerAudioDB)
+    audition preview                        ↓
+                                 [Duration > 30s?]
+                                    ↙           ↘
+                                 [Yes]         [No]
+                                   ↓             ↓
+                    [Render Waveform & Slider] [Full Track Selected]
+                    • Highlight 30s window      • window = 100%
+                    • Range slider: 0 to (T-30)
+                    • Scrubbing updates timestamps
+                                   ↓
+                     [Tap "Preview 30s Alarm"]
+                     • Plays 30s preview with countdown
+                     • Button shows "Stop (30s... 29s...)"
+                                   ↓
+                     [Tap "💾 Save Settings"]
+                     • Persists to localStorage & IndexedDB
+                     • Closes modal with success toast!
 ```
 
 ---
