@@ -383,6 +383,118 @@ Production:  https://api.HabbitTracker.app (future)
 
 ---
 
+### 4.6 Rock-Solid Cloud Account Backup Endpoints
+
+#### POST /api/backup
+**Description:** Save full habit tracker state to user account (Zero OAuth, 100% reliable)  
+**Headers:** `Authorization: Bearer <token>`  
+**Request Body:**
+```json
+{
+  "version": "2.0",
+  "app": "HabbitTracker",
+  "exportedAt": "2026-09-23T09:30:00.000Z",
+  "username": "anvvi01",
+  "habits": [...],
+  "completions": {...},
+  "dailyTasks": {...},
+  "weeklyMeta": {...},
+  "habitHistory": {...},
+  "activeChallenges": [...],
+  "activity": {
+    "highestStreak": 5,
+    "todayCompleted": 3,
+    "todayTotal": 5
+  }
+}
+```
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "message": "Cloud backup saved successfully to your HabbitTracker account.",
+  "lastUpdated": "2026-09-23T09:30:00.000Z",
+  "habitsCount": 5
+}
+```
+
+---
+
+#### GET /api/backup
+**Description:** Retrieve full habit tracker cloud backup from user account  
+**Headers:** `Authorization: Bearer <token>`  
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "backup": {
+    "version": "2.0",
+    "app": "HabbitTracker",
+    "exportedAt": "2026-09-23T09:30:00.000Z",
+    "habits": [...],
+    "completions": {...},
+    "dailyTasks": {...},
+    "weeklyMeta": {...},
+    "habitHistory": {...}
+  },
+  "lastUpdated": "2026-09-23T09:30:00.000Z"
+}
+```
+
+---
+
+### 4.7 Friends & Social Discovery Endpoints
+
+#### GET /api/friends/search?q={query}
+**Description:** Search registered users across the server by username, full name, or email  
+**Headers:** `Authorization: Bearer <token>`  
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "users": [
+    {
+      "username": "shashwoto",
+      "fullName": "Shashwoto Das",
+      "photo": "",
+      "isFriend": false,
+      "isRequestSent": false,
+      "isRequestReceived": false
+    }
+  ]
+}
+```
+
+---
+
+#### GET /api/leaderboard
+**Description:** Retrieve weekly friends consistency league leaderboard  
+**Headers:** `Authorization: Bearer <token>`  
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "leaderboard": [
+    {
+      "username": "anvvi01",
+      "fullName": "Shashwoto Das",
+      "photo": "",
+      "highestStreak": 5,
+      "todayCompleted": 4,
+      "todayTotal": 4,
+      "completionRate": 100,
+      "score": 1033,
+      "rank": 1,
+      "badge": "🥇",
+      "isCurrentUser": true
+    }
+  ],
+  "totalParticipants": 1
+}
+```
+
+---
+
 ## 5. Data Models
 
 ### 5.1 Habit Object
@@ -632,6 +744,11 @@ loadUrl("file:///android_asset/index.html")
 | TC-12 | Open app while offline | Works with localStorage data |
 | TC-13 | View 52-week heatmap | Renders within 500ms |
 | TC-14 | AI Coach refresh suggestions | New 3 suggestions shown |
+| TC-15 | Upload custom song & set 30s audio alarm window | Audio persists in IndexedDB, plays 30s segment, triggers vibration |
+| TC-16 | View Weekly Consistency Pattern bar chart | Computes real active tracking window percentages, displays Best Day ⭐ |
+| TC-17 | Search online friends via inline search bar | Queries database across username/name/email, renders results with add/accept actions |
+| TC-18 | Backup & Restore via Cloud Account (Zero-OAuth) | Backs up full app state to /api/backup, restores safely with zero Google 403 errors |
+| TC-19 | Automated 7-Day Rolling Snapshot Vault | Saves daily snapshot checkpoint to local storage on launch/backup |
 
 ---
 
@@ -660,5 +777,7 @@ Redis (session cache)
 | 0.1.0 | 2026-07-01 | Initial habit tracker (daily/weekly/monthly) |
 | 0.2.0 | 2026-07-15 | Added auth + cloud sync |
 | 1.0.0 | 2026-07-30 | HabbitTracker — full freemium MVP |
-| 1.1.0 | TBD | Payment gateway integration |
+| 1.1.0 | 2026-08-15 | Codeforces-style annual heatmap & 21-day challenge store |
+| 1.2.0 | 2026-09-23 | Social accountability & online friend discovery, zero-OAuth cloud account backup hub, 7-day rolling local snapshot vault, 30s custom audio alarm trimmer & vibration, and active-tracking weekly consistency pattern analytics |
+| 1.3.0 | TBD | Payment gateway integration (SSLCommerz) |
 | 2.0.0 | TBD | Team dashboard, real AI API |

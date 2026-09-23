@@ -590,6 +590,61 @@ HabbitTracker (index.html — SPA)
 
 ---
 
+### Flow 15: Online Friends Discovery & Social Accountability Flow
+
+```
+[User navigates to Friends / Profile tab]
+                  ↓
+[renderFriendsPage() initializes]
+  • Displays Friends Consistency League leaderboard
+  • Shows Pending Requests & Confirmed Friends
+                  ↓
+[User interacts with Inline Search Card]
+  • Types username, full name, or email in search input
+  • Debounced search (300ms) or 1-tap [🔍 Search] button
+                  ↓
+[GET /api/friends/search?q={query}]
+  • Server matches user records across the entire database
+  • Privacy guarantee: Habits/streaks are NOT exposed to strangers
+                  ↓
+[Inline Search Results render directly in view]
+  • User avatar, name, and @username
+  • Action button state:
+      - If already friend: shows friend card
+      - If pending incoming: [✅ Accept Request]
+      - If pending outgoing: [❌ Cancel Request]
+      - If not connected: [+ Add Friend]
+                  ↓
+[User clicks "+ Add Friend"]
+  • POST /api/friends/add -> friendRequests updated on server
+  • Target user receives pending request badge in their Friends view
+```
+
+### Flow 16: Rock-Solid Multi-Tier Cloud & Local Backup Flow
+
+```
+[User opens Cloud Account & Local Backup Hub in Profile/Account tab]
+  • Displays: "Cloud Account: Synced [Time]" / "Cloud Sync: Ready"
+                  ↓
+   Which backup option does user choose?
+   ↙                          ↓                          ↘
+[☁️ Cloud Account Backup]   [💾 Download Backup JSON]    [📥 Restore from Cloud]
+        ↓                            ↓                             ↓
+[Collect full app state]    [Generate JSON Blob]        [GET /api/backup]
+• habits & completions      • habits, completions,      • Fetches backup payload
+• dailyTasks & weeklyMeta     dailyTasks, challenges    • Validates habits array
+• habitHistory & challenges • Trigger file download:    • Confirmation dialog
+• streak & today counts       HabbitTracker-Backup-     • Restores all data
+        ↓                     YYYY-MM-DD.json           • Triggers render() & toast!
+[POST /api/backup]                   ↓                             
+• Saves into user.cloudBackup [Instant offline file]
+• Updates activity record
+• Saves daily snapshot vault
+• Zero OAuth, 100% reliable!
+```
+
+---
+
 ## 4. State Machine: Habit Status
 
 ```

@@ -224,6 +224,12 @@
       box-sizing: border-box;
     }
 
+    html {
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+    }
+
     body {
       margin: 0;
       font-family: var(--sans);
@@ -232,6 +238,10 @@
       background: var(--paper);
       background-image: var(--bg-grad);
       font-feature-settings: "tnum";
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      transform: translateZ(0);
     }
 
     .app {
@@ -300,45 +310,97 @@
       box-shadow: var(--glow-tide);
     }
 
-    /* === TABS === */
+    /* === TABS (WhatsApp Style Smooth Glide) === */
     .tabs {
+      position: relative;
       display: flex;
-      background: rgba(27, 23, 20, 0.85);
+      background: rgba(27, 23, 20, 0.88);
       border: 1px solid var(--line);
       border-radius: var(--radius-2xl);
       padding: 4px;
       gap: 4px;
       margin-bottom: 24px;
       overflow-x: auto;
-      backdrop-filter: blur(20px);
+      overflow-y: hidden;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      scroll-behavior: smooth;
+      touch-action: pan-x pan-y;
+      will-change: scroll-position;
+      transform: translateZ(0);
+    }
+
+    .tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* WhatsApp Sliding Pill & Indicator */
+    .tab-indicator-glide {
+      position: absolute;
+      top: 4px;
+      left: 0;
+      height: calc(100% - 8px);
+      border-radius: var(--radius-xl);
+      background: rgba(251, 243, 234, 0.08);
+      border: 1px solid var(--line-active);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+      z-index: 1;
+      will-change: transform, width;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      opacity: 0;
+    }
+
+    .tab-indicator-glide.ready {
+      opacity: 1;
+    }
+
+    .tab-indicator-glide::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: 18%;
+      right: 18%;
+      height: 2.5px;
+      border-radius: 3px;
+      background: linear-gradient(90deg, var(--ember), var(--tide));
+      box-shadow: 0 0 10px rgba(73, 220, 201, 0.6);
     }
 
     .tab {
+      position: relative;
+      z-index: 2;
       flex: 1;
       text-align: center;
-      padding: 10px 6px;
+      padding: 10px 8px;
       border-radius: var(--radius-xl);
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       color: var(--muted);
-      transition: all .2s cubic-bezier(0.4, 0, 0.2, 1);
       user-select: none;
       white-space: nowrap;
+      transition: color 0.25s ease, transform 0.15s ease, text-shadow 0.25s ease;
+      -webkit-tap-highlight-color: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .tab:hover {
       color: var(--ink);
-      background: rgba(251, 243, 234, 0.04);
+    }
+
+    .tab:active {
+      transform: scale(0.96);
     }
 
     .tab.active {
-      background: rgba(251, 243, 234, 0.08);
       color: var(--ink);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--line-active);
       font-weight: 700;
+      text-shadow: 0 0 10px rgba(255, 255, 255, 0.25);
     }
 
     .tab .tab-pro-dot {
@@ -350,6 +412,48 @@
       border-radius: 50%;
       margin-left: 4px;
       vertical-align: middle;
+    }
+
+    /* Directional WhatsApp-Style Tab Content Slide Animations */
+    .tab-content-enter-right {
+      animation: tabSlideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+      will-change: transform, opacity;
+    }
+
+    .tab-content-enter-left {
+      animation: tabSlideInLeft 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+      will-change: transform, opacity;
+    }
+
+    @keyframes tabSlideInRight {
+      0% {
+        opacity: 0;
+        transform: translate3d(24px, 0, 0);
+      }
+      100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+      }
+    }
+
+    @keyframes tabSlideInLeft {
+      0% {
+        opacity: 0;
+        transform: translate3d(-24px, 0, 0);
+      }
+      100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tab-indicator-glide,
+      .tab-content-enter-right,
+      .tab-content-enter-left {
+        transition: none !important;
+        animation: none !important;
+      }
     }
 
     /* === CARDS === */
@@ -418,6 +522,150 @@
       color: var(--ink);
       letter-spacing: -0.01em;
       margin-top: 3px;
+    }
+
+    /* === DATE NAV CARD (Compact) === */
+    .date-nav-card {
+      padding: 10px 16px !important;
+      margin-bottom: 14px !important;
+    }
+
+    .date-nav-card .nav-row {
+      margin-bottom: 0 !important;
+    }
+
+    /* === HABITS HEADER WITH TODAY'S PROGRESS === */
+    .habits-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .habits-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .habits-count-badge {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--tide);
+      background: rgba(73, 220, 201, 0.12);
+      border: 1px solid rgba(73, 220, 201, 0.28);
+      padding: 1px 7px;
+      border-radius: 10px;
+      font-family: var(--mono);
+      letter-spacing: 0.04em;
+    }
+
+    .habits-today-progress {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: var(--radius-xl);
+      padding: 5px 11px 5px 6px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      transition: all 0.2s ease;
+    }
+
+    .habits-today-progress:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(73, 220, 201, 0.3);
+    }
+
+    .habits-progress-donut {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .habits-progress-donut-text {
+      position: absolute;
+      font-size: 8.5px;
+      font-weight: 800;
+      font-family: var(--sans);
+      color: var(--ink);
+      line-height: 1;
+      text-align: center;
+      letter-spacing: -0.02em;
+    }
+
+    .habits-progress-details {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .habits-progress-title {
+      font-size: 8.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .habits-progress-stat {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .habits-progress-stat b {
+      color: var(--tide);
+      font-weight: 800;
+    }
+
+    /* Subtle linear progress bar under Habits header */
+    .habits-progress-track-bar {
+      width: 100%;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-bottom: 14px;
+      position: relative;
+    }
+
+    .habits-progress-fill-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--ember), var(--tide));
+      border-radius: 3px;
+      box-shadow: 0 0 8px rgba(73, 220, 201, 0.5);
+      transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media(max-width:480px) {
+      .habits-header-row {
+        gap: 6px;
+      }
+      .habits-today-progress {
+        padding: 4px 8px 4px 5px;
+        gap: 7px;
+      }
+      .habits-progress-donut {
+        width: 30px;
+        height: 30px;
+      }
+      .habits-progress-donut-text {
+        font-size: 8px;
+      }
+      .habits-progress-title {
+        font-size: 8px;
+      }
+      .habits-progress-stat {
+        font-size: 10.5px;
+      }
     }
 
     /* === DONUT === */
@@ -794,7 +1042,8 @@
       display: flex;
       gap: 12px;
       overflow-x: auto;
-      padding-bottom: 10px;
+      padding: 8px 6px 14px 6px;
+      margin: -6px -4px 0 -4px;
       -webkit-overflow-scrolling: touch;
     }
 
@@ -956,6 +1205,48 @@
       color: var(--muted);
       text-align: center;
       margin-top: 4px;
+    }
+
+    /* === MONTHLY OVERVIEW (Compact & Cute) === */
+    .monthly-overview-card {
+      padding: 16px 18px 14px 18px !important;
+    }
+
+    .monthly-donut-wrap {
+      margin-bottom: 2px !important;
+      gap: 5px !important;
+    }
+
+    .monthly-bars {
+      height: 48px !important;
+      margin: 10px 0 2px 0 !important;
+      gap: 3px !important;
+    }
+
+    .monthly-bars .bar {
+      border-radius: 3px 3px 0 0;
+      min-height: 3px;
+      transition: all 0.2s ease;
+      background: rgba(255, 255, 255, 0.045);
+    }
+
+    .monthly-bars .bar:hover {
+      background: rgba(255, 255, 255, 0.12);
+      transform: scaleY(1.06);
+      transform-origin: bottom;
+    }
+
+    .monthly-bars .bar b {
+      border-radius: 3px 3px 0 0;
+      background: linear-gradient(to top, var(--ember), #ff7043);
+      box-shadow: 0 0 6px rgba(255, 90, 54, 0.45);
+    }
+
+    .monthly-bar-label {
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.02em;
     }
 
     /* === RANK ROWS === */
@@ -1407,12 +1698,12 @@
     .history-list {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-      gap: 10px;
-      max-height: 155px;
-      overflow-y: scroll;
+      gap: 12px;
+      max-height: 180px;
+      overflow-y: auto;
       overflow-x: hidden;
-      padding-right: 8px;
-      padding-bottom: 2px;
+      padding: 8px 10px 14px 8px;
+      margin: -6px -8px 0 -8px;
       scrollbar-width: thin;
       scrollbar-color: var(--ember) rgba(255, 255, 255, 0.08);
     }
@@ -1440,9 +1731,10 @@
 
     .activity-log-scroll {
       max-height: 220px;
-      overflow-y: scroll;
+      overflow-y: auto;
       overflow-x: hidden;
-      padding-right: 8px;
+      padding: 6px 8px 10px 6px;
+      margin: -4px -4px 0 -4px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -1481,18 +1773,20 @@
       flex-direction: column;
       gap: 4px;
       min-width: 120px;
-      transition: all .2s ease;
+      box-sizing: border-box;
+      position: relative;
+      transition: all .2s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     .history-habit-card:hover {
       background: rgba(251, 243, 234, 0.06);
-      transform: translateY(-1px);
+      transform: translateY(-2px);
     }
 
     .history-habit-card.active {
       border-color: var(--ember);
-      background: rgba(255, 90, 54, 0.08);
-      box-shadow: var(--glow-ember);
+      background: rgba(255, 90, 54, 0.1);
+      box-shadow: 0 0 16px rgba(255, 90, 54, 0.38);
     }
 
     .history-habit-name {
@@ -1519,32 +1813,37 @@
       z-index: 99999;
     }
 
-    /* === STATS DASHBOARD === */
+    /* === STATS DASHBOARD (Compact & Sleek) === */
+    .glance-compact-card {
+      padding: 10px 14px !important;
+      margin-bottom: 12px !important;
+    }
+
     .stats-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-bottom: 16px;
+      gap: 8px;
+      margin-bottom: 6px;
     }
 
     .stat-card {
       background: rgba(30, 24, 20, 0.6);
       border: 1px solid var(--line);
-      border-radius: var(--radius-2xl);
-      padding: 14px 10px;
+      border-radius: var(--radius-xl);
+      padding: 6px 8px;
       text-align: center;
       transition: all .2s ease;
     }
 
     .stat-card:hover {
-      transform: translateY(-2px);
+      transform: translateY(-1px);
       border-color: var(--line-active);
       background: rgba(38, 30, 25, 0.85);
     }
 
     .stat-card-value {
       font-family: var(--sans);
-      font-size: 24px;
+      font-size: 17px;
       font-weight: 800;
       color: var(--ink);
       line-height: 1.1;
@@ -1565,28 +1864,28 @@
 
     .stat-card-label {
       font-family: var(--sans);
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 700;
       color: var(--muted);
       text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-top: 6px;
+      letter-spacing: 0.06em;
+      margin-top: 2px;
     }
 
     .sparkline {
       display: flex;
       align-items: flex-end;
       gap: 3px;
-      height: 32px;
-      margin-top: 10px;
+      height: 10px;
+      margin-top: 5px;
     }
 
     .sparkline-bar {
       flex: 1;
       background: rgba(251, 243, 234, 0.04);
-      border-radius: 3px 3px 0 0;
+      border-radius: 2px 2px 0 0;
       position: relative;
-      min-height: 3px;
+      min-height: 2px;
     }
 
     .sparkline-bar b {
@@ -1595,8 +1894,8 @@
       left: 0;
       right: 0;
       background: var(--ember);
-      border-radius: 3px 3px 0 0;
-      box-shadow: 0 0 8px rgba(255, 90, 54, 0.5);
+      border-radius: 2px 2px 0 0;
+      box-shadow: 0 0 6px rgba(255, 90, 54, 0.4);
     }
 
     /* === NOTIFICATION BANNER === */
@@ -2120,6 +2419,7 @@
     }
 
     .upcoming-hub-tabs {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -2129,11 +2429,33 @@
       border: 1px solid rgba(255, 255, 255, 0.08);
       overflow-x: auto;
       scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      scroll-behavior: smooth;
     }
     .upcoming-hub-tabs::-webkit-scrollbar {
       display: none;
     }
+    .upcoming-indicator-glide {
+      position: absolute;
+      top: 4px;
+      left: 0;
+      height: calc(100% - 8px);
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(255, 90, 54, 0.25), rgba(73, 220, 201, 0.25));
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      pointer-events: none;
+      z-index: 1;
+      will-change: transform, width;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), width 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      opacity: 0;
+    }
+    .upcoming-indicator-glide.ready {
+      opacity: 1;
+    }
     .upcoming-hub-tab {
+      position: relative;
+      z-index: 2;
       flex: 1;
       display: inline-flex;
       align-items: center;
@@ -2148,17 +2470,24 @@
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
-      transition: all .2s ease;
+      transition: color .2s ease, transform .15s ease;
+      -webkit-tap-highlight-color: transparent;
     }
     .upcoming-hub-tab:hover {
       color: var(--ink);
-      background: rgba(255, 255, 255, 0.05);
+    }
+    .upcoming-hub-tab:active {
+      transform: scale(0.96);
     }
     .upcoming-hub-tab.active {
       color: #fff;
-      background: linear-gradient(135deg, rgba(255, 90, 54, 0.22), rgba(73, 220, 201, 0.22));
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+    .upcoming-hub-panel {
+      animation: modalFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes modalFadeIn {
+      from { opacity: 0; transform: translate3d(0, 8px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
     }
     .upcoming-chip-tag {
       font-size: 9px;
@@ -2729,7 +3058,8 @@
     /* ===== HEATMAP ANALYTICS (CODEFORCES STYLE) ===== */
     .heatmap-container {
       overflow-x: auto;
-      padding-bottom: 8px;
+      padding: 8px 6px 8px 6px;
+      margin: -4px -4px 0 -4px;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: thin;
       scrollbar-color: rgba(255, 90, 54, 0.35) transparent;
@@ -3213,6 +3543,8 @@
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 10px;
+      padding: 4px;
+      margin: -4px;
     }
 
     .theme-btn {
@@ -4240,7 +4572,7 @@
     }
 
     @media(max-width:600px) {
-      /* Smooth Touch Ribbon for Tabs */
+      /* Smooth Touch Ribbon for Tabs (WhatsApp Style) */
       .tabs {
         display: flex;
         overflow-x: auto;
@@ -4248,28 +4580,32 @@
         -webkit-overflow-scrolling: touch;
         scrollbar-width: none;
         -ms-overflow-style: none;
-        scroll-snap-type: x proximity;
+        scroll-behavior: smooth;
         gap: 6px;
         padding: 6px;
         border-radius: var(--radius-2xl);
         margin-bottom: 18px;
+        will-change: scroll-position;
       }
       .tabs::-webkit-scrollbar {
         display: none;
       }
       .tabs .tab {
         flex: 0 0 auto;
-        scroll-snap-align: start;
         white-space: nowrap;
         font-size: 12.5px;
         font-weight: 700;
-        padding: 8px 14px;
+        padding: 8px 16px;
         border-radius: var(--radius-xl);
         min-height: 40px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
+      }
+      .tab-indicator-glide {
+        top: 6px;
+        height: calc(100% - 12px);
       }
 
       /* Topbar & User Pill */
@@ -5059,8 +5395,8 @@
       display: flex;
       gap: 8px;
       overflow-x: auto;
-      padding-bottom: 10px;
-      margin-bottom: 16px;
+      padding: 6px 4px 10px 4px;
+      margin: -4px -4px 16px -4px;
       scrollbar-width: none;
     }
 
@@ -5311,7 +5647,8 @@
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
       gap: 10px;
-      margin-top: 10px;
+      margin-top: 6px;
+      padding: 4px;
     }
     .ringtone-preset-card {
       background: rgba(255, 255, 255, 0.035);
@@ -5703,7 +6040,8 @@
         </div>
 
         <!-- Segmented Tab Navigation -->
-        <div class="upcoming-hub-tabs" role="tablist">
+        <div class="upcoming-hub-tabs" id="modal-hub-tabs" role="tablist">
+          <div class="upcoming-indicator-glide" id="modal-tab-indicator"></div>
           <button type="button" class="upcoming-hub-tab active" id="modal-tab-btn-roadmap" onclick="switchUpcomingTab('roadmap')">
             <span>🚀 Roadmap</span>
           </button>
@@ -6074,13 +6412,13 @@
       </p>
 
       <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px;">
-        <button type="button" class="cloud-action-btn primary" onclick="syncWithGoogleDrive()"
-          style="width:100%;justify-content:center;padding:10px 14px;">
-          <span id="gdrive-spin-icon-logout">☁️</span> Backup to Google Drive (Optional)
+        <button type="button" class="cloud-action-btn primary" onclick="backupToCloudAccount()"
+          style="width:100%;justify-content:center;padding:10px 14px;background:var(--ember);color:#fff;font-weight:700;">
+          <span id="cloud-account-spin-logout">☁️</span> Backup to Cloud Account (Instant &amp; Safe)
         </button>
         <button type="button" class="cloud-action-btn" onclick="exportData()"
           style="width:100%;justify-content:center;padding:10px 14px;">
-          💾 Download Backup JSON (Optional)
+          💾 Download Backup JSON (Offline File)
         </button>
       </div>
 
@@ -6099,7 +6437,7 @@
   </div>
 
   <!-- Alarm & Reminder Settings Modal -->
-  <div class="modal-overlay" id="alarm-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;">
+  <div class="modal-overlay" id="alarm-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;" onclick="if(event.target===this)closeAlarmModal()">
     <div class="modal-card login-glass-panel"
       style="max-width:420px;border-radius:24px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 24px 60px rgba(0,0,0,0.75);padding:24px;text-align:left;">
       <!-- Header -->
@@ -6163,180 +6501,6 @@
           💾 Save Alarm
         </button>
       </div>
-    </div>
-  </div>
-
-  <!-- Global Alarm & 30-Second Ringtone Customizer Modal -->
-  <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;">
-    <div class="modal-card login-glass-panel"
-      style="max-width:460px;border-radius:24px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 24px 60px rgba(0,0,0,0.8);padding:22px;text-align:left;max-height:90vh;overflow-y:auto;">
-      
-      <!-- Modal Header -->
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <div style="width:40px;height:40px;border-radius:12px;background:rgba(255,90,54,0.16);display:flex;align-items:center;justify-content:center;font-size:20px;border:1px solid rgba(255,90,54,0.3);flex-shrink:0;">
-            🔔
-          </div>
-          <div>
-            <div style="font-size:16px;font-weight:800;color:var(--ink);letter-spacing:-0.01em;">Alarm &amp; Ringtone Settings</div>
-            <div style="font-size:11.5px;color:var(--muted);" id="modal-active-alarms-summary">30s Ringtone • Vibration • Custom Music</div>
-          </div>
-        </div>
-        <button type="button" onclick="closeRingtoneSettingsModal()"
-          style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;"
-          aria-label="Close">✕</button>
-      </div>
-
-      <!-- Alarms Scheduled for Today List -->
-      <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:16px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-          <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Today's Active Alarms</span>
-          <span id="ringtone-today-badge" style="font-family:var(--mono);font-size:10px;background:rgba(255,90,54,0.15);color:var(--ember);padding:1px 6px;border-radius:6px;font-weight:700;">0 active</span>
-        </div>
-        <div id="ringtone-today-alarms-list" style="font-size:12px;color:var(--ink);display:flex;flex-direction:column;gap:4px;">
-          <!-- dynamically rendered -->
-        </div>
-      </div>
-
-      <!-- Ringtone Selection Section -->
-      <div style="margin-bottom:16px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <label style="font-size:12px;font-weight:800;color:var(--ink);text-transform:uppercase;letter-spacing:0.04em;">Select Ringtone (30s)</label>
-          <span style="font-size:10.5px;color:var(--muted);font-family:var(--mono);" id="current-ringtone-badge">Ember (Default)</span>
-        </div>
-
-        <!-- Built-in Preset Ringtones -->
-        <div class="ringtone-preset-grid">
-          <div class="ringtone-preset-card active" id="preset-card-ember" onclick="selectRingtonePreset('ember')">
-            <div>
-              <div class="ringtone-preset-name">🎵 Ember Chime</div>
-              <div class="ringtone-preset-desc">Harmonic &amp; warm</div>
-            </div>
-            <span style="font-size:12px;">✨</span>
-          </div>
-          <div class="ringtone-preset-card" id="preset-card-zen" onclick="selectRingtonePreset('zen')">
-            <div>
-              <div class="ringtone-preset-name">🔔 Zen Bell</div>
-              <div class="ringtone-preset-desc">Peaceful resonant</div>
-            </div>
-            <span style="font-size:12px;">🧘</span>
-          </div>
-          <div class="ringtone-preset-card" id="preset-card-digital" onclick="selectRingtonePreset('digital')">
-            <div>
-              <div class="ringtone-preset-name">⏰ Digital Pulse</div>
-              <div class="ringtone-preset-desc">Crisp wake-up alert</div>
-            </div>
-            <span style="font-size:12px;">⚡</span>
-          </div>
-          <div class="ringtone-preset-card" id="preset-card-energize" onclick="selectRingtonePreset('energize')">
-            <div>
-              <div class="ringtone-preset-name">🚀 Energize</div>
-              <div class="ringtone-preset-desc">Upbeat motivational</div>
-            </div>
-            <span style="font-size:12px;">🔥</span>
-          </div>
-          <div class="ringtone-preset-card" id="preset-card-waves" onclick="selectRingtonePreset('waves')">
-            <div>
-              <div class="ringtone-preset-name">🌊 Marimba</div>
-              <div class="ringtone-preset-desc">Acoustic melodic</div>
-            </div>
-            <span style="font-size:12px;">🌴</span>
-          </div>
-        </div>
-
-        <!-- Custom Audio Upload Button -->
-        <div style="background:rgba(255,255,255,0.03);border:1px dashed rgba(255,90,54,0.4);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span style="font-size:20px;">📱</span>
-              <div>
-                <div style="font-size:12.5px;font-weight:700;color:var(--ink);">Use Own Song from Phone</div>
-                <div style="font-size:10.5px;color:var(--muted);" id="custom-audio-file-name">No custom song selected</div>
-              </div>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button type="button" onclick="document.getElementById('custom-ringtone-file-input').click()"
-                style="background:rgba(255,90,54,0.15);border:1px solid rgba(255,90,54,0.35);color:var(--ember);padding:6px 12px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;">
-                📂 Choose File
-              </button>
-              <button type="button" id="clear-custom-audio-btn" onclick="clearCustomRingtone()"
-                style="display:none;background:rgba(230,57,96,0.12);border:1px solid rgba(230,57,96,0.3);color:var(--danger);padding:6px 10px;border-radius:8px;font-size:11.5px;cursor:pointer;"
-                title="Remove custom song">
-                🗑️
-              </button>
-            </div>
-          </div>
-          <input type="file" id="custom-ringtone-file-input" accept="audio/*" style="display:none;" onchange="handleCustomAudioUpload(event)">
-        </div>
-      </div>
-
-      <!-- Instagram-Story Style 30-Second Clip Selector -->
-      <div class="insta-audio-selector" id="insta-story-selector-box" style="display:none;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <div style="font-size:12px;font-weight:800;color:var(--ember);display:flex;align-items:center;gap:6px;">
-            <span>✂️</span> 30s Audio Window (Instagram Story Style)
-          </div>
-          <span style="font-family:var(--mono);font-size:10px;color:var(--muted);" id="insta-duration-indicator">Total: 03:20</span>
-        </div>
-
-        <!-- Waveform Visualizer with Highlighted 30s Window -->
-        <div class="waveform-track-wrap" id="waveform-track">
-          <div class="waveform-bars-container" id="waveform-bars"></div>
-          <div class="waveform-selection-window" id="waveform-highlight-window" style="left:0%;width:25%;"></div>
-        </div>
-
-        <!-- Scrubber Slider -->
-        <input type="range" class="insta-range-slider" id="insta-audio-slider" min="0" max="100" step="1" value="0" oninput="onInstaSliderChange(this.value)">
-
-        <div style="display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:4px;">
-          <span id="insta-start-label">Start: 00:00</span>
-          <span style="color:var(--ember);font-weight:700;">⏱️ 30s Alarm Clip</span>
-          <span id="insta-end-label">End: 00:30</span>
-        </div>
-      </div>
-
-      <!-- Settings: Vibration Toggle -->
-      <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:20px;">📳</span>
-            <div>
-              <div style="font-size:12.5px;font-weight:700;color:var(--ink);">Phone Vibration</div>
-              <div style="font-size:10.5px;color:var(--muted);">Vibrate device when alarm rings</div>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <button type="button" onclick="testVibration()" style="background:rgba(255,255,255,0.06);border:1px solid var(--line);color:var(--muted);padding:4px 8px;border-radius:6px;font-size:10.5px;cursor:pointer;">
-              Test Vibrate
-            </button>
-            <label class="switch" style="position:relative;display:inline-block;width:40px;height:22px;margin:0;">
-              <input type="checkbox" id="alarm-vibration-toggle" checked onchange="toggleAlarmVibration(this.checked)" style="opacity:0;width:0;height:0;">
-              <span class="slider" style="position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:rgba(255,255,255,0.15);border-radius:22px;transition:.3s;"></span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <!-- Modal Bottom Actions -->
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:16px;">
-        <!-- 30s Live Preview Button -->
-        <button type="button" id="ringtone-preview-btn" onclick="toggleRingtonePreview()"
-          style="background:rgba(255,255,255,0.06);border:1px solid var(--line);color:var(--ink);padding:10px 14px;border-radius:12px;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;transition:all .15s ease;">
-          <span id="ringtone-preview-icon">▶️</span>
-          <span id="ringtone-preview-label">Preview (30s)</span>
-        </button>
-
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="modal-btn secondary" onclick="closeRingtoneSettingsModal()" style="padding:10px 16px;">
-            Close
-          </button>
-          <button type="button" class="modal-btn primary" onclick="saveRingtoneSettings()"
-            style="background:var(--ember);box-shadow:var(--glow-ember);font-weight:800;padding:10px 20px;">
-            💾 Save Settings
-          </button>
-        </div>
-      </div>
-
     </div>
   </div>
 
@@ -6496,7 +6660,7 @@
       </div>
 
       <!-- Alarm & Ringtone Settings Modal -->
-      <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog">
+      <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog" onclick="if(event.target===this)closeRingtoneSettingsModal()">
         <div class="modal-card login-glass-panel" style="max-width:540px;border-radius:24px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 24px 60px rgba(0,0,0,0.75);max-height:88vh;display:flex;flex-direction:column;padding:0;overflow:hidden;">
           
           <!-- Modal Header (Fixed) -->
@@ -6756,6 +6920,23 @@
           return 'http://localhost:3000';
         }
         const API_BASE = getApiBase();
+
+        function promptCustomServerUrl() {
+          const current = localStorage.getItem('habbittracker_api_base') || API_BASE;
+          const entered = prompt('Enter HabbitTracker Online Server URL (e.g. http://192.168.1.100:3000 or your cloud domain):', current);
+          if (entered !== null) {
+            const trimmed = entered.trim();
+            if (trimmed) {
+              localStorage.setItem('habbittracker_api_base', trimmed);
+              showToast('🌐 Server URL updated! Reloading...');
+              setTimeout(() => window.location.reload(), 800);
+            } else {
+              localStorage.removeItem('habbittracker_api_base');
+              showToast('🔄 Server URL reset to default! Reloading...');
+              setTimeout(() => window.location.reload(), 800);
+            }
+          }
+        }
 
         function getAuthToken() {
           return localStorage.getItem(STORAGE_TOKEN_KEY) || '';
@@ -7125,187 +7306,191 @@
           });
         }
 
-        async function syncWithGoogleDrive() {
-          const spinIcons = [
-            document.getElementById('gdrive-spin-icon'),
-            document.getElementById('gdrive-spin-icon-logout')
-          ];
-          spinIcons.forEach(icon => { if (icon) icon.textContent = '⏳'; });
-          showToast('🔄 Connecting to Google Drive AppData...');
+        // =============================================
+        // ROCK-SOLID CLOUD ACCOUNT & SNAPSHOT VAULT
+        // =============================================
+
+        function saveDailySnapshot() {
+          try {
+            const today = fmtDate(new Date());
+            const vault = JSON.parse(localStorage.getItem('habbittracker_snapshot_vault') || '{}');
+            vault[today] = {
+              date: today,
+              savedAt: new Date().toISOString(),
+              habitsCount: habits.length,
+              completionsCount: getAllTimeDone(),
+              habits: JSON.parse(JSON.stringify(habits)),
+              completions: JSON.parse(JSON.stringify(completions)),
+              dailyTasks: JSON.parse(JSON.stringify(dailyTasks)),
+              weeklyMeta: JSON.parse(JSON.stringify(weeklyMeta)),
+              habitHistory: JSON.parse(JSON.stringify(habitHistory))
+            };
+            const keys = Object.keys(vault).sort();
+            while (keys.length > 7) {
+              const oldest = keys.shift();
+              delete vault[oldest];
+            }
+            localStorage.setItem('habbittracker_snapshot_vault', JSON.stringify(vault));
+          } catch (e) {
+            console.warn('Snapshot error:', e);
+          }
+        }
+
+        async function backupToCloudAccount() {
+          const spinIcon = document.getElementById('cloud-account-spin');
+          const spinIconLogout = document.getElementById('cloud-account-spin-logout');
+          if (spinIcon) spinIcon.textContent = '⏳';
+          if (spinIconLogout) spinIconLogout.textContent = '⏳';
+          showToast('☁️ Backing up to your HabbitTracker account...');
+
+          const token = getAuthToken();
+          if (!currentUser || !token) {
+            if (spinIcon) spinIcon.textContent = '☁️';
+            if (spinIconLogout) spinIconLogout.textContent = '☁️';
+            showToast('⚠️ Please sign in first to back up to your cloud account!');
+            setTab('account');
+            return;
+          }
 
           try {
-            const token = await getGoogleDriveAccessToken();
+            const todayStr = fmtDate(new Date());
+            const scheduledToday = scheduledHabits(todayStr);
+            const doneToday = scheduledToday.filter(h => isDone(todayStr, h.id)).length;
+            const highestStreak = getBestStreak();
 
-            const backupData = {
+            const backupPayload = {
               version: '2.0',
               app: 'HabbitTracker',
               exportedAt: new Date().toISOString(),
-              username: currentUser || 'local_user',
+              username: currentUser,
               habits,
               completions,
               dailyTasks,
               weeklyMeta,
               habitHistory,
-              activeChallenges
+              activeChallenges,
+              activity: {
+                highestStreak,
+                todayCompleted: doneToday,
+                todayTotal: scheduledToday.length
+              }
             };
-            const fileContent = JSON.stringify(backupData, null, 2);
 
-            // Search for existing habit_data.json in appDataFolder
-            const searchUrl = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D'habit_data.json'+and+trashed%3Dfalse&fields=files(id,name,modifiedTime)";
-            const searchRes = await fetch(searchUrl, {
-              headers: { 'Authorization': `Bearer ${token}` }
+            const res = await apiFetch('/api/backup', {
+              method: 'POST',
+              body: JSON.stringify(backupPayload)
             });
-            const searchData = await searchRes.json();
-            const existingFile = searchData.files && searchData.files[0];
 
-            if (existingFile && existingFile.id) {
-              // Update existing file
-              const updateUrl = `https://www.googleapis.com/upload/drive/v3/files/${existingFile.id}?uploadType=media`;
-              const updateRes = await fetch(updateUrl, {
-                method: 'PATCH',
-                headers: {
-                  'Authorization': `Bearer ${token}`,
-                  'Content-Type': 'application/json'
-                },
-                body: fileContent
-              });
-              if (!updateRes.ok) throw new Error('Failed to update file on Google Drive (Status ' + updateRes.status + ')');
+            if (res.ok) {
+              const now = new Date();
+              const syncTimeStr = `${now.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+              localStorage.setItem('cloud_account_last_sync', syncTimeStr);
+              saveDailySnapshot();
+              showToast('🎉 Cloud backup successful! Your habits and streaks are safe online.');
+              render();
             } else {
-              // Create new file in appDataFolder (multipart)
-              const metadata = {
-                name: 'habit_data.json',
-                parents: ['appDataFolder'],
-                mimeType: 'application/json'
-              };
-              const boundary = '-------314159265358979323846';
-              const delimiter = `\r\n--${boundary}\r\n`;
-              const closeDelimiter = `\r\n--${boundary}--`;
-
-              const multipartBody = delimiter +
-                'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-                JSON.stringify(metadata) +
-                delimiter +
-                'Content-Type: application/json\r\n\r\n' +
-                fileContent +
-                closeDelimiter;
-
-              const createRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${token}`,
-                  'Content-Type': `multipart/related; boundary=${boundary}`
-                },
-                body: multipartBody
-              });
-              if (!createRes.ok) throw new Error('Failed to create file on Google Drive (Status ' + createRes.status + ')');
+              const data = await res.json().catch(() => ({}));
+              throw new Error(data.error || 'Server rejected backup');
             }
-
-            const now = new Date();
-            const syncTimeStr = `${now.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-            localStorage.setItem('gdrive_last_sync', syncTimeStr);
-            showToast('☁️ Backed up successfully to your personal Google Drive!');
-            render();
           } catch (err) {
-            console.error('Google Drive Sync Error:', err);
-            const errStr = (err && err.message ? err.message : String(err)).toLowerCase();
-
-            if (errStr.includes('google_identity_not_ready') || typeof google === 'undefined') {
-              openGoogleDriveGuideModal(
-                '🌐 Google Service Offline',
-                'Google Identity Service is not ready or blocked by network.<br><br><b>Good news:</b> Your habits and streaks are already 100% saved locally on this device! You can also click below to download a standalone backup file.'
-              );
-            } else if (errStr.includes('popup_closed') || errStr.includes('user_cancel')) {
-              showToast('ℹ️ Google Sign-In popup was closed.');
-            } else if (errStr.includes('access_denied') || errStr.includes('403') || errStr.includes('disallowed_useragent') || errStr.includes('popup_failed')) {
-              openGoogleDriveGuideModal(
-                '📱 Mobile & Security Notice',
-                '<b>Why did this happen?</b><br>' +
-                '1. <b>Android APK:</b> Google restricts OAuth popups inside embedded mobile app WebViews (Error: <i>disallowed_useragent</i>).<br>' +
-                '2. <b>Google Cloud Consent:</b> In testing mode, your Gmail must be added as a Test User in Google Cloud Console.<br><br>' +
-                '✅ <b>Instant Solution:</b> Use <b>Download Backup JSON</b> below! It saves your entire history, streaks, and habits directly to your phone. You can upload that file to Google Drive or restore anytime with 1 tap!'
-              );
-            } else {
-              openGoogleDriveGuideModal(
-                '☁️ Google Drive Notice',
-                `Google Drive cloud connection encountered an issue: <i>${err.message || 'Access restricted'}</i>.<br><br>Your data is completely safe locally. Click below to download an instant backup copy.`
-              );
-            }
+            console.error('Cloud Account Backup Error:', err);
+            saveDailySnapshot();
+            showToast(`⚠️ Server sync paused. Local snapshot saved. (${err.message || 'Network error'})`);
           } finally {
-            spinIcons.forEach(icon => { if (icon) icon.textContent = '☁️'; });
+            if (spinIcon) spinIcon.textContent = '☁️';
+            if (spinIconLogout) spinIconLogout.textContent = '☁️';
           }
         }
 
-        async function restoreFromGoogleDrive() {
-          const spinIcon = document.getElementById('gdrive-restore-spin');
+        async function restoreFromCloudAccount() {
+          const spinIcon = document.getElementById('cloud-restore-spin');
           if (spinIcon) spinIcon.textContent = '⏳';
-          showToast('🔍 Connecting to Google Drive...');
+          showToast('🔍 Checking cloud backup on your account...');
+
+          const token = getAuthToken();
+          if (!currentUser || !token) {
+            if (spinIcon) spinIcon.textContent = '📥';
+            showToast('⚠️ Please sign in first to restore from your cloud account!');
+            setTab('account');
+            return;
+          }
 
           try {
-            const token = await getGoogleDriveAccessToken();
+            const res = await apiFetch('/api/backup');
+            if (res.ok) {
+              const data = await res.json();
+              const backup = data.backup;
+              if (!backup || !backup.habits) {
+                showToast('ℹ️ No backup found on your cloud account yet.');
+                return;
+              }
 
-            const searchUrl = "https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D'habit_data.json'+and+trashed%3Dfalse&fields=files(id,name,modifiedTime)";
-            const searchRes = await fetch(searchUrl, {
-              headers: { 'Authorization': `Bearer ${token}` }
-            });
-            const searchData = await searchRes.json();
-            const file = searchData.files && searchData.files[0];
+              const habitsCount = Array.isArray(backup.habits) ? backup.habits.length : 0;
+              const dateStr = backup.exportedAt ? new Date(backup.exportedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : 'recently';
+              
+              if (!confirm(`Restore cloud backup from ${dateStr} containing ${habitsCount} habits? Current local data will be replaced.`)) {
+                return;
+              }
 
-            if (!file || !file.id) {
-              showToast('ℹ️ No backup found in your Google Drive AppData folder.');
-              return;
-            }
+              if (Array.isArray(backup.habits)) habits = backup.habits;
+              if (backup.completions && typeof backup.completions === 'object') completions = backup.completions;
+              if (backup.dailyTasks && typeof backup.dailyTasks === 'object') dailyTasks = backup.dailyTasks;
+              if (backup.weeklyMeta && typeof backup.weeklyMeta === 'object') weeklyMeta = backup.weeklyMeta;
+              if (backup.habitHistory && typeof backup.habitHistory === 'object') habitHistory = backup.habitHistory;
+              if (Array.isArray(backup.activeChallenges)) activeChallenges = backup.activeChallenges;
 
-            const downloadUrl = `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`;
-            const downloadRes = await fetch(downloadUrl, {
-              headers: { 'Authorization': `Bearer ${token}` }
-            });
-            const data = await downloadRes.json();
-
-            if (!data || !Array.isArray(data.habits)) {
-              showToast('⚠️ Invalid backup file found on Google Drive.');
-              return;
-            }
-
-            const timeLabel = new Date(file.modifiedTime).toLocaleString();
-            if (!confirm(`Found backup from ${timeLabel} with ${data.habits.length} habits.\n\nRestore and load this data into your browser?`)) {
-              return;
-            }
-
-            habits = data.habits || [];
-            completions = data.completions || {};
-            dailyTasks = data.dailyTasks || {};
-            weeklyMeta = data.weeklyMeta || weeklyMeta;
-            habitHistory = data.habitHistory || {};
-            activeChallenges = data.activeChallenges || [];
-
-            localStorage.setItem(STORAGE_HABITS_KEY, JSON.stringify(habits));
-            localStorage.setItem(STORAGE_COMPLETIONS_KEY, JSON.stringify(completions));
-            localStorage.setItem(STORAGE_TASKS_KEY, JSON.stringify(dailyTasks));
-            localStorage.setItem(STORAGE_META_KEY, JSON.stringify(weeklyMeta));
-            localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(habitHistory));
-            localStorage.setItem(STORAGE_ACTIVE_CHALL_KEY, JSON.stringify(activeChallenges));
-
-            showToast(`📥 Restored ${habits.length} habits from Google Drive!`);
-            render();
-          } catch (err) {
-            console.error('Google Drive Restore Error:', err);
-            const errStr = (err && err.message ? err.message : String(err)).toLowerCase();
-            if (errStr.includes('popup_closed') || errStr.includes('user_cancel')) {
-              showToast('ℹ️ Google Sign-In was cancelled.');
+              triggerSaveAndSync();
+              saveDailySnapshot();
+              showToast('✅ Cloud backup restored successfully!');
+              render();
             } else {
-              openGoogleDriveGuideModal(
-                '📂 Restore Habit Data',
-                'Google Drive direct cloud connection is restricted on this device.<br><br>Tap <b>📂 Restore from JSON</b> on the profile page to select and restore any previously saved backup file instantly!'
-              );
+              const data = await res.json().catch(() => ({}));
+              showToast(`ℹ️ ${data.error || 'No cloud backup found on your account.'}`);
             }
+          } catch (err) {
+            console.error('Cloud Restore Error:', err);
+            showToast('❌ Could not restore from cloud account. Check network.');
           } finally {
             if (spinIcon) spinIcon.textContent = '📥';
           }
         }
 
+        async function syncWithGoogleDrive() {
+          await backupToCloudAccount();
+        }
+
+        async function restoreFromGoogleDrive() {
+          await restoreFromCloudAccount();
+        }
+
         // =============================================
         // PRO PLAN ACTIVATION & UPCOMING HUB
         // =============================================
+        function updateModalTabIndicator(tabName, smooth = true) {
+          const container = document.getElementById('modal-hub-tabs');
+          const activeBtn = document.getElementById(`modal-tab-btn-${tabName}`);
+          const indicator = document.getElementById('modal-tab-indicator');
+          if (!container || !activeBtn || !indicator) return;
+
+          const left = activeBtn.offsetLeft;
+          const width = activeBtn.offsetWidth;
+
+          if (!smooth) {
+            indicator.style.transition = 'none';
+          } else {
+            indicator.style.transition = 'transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), width 0.3s cubic-bezier(0.22, 1, 0.36, 1)';
+          }
+
+          indicator.style.transform = `translateX(${left}px)`;
+          indicator.style.width = `${width}px`;
+          indicator.classList.add('ready');
+
+          if (container.scrollWidth > container.clientWidth) {
+            const scrollTarget = left - (container.clientWidth / 2) + (width / 2);
+            container.scrollTo({ left: Math.max(0, scrollTarget), behavior: smooth ? 'smooth' : 'auto' });
+          }
+        }
+
         function switchUpcomingTab(tabName) {
           const targetTab = (tabName === 'coach' || tabName === 'pro' || tabName === 'challenges') ? tabName : 'roadmap';
           const tabs = ['roadmap', 'challenges', 'coach', 'pro'];
@@ -7316,6 +7501,9 @@
             if (panel) {
               if (t === targetTab) {
                 panel.style.display = 'block';
+                panel.classList.remove('upcoming-hub-panel');
+                void panel.offsetWidth;
+                panel.classList.add('upcoming-hub-panel');
                 if (t === 'challenges') {
                   panel.innerHTML = renderChallenges();
                 } else if (t === 'coach') {
@@ -7328,6 +7516,7 @@
               }
             }
           });
+          requestAnimationFrame(() => updateModalTabIndicator(targetTab, true));
         }
 
         function showPricingModal(tab = 'roadmap') {
@@ -7336,6 +7525,7 @@
           modal.classList.add('active');
           modal.setAttribute('aria-hidden', 'false');
           switchUpcomingTab(tab);
+          setTimeout(() => updateModalTabIndicator(tab, false), 60);
         }
 
         function hidePricingModal() {
@@ -8530,10 +8720,24 @@
                 activeAlarmAudio = audio;
 
                 const startOffset = (currentRingtoneSettings.customMeta && currentRingtoneSettings.customMeta.startOffset) || 0;
-                audio.currentTime = startOffset;
+                const seekToOffset = () => {
+                  try { audio.currentTime = startOffset; } catch (e) { }
+                };
+                if (audio.readyState >= 1) {
+                  seekToOffset();
+                } else {
+                  audio.addEventListener('loadedmetadata', seekToOffset, { once: true });
+                }
 
-                // Handle loop or cut within 30s window
+                // Handle loop or cut within 30s window and update live waveform playhead
                 audio.ontimeupdate = () => {
+                  const playhead = document.getElementById('waveform-playhead-line');
+                  const safeDuration = Math.max(1, (currentRingtoneSettings.customMeta && currentRingtoneSettings.customMeta.duration) || 30);
+                  if (playhead) {
+                    const pct = Math.min(100, Math.max(0, (audio.currentTime / safeDuration) * 100));
+                    playhead.style.left = `${pct}%`;
+                    playhead.style.display = 'block';
+                  }
                   if (audio.currentTime >= startOffset + 30) {
                     audio.currentTime = startOffset;
                   }
@@ -8608,6 +8812,9 @@
           const banner = document.getElementById('active-ringing-alarm-banner');
           if (banner) banner.style.display = 'none';
 
+          const playhead = document.getElementById('waveform-playhead-line');
+          if (playhead) playhead.style.display = 'none';
+
           // Reset preview button in modal if active
           resetPreviewButtonUI();
         }
@@ -8651,52 +8858,75 @@
           const modal = document.getElementById('ringtone-settings-modal');
           if (!modal) return;
 
-          // Populate Today's Alarms Overview
-          const todayStr = fmtDate(new Date());
-          const activeHabitAlarms = habits.filter(h => h.reminderTime && isScheduledFor(h, todayStr) && !isDone(todayStr, h.id));
-          const activeTaskAlarms = taskList(todayStr).filter(t => t.reminderTime && !t.done);
-          const totalActive = activeHabitAlarms.length + activeTaskAlarms.length;
-
-          const notifTitle = document.getElementById('modal-notif-status-title');
-          const notifDesc = document.getElementById('modal-notif-status-desc');
-          const reqNotifBtn = document.getElementById('modal-req-notif-btn');
-
-          if (notifTitle && notifDesc) {
-            if (totalActive > 0) {
-              const alarmSchedule = [...activeHabitAlarms, ...activeTaskAlarms]
-                .map(x => `${x.name} at ${formatLogTime(x.reminderTime)}`)
-                .join(', ');
-              notifTitle.textContent = `🔔 ${totalActive} Alarm${totalActive === 1 ? '' : 's'} Scheduled Today`;
-              notifDesc.textContent = alarmSchedule;
-            } else {
-              notifTitle.textContent = '🔔 No Alarms Left for Today';
-              notifDesc.textContent = 'Set reminder time on any habit or task card using ⏰ icon.';
-            }
-          }
-
-          if (reqNotifBtn) {
-            if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-              reqNotifBtn.style.display = 'block';
-            } else {
-              reqNotifBtn.style.display = 'none';
-            }
-          }
-
-          // Restore Vibration Switch
-          const vibeToggle = document.getElementById('alarm-vibration-toggle');
-          if (vibeToggle) vibeToggle.checked = isAlarmVibrationEnabled;
-
-          // Restore Current Ringtone Selection (Preset or Custom)
-          syncRingtoneModalUI();
-
-          // If custom ringtone is saved, load its metadata & waveform
-          if (currentRingtoneSettings.type === 'custom' && currentRingtoneSettings.customMeta) {
-            const meta = currentRingtoneSettings.customMeta;
-            renderInstaWaveform(meta.duration || 30, meta.startOffset || 0, meta.fileName || 'Custom Ringtone.mp3');
-          }
-
+          // Open modal immediately so user sees instant response
           modal.classList.add('active');
           modal.setAttribute('aria-hidden', 'false');
+
+          try {
+            // Populate Today's Alarms Overview
+            const todayStr = fmtDate(new Date());
+            const activeHabitAlarms = habits.filter(h => h.reminderTime && isScheduledFor(h, todayStr) && !isDone(todayStr, h.id));
+            const activeTaskAlarms = taskList(todayStr).filter(t => t.reminderTime && !t.done);
+            const totalActive = activeHabitAlarms.length + activeTaskAlarms.length;
+
+            const notifTitle = document.getElementById('modal-notif-status-title');
+            const notifDesc = document.getElementById('modal-notif-status-desc');
+            const reqNotifBtn = document.getElementById('modal-req-notif-btn');
+
+            if (notifTitle && notifDesc) {
+              if (totalActive > 0) {
+                const alarmSchedule = [...activeHabitAlarms, ...activeTaskAlarms]
+                  .map(x => `${x.name} at ${formatLogTime(x.reminderTime)}`)
+                  .join(', ');
+                notifTitle.textContent = `🔔 ${totalActive} Alarm${totalActive === 1 ? '' : 's'} Scheduled Today`;
+                notifDesc.textContent = alarmSchedule;
+              } else {
+                notifTitle.textContent = '🔔 No Alarms Left for Today';
+                notifDesc.textContent = 'Set reminder time on any habit or task card using ⏰ icon.';
+              }
+            }
+
+            if (reqNotifBtn) {
+              if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                reqNotifBtn.style.display = 'block';
+              } else {
+                reqNotifBtn.style.display = 'none';
+              }
+            }
+
+            // Restore Vibration Switch
+            const vibeToggle = document.getElementById('alarm-vibration-toggle');
+            if (vibeToggle) vibeToggle.checked = isAlarmVibrationEnabled;
+
+            // Restore Current Ringtone Selection (Preset or Custom)
+            syncRingtoneModalUI();
+
+            // If custom ringtone is saved, load its metadata & waveform
+            if (currentRingtoneSettings.type === 'custom') {
+              if (!loadedCustomAudioBlob) {
+                try {
+                  const rec = await idbLoadCustomAudio();
+                  if (rec && rec.blob) {
+                    loadedCustomAudioBlob = rec.blob;
+                    loadedCustomAudioUrl = URL.createObjectURL(rec.blob);
+                    if (!currentRingtoneSettings.customMeta) {
+                      currentRingtoneSettings.customMeta = {
+                        fileName: rec.fileName || 'Custom Ringtone.mp3',
+                        duration: rec.duration || 30,
+                        startOffset: rec.startOffset || 0
+                      };
+                    }
+                  }
+                } catch (e) { }
+              }
+              if (currentRingtoneSettings.customMeta) {
+                const meta = currentRingtoneSettings.customMeta;
+                renderInstaWaveform(meta.duration || 30, meta.startOffset || 0, meta.fileName || 'Custom Ringtone.mp3');
+              }
+            }
+          } catch (err) {
+            console.error('Error in openRingtoneSettingsModal:', err);
+          }
         }
 
         function closeRingtoneSettingsModal() {
@@ -8747,7 +8977,7 @@
           if (!file) return;
 
           // Check if audio file
-          if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|wav|ogg|m4a|aac|flac)$/i)) {
+          if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i)) {
             showToast('⚠️ Please select a valid audio file (MP3, WAV, AAC, M4A, etc.)');
             return;
           }
@@ -8757,8 +8987,13 @@
 
           showToast('⏳ Reading audio track duration...');
 
-          tempAudio.addEventListener('loadedmetadata', () => {
-            const duration = tempAudio.duration || 30;
+          const onMetaLoaded = () => {
+            let duration = tempAudio.duration;
+            if (!duration || !isFinite(duration) || isNaN(duration)) {
+              duration = (tempAudio.seekable && tempAudio.seekable.length > 0) ? tempAudio.seekable.end(tempAudio.seekable.length - 1) : 180;
+            }
+            duration = Math.max(1, duration);
+
             pendingUploadBlob = file;
             pendingUploadMeta = {
               fileName: file.name,
@@ -8773,12 +9008,54 @@
 
             syncRingtoneModalUI();
             renderInstaWaveform(duration, 0, file.name);
-            showToast(`🎵 Loaded "${file.name}" (${formatRingtoneTime(duration)} total)`);
-          });
+            showToast(`🎵 Loaded "${file.name}" (${formatRingtoneTime(duration)} total). Slide to pick 30s!`, 4000);
+          };
+
+          tempAudio.addEventListener('loadedmetadata', onMetaLoaded, { once: true });
+          tempAudio.addEventListener('canplaythrough', () => {
+            if (!pendingUploadMeta) onMetaLoaded();
+          }, { once: true });
 
           tempAudio.addEventListener('error', () => {
             showToast('❌ Failed to parse audio format. Please try another audio file.');
           });
+        }
+
+        function setupInstaWaveformDragging() {
+          const container = document.getElementById('insta-waveform-container');
+          if (!container || container.dataset.dragBound) return;
+          container.dataset.dragBound = 'true';
+
+          function seekFromClientX(clientX) {
+            const rect = container.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            const duration = (currentRingtoneSettings.customMeta && currentRingtoneSettings.customMeta.duration) || 30;
+            const maxOffset = Math.max(0, duration - 30);
+            const newOffset = Math.round(ratio * maxOffset * 2) / 2;
+            const slider = document.getElementById('insta-range-slider');
+            if (slider) slider.value = newOffset;
+            onInstaSliderInput(newOffset);
+          }
+
+          let isDragging = false;
+          container.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            seekFromClientX(e.clientX);
+          });
+          window.addEventListener('mousemove', (e) => {
+            if (isDragging) seekFromClientX(e.clientX);
+          });
+          window.addEventListener('mouseup', () => {
+            isDragging = false;
+          });
+
+          container.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) seekFromClientX(e.touches[0].clientX);
+          }, { passive: true });
+          container.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1) seekFromClientX(e.touches[0].clientX);
+          }, { passive: true });
         }
 
         function renderInstaWaveform(duration, startOffset = 0, fileName = 'Audio Track') {
@@ -8824,6 +9101,7 @@
           if (endLabel) endLabel.textContent = formatRingtoneTime(duration);
 
           updateInstaWindowPosition(startOffset, duration);
+          setupInstaWaveformDragging();
         }
 
         function onInstaSliderInput(val) {
@@ -8834,6 +9112,13 @@
           }
           const duration = (currentRingtoneSettings.customMeta && currentRingtoneSettings.customMeta.duration) || 30;
           updateInstaWindowPosition(offset, duration);
+
+          // Live audio scrubbing: If currently previewing, jump to offset immediately
+          if (activeAlarmAudio && !activeAlarmAudio.paused) {
+            try {
+              activeAlarmAudio.currentTime = offset;
+            } catch (e) { }
+          }
         }
 
         function updateInstaWindowPosition(startOffset, totalDuration) {
@@ -8966,28 +9251,64 @@
           render();
         }
 
-        async function requestModalNotificationPerm() {
+        async function requestNotifPermission() {
           if (typeof Notification === 'undefined') {
-            showToast('⚠️ Notifications not supported on this browser.');
+            showToast('⚠️ Notifications are not supported in this browser environment.');
+            notifPermission = 'unsupported';
+            render();
+            return;
+          }
+          if (Notification.permission === 'denied') {
+            showToast('⚠️ Notifications are blocked in your browser site settings. Click the lock/settings icon in your address bar to allow them.', 5000);
+            notifPermission = 'denied';
+            render();
             return;
           }
           try {
-            const p = await Notification.requestPermission();
-            notifPermission = p;
-            if (p === 'granted') {
-              showToast('🎉 Push Notifications enabled!');
+            let perm = Notification.permission;
+            if (Notification.requestPermission) {
+              const res = Notification.requestPermission((p) => {
+                if (p) {
+                  notifPermission = p;
+                  render();
+                }
+              });
+              if (res && typeof res.then === 'function') {
+                perm = await res;
+              } else {
+                perm = Notification.permission;
+              }
+            }
+            notifPermission = perm || Notification.permission;
+            if (notifPermission === 'granted') {
+              showToast('🔔 Push Notifications enabled successfully!');
+              try {
+                new Notification('HabbitTracker', {
+                  body: '🎉 Habit reminders are now enabled!',
+                  icon: 'icon-192.png'
+                });
+              } catch (_) {}
               const reqBtn = document.getElementById('modal-req-notif-btn');
               if (reqBtn) reqBtn.style.display = 'none';
-            } else {
-              showToast('⚠️ Notification permission was not granted.');
+            } else if (notifPermission === 'denied') {
+              showToast('⚠️ Notification permission was denied.');
             }
           } catch (e) {
-            console.warn(e);
+            console.warn('Error requesting notifications:', e);
+            showToast('⚠️ Could not request notification permission.');
+          } finally {
+            render();
           }
         }
 
-        function requestNotifPermission() {
-          return handleBellClick();
+        async function requestModalNotificationPerm() {
+          return requestNotifPermission();
+        }
+
+        function dismissNotifBanner() {
+          try { sessionStorage.setItem('dismiss_notif_banner', 'true'); } catch (_) {}
+          const banner = document.getElementById('reminder-notif-banner');
+          if (banner) banner.style.display = 'none';
         }
 
         function logHistory(dateStr, habitId, status) {
@@ -9163,39 +9484,66 @@
         // EXPORT / IMPORT
         // =============================================
         function exportData() {
-          const data = { habits, completions, dailyTasks, weeklyMeta, habitHistory, exportedAt: new Date().toISOString(), version: 1 };
+          const data = {
+            version: '2.0',
+            app: 'HabbitTracker',
+            username: currentUser || 'local_user',
+            exportedAt: new Date().toISOString(),
+            habits,
+            completions,
+            dailyTasks,
+            weeklyMeta,
+            habitHistory,
+            activeChallenges
+          };
+          saveDailySnapshot();
           const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = url; a.download = 'habbittracker-backup-' + fmtDate(new Date()) + '.json';
-          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          a.href = url;
+          a.download = 'HabbitTracker-Backup-' + fmtDate(new Date()) + '.json';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          showToast('📥 Data downloaded successfully!', 3000);
+          showToast('📥 Backup JSON downloaded successfully!', 3500);
         }
 
         function importData() {
-          if (!confirm('Importing will overwrite all existing data. Do you want to proceed?')) return;
+          if (!confirm('Importing a backup will replace your current habits and completions on this device. Do you want to proceed?')) return;
           const input = document.createElement('input');
-          input.type = 'file'; input.accept = '.json,application/json';
+          input.type = 'file';
+          input.accept = '.json,application/json';
           input.onchange = e => {
-            const file = e.target.files[0]; if (!file) return;
+            const file = e.target.files[0];
+            if (!file) return;
             const reader = new FileReader();
             reader.onload = ev => {
               try {
                 const data = JSON.parse(ev.target.result);
-                if (data.habits && Array.isArray(data.habits)) habits = data.habits;
+                if (!data || !Array.isArray(data.habits)) {
+                  throw new Error('Invalid HabbitTracker backup format.');
+                }
+                habits = data.habits;
                 if (data.completions && typeof data.completions === 'object') completions = data.completions;
                 if (data.dailyTasks && typeof data.dailyTasks === 'object') dailyTasks = data.dailyTasks;
                 if (data.weeklyMeta && typeof data.weeklyMeta === 'object') weeklyMeta = data.weeklyMeta;
                 if (data.habitHistory && typeof data.habitHistory === 'object') habitHistory = data.habitHistory;
+                if (Array.isArray(data.activeChallenges)) activeChallenges = data.activeChallenges;
+
+                saveDailySnapshot();
                 triggerSaveAndSync();
-                showToast('✅ Data imported successfully!', 3000);
+                showToast(`✅ Successfully restored ${habits.length} habits!`, 3500);
                 render();
-              } catch (err) { showToast('❌ Invalid file. Please select a JSON file.', 5000); }
+              } catch (err) {
+                showToast(`❌ Restore failed: ${err.message || 'Invalid JSON file'}`, 5000);
+              }
             };
             reader.readAsText(file);
           };
-          document.body.appendChild(input); input.click(); document.body.removeChild(input);
+          document.body.appendChild(input);
+          input.click();
+          document.body.removeChild(input);
         }
 
         // =============================================
@@ -9232,15 +9580,17 @@
           const last7 = getLast7DaysPct();
           const sparkBars = last7.map(pct => `<div class="sparkline-bar"><b style="height:${pct}%"></b></div>`).join('');
 
-          return `<div class="card section">
-    <h2 class="stitle">At a Glance</h2>
+          return `<div class="card section glance-compact-card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+      <span style="font-size:10px;font-weight:800;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;">At a Glance</span>
+      <span style="font-family:var(--mono);font-size:8.5px;color:var(--muted);letter-spacing:0.04em;">Last 7 days</span>
+    </div>
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-card-value amber">🔥 ${bestStreak}</div><div class="stat-card-label">Best Streak</div></div>
       <div class="stat-card"><div class="stat-card-value accent">${weekDone}</div><div class="stat-card-label">This Week</div></div>
       <div class="stat-card"><div class="stat-card-value violet">${allDone}</div><div class="stat-card-label">All Time</div></div>
     </div>
     <div class="sparkline" title="Last 7 days progress" role="img" aria-label="Last 7 days sparkline">${sparkBars}</div>
-    <div style="font-family:var(--mono);font-size:9px;color:var(--muted);text-align:right;margin-top:2px;">← Last 7 days →</div>
   </div>`;
         }
 
@@ -9359,10 +9709,102 @@
         }
 
         // =============================================
-        // TABS
+        // TABS & WHATSAPP-STYLE NAVIGATION
         // =============================================
+        function updateTabIndicator(tabName = activeTab, smooth = true) {
+          const container = document.getElementById('main-tabs');
+          const activeKey = (tabName === 'friends' || tabName === 'analytics') ? 'account' : tabName;
+          const activeTabEl = document.getElementById(`tab-${activeKey}`);
+          const indicator = document.getElementById('main-tab-indicator');
+          if (!container || !activeTabEl || !indicator) return;
+
+          const left = activeTabEl.offsetLeft;
+          const width = activeTabEl.offsetWidth;
+
+          if (!smooth) {
+            indicator.style.transition = 'none';
+          } else {
+            indicator.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
+          }
+
+          indicator.style.transform = `translateX(${left}px)`;
+          indicator.style.width = `${width}px`;
+          indicator.classList.add('ready');
+
+          // Smoothly auto-center active tab ribbon in viewport on mobile
+          if (container.scrollWidth > container.clientWidth) {
+            const scrollTarget = left - (container.clientWidth / 2) + (width / 2);
+            container.scrollTo({ left: Math.max(0, scrollTarget), behavior: smooth ? 'smooth' : 'auto' });
+          }
+        }
+
+        // WhatsApp-style smooth swipe navigation across main tabs
+        let swipeTouchStartX = 0;
+        let swipeTouchStartY = 0;
+        let swipeTouchEndX = 0;
+        let swipeTouchEndY = 0;
+        let isSwipeGestureActive = false;
+
+        function setupSwipeNavigation() {
+          const main = document.getElementById('main-content');
+          if (!main || main.dataset.swipeBound) return;
+          main.dataset.swipeBound = 'true';
+
+          main.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) return;
+            const target = e.target;
+            if (target.closest('input, textarea, select, button, .table-responsive, [data-no-swipe], a, label')) {
+              isSwipeGestureActive = false;
+              return;
+            }
+            swipeTouchStartX = e.touches[0].clientX;
+            swipeTouchStartY = e.touches[0].clientY;
+            swipeTouchEndX = swipeTouchStartX;
+            swipeTouchEndY = swipeTouchStartY;
+            isSwipeGestureActive = true;
+          }, { passive: true });
+
+          main.addEventListener('touchmove', (e) => {
+            if (!isSwipeGestureActive || e.touches.length !== 1) return;
+            swipeTouchEndX = e.touches[0].clientX;
+            swipeTouchEndY = e.touches[0].clientY;
+          }, { passive: true });
+
+          main.addEventListener('touchend', (e) => {
+            if (!isSwipeGestureActive) return;
+            isSwipeGestureActive = false;
+            const diffX = swipeTouchEndX - swipeTouchStartX;
+            const diffY = swipeTouchEndY - swipeTouchStartY;
+
+            // Swipe threshold: 50px horizontally & predominantly horizontal
+            if (Math.abs(diffX) >= 50 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
+              const TAB_ORDER = ['daily', 'weekly', 'monthly', 'history', 'account'];
+              const curIdx = TAB_ORDER.indexOf(activeTab);
+              if (diffX < 0) {
+                // Swiped Left -> Advance to next tab
+                if (curIdx >= 0 && curIdx < TAB_ORDER.length - 1) {
+                  setTab(TAB_ORDER[curIdx + 1]);
+                }
+              } else {
+                // Swiped Right -> Back to previous tab
+                if (curIdx > 0) {
+                  setTab(TAB_ORDER[curIdx - 1]);
+                }
+              }
+            }
+          }, { passive: true });
+        }
+
+        window.addEventListener('resize', () => {
+          updateTabIndicator(activeTab, false);
+        });
+        window.addEventListener('orientationchange', () => {
+          setTimeout(() => updateTabIndicator(activeTab, false), 120);
+        });
+
         function renderTabs() {
-          return `<div class="tabs" role="tablist" aria-label="Navigation">
+          return `<div class="tabs" id="main-tabs" role="tablist" aria-label="Navigation">
+    <div class="tab-indicator-glide" id="main-tab-indicator"></div>
     <div class="tab ${activeTab === 'daily' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'daily'}" id="tab-daily" onclick="setTab('daily')">Daily</div>
     <div class="tab ${activeTab === 'weekly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'weekly'}" id="tab-weekly" onclick="setTab('weekly')">Weekly</div>
     <div class="tab ${activeTab === 'monthly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'monthly'}" id="tab-monthly" onclick="setTab('monthly')">Monthly</div>
@@ -9561,58 +10003,68 @@
           }).join('') : `
     <div class="empty-state-box" style="padding:22px 14px;border-style:dotted;margin-bottom:12px;">
       <div style="font-size:24px;margin-bottom:6px;">📝</div>
-      <div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:4px;">No Tasks for Today</div>
-      <div style="font-size:12px;color:var(--muted);max-width:280px;margin:0 auto;">Keep track of one-time daily goals alongside your recurring habits.</div>
+      <div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:4px;">No Extra Tasks for Today</div>
+      <div style="font-size:12px;color:var(--muted);max-width:280px;margin:0 auto;">Keep track of extra tasks and goals alongside your daily habits.</div>
     </div>`;
 
-          const notifBanner = (notifPermission === 'default') ? `
-    <div class="notif-banner" role="alert">
+          const notifBanner = (notifPermission === 'default' && !sessionStorage.getItem('dismiss_notif_banner')) ? `
+    <div class="notif-banner" id="reminder-notif-banner" role="alert">
       <span>🔔 Please allow reminder notifications!</span>
-      <button class="notif-banner-btn" onclick="requestNotifPermission()" aria-label="Enable notifications">Enable</button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button class="notif-banner-btn" onclick="requestNotifPermission()" aria-label="Enable notifications">Enable</button>
+        <button onclick="dismissNotifBanner()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:15px;padding:3px 6px;line-height:1;" aria-label="Dismiss banner" title="Dismiss">✕</button>
+      </div>
     </div>` : '';
 
-          const progressSection = combinedTotal > 0 ? `
-    <div class="donut-wrap" style="margin-bottom:6px;">
-      ${donutSVG(combinedPct, 110, 12, true)}
-      <div class="donut-label">Today's Progress</div>
-    </div>
-    <div class="stat-line" style="margin-top:0;border-top:none;padding-top:0;">
-      <span>Completed <b>${combinedDone}</b></span><span>Total <b>${combinedTotal}</b></span>
-    </div>` : `
-    <div class="donut-wrap" style="margin-bottom:6px;">
-      ${donutSVG(0, 110, 12, true)}
-      <div class="donut-label">Ready for your first habit</div>
-    </div>
-    <div class="stat-line" style="margin-top:0;border-top:none;padding-top:0;justify-content:center;">
-      <span style="color:var(--muted);font-size:12px;">Add a habit below to ignite today's streak 🔥</span>
+          const progressWidget = `
+    <div class="habits-today-progress" title="Today's Progress: ${combinedDone} of ${combinedTotal} completed (${combinedPct}%)">
+      <div class="habits-progress-donut">
+        ${donutSVG(combinedPct, 34, 4, false)}
+        <span class="habits-progress-donut-text">${combinedPct}%</span>
+      </div>
+      <div class="habits-progress-details">
+        <span class="habits-progress-title">Today's Progress</span>
+        <span class="habits-progress-stat"><b>${combinedDone}</b>/${combinedTotal} Done</span>
+      </div>
     </div>`;
 
           return `
   ${isToday ? renderStatsBar() : ''}
   ${notifBanner}
-  <div class="card section">
+  <div class="card section date-nav-card">
     <div class="nav-row">
       <div class="nav-btn" role="button" aria-label="Previous day" tabindex="0"
         onclick="shiftDay(-1)" onkeydown="if(event.key==='Enter'||event.key===' ')shiftDay(-1)">${chevLeft()}</div>
       <div class="nav-title">
-        ${isToday ? 'TODAY' : DAY_NAMES[(dailyDate.getDay() + 6) % 7].toUpperCase()}
+        <span style="font-size:10px;font-weight:800;letter-spacing:0.1em;color:var(--muted);display:block;margin-bottom:2px;">${isToday ? 'TODAY' : DAY_NAMES[(dailyDate.getDay() + 6) % 7].toUpperCase()}</span>
         <b>${dailyDate.getDate()} ${MONTH_NAMES[dailyDate.getMonth()]} ${dailyDate.getFullYear()}</b>
       </div>
       <div class="nav-btn" role="button" aria-label="Next day" tabindex="0"
         onclick="shiftDay(1)" onkeydown="if(event.key==='Enter'||event.key===' ')shiftDay(1)">${chevRight()}</div>
     </div>
-    ${progressSection}
   </div>
   <div class="card section">
-    <h2 class="stitle">Habits</h2>
+    <div class="habits-header-row">
+      <div class="habits-header-left">
+        <h2 class="stitle" style="margin:0;">Habits</h2>
+        <span class="habits-count-badge">${todaysHabits.length}</span>
+      </div>
+      ${progressWidget}
+    </div>
+    <div class="habits-progress-track-bar">
+      <div class="habits-progress-fill-bar" style="width:${combinedPct}%"></div>
+    </div>
     <div role="list">${habitRows}</div>
     ${addHabitSection}
   </div>
   <div class="card section">
-    <h2 class="stitle">Today's Tasks</h2>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <h2 class="stitle" style="margin:0;">Extra Tasks for Today</h2>
+      ${tList.length > 0 ? `<span class="habits-count-badge">${tList.filter(t => t.done).length}/${tList.length}</span>` : ''}
+    </div>
     <div role="list">${taskRows}</div>
     <div class="add-row">
-      <input id="new-task-input-daily" placeholder="Add new task..." aria-label="New task name"
+      <input id="new-task-input-daily" placeholder="Add extra task for today..." aria-label="New task name"
         onkeydown="if(event.key==='Enter')addTaskFor('${dateStr}','new-task-input-daily')" />
       <button class="add-btn" onclick="addTaskFor('${dateStr}','new-task-input-daily')" aria-label="Add Task">+ Add</button>
     </div>
@@ -10151,21 +10603,46 @@
             if (el) el.scrollLeft = el.scrollWidth;
           }, 60);
 
-          // Best/worst days analysis
+          // Accurate Performance Insights & Weekly Consistency Pattern
+          // 1. Identify active tracking days so 52 past inactive weeks do not dilute averages
+          let earliestActiveDate = null;
+          for (let i = 0; i < dayRecords.length; i++) {
+            if (dayRecords[i].doneCount > 0 || (dayRecords[i].totalCount > 0 && dayRecords[i].pct > 0)) {
+              earliestActiveDate = dayRecords[i].cur;
+              break;
+            }
+          }
+          if (!earliestActiveDate) {
+            const fallbackDate = new Date();
+            fallbackDate.setDate(fallbackDate.getDate() - 14);
+            earliestActiveDate = fallbackDate;
+          }
+          const sixtyDaysAgo = new Date();
+          sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
+          const effectiveStartDate = earliestActiveDate > sixtyDaysAgo ? earliestActiveDate : sixtyDaysAgo;
+          const activeTrackedRecords = dayRecords.filter(d => d.cur >= effectiveStartDate);
+
+          // Compute average completion rate per day of week (Mon..Sun)
           const dayAverages = DAY_NAMES.map(dayName => {
-            const dayDates = dayRecords.filter(d => DAY_NAMES[(d.cur.getDay() + 6) % 7] === dayName);
-            const avg = dayDates.length ? Math.round(dayDates.reduce((s, d) => s + d.pct, 0) / dayDates.length) : 0;
-            return { day: dayName, avg };
+            const dayDates = activeTrackedRecords.filter(d => DAY_NAMES[(d.cur.getDay() + 6) % 7] === dayName);
+            const meaningfulDays = dayDates.filter(d => d.totalCount > 0 || d.doneCount > 0);
+            const targetDays = meaningfulDays.length > 0 ? meaningfulDays : dayDates;
+            const avg = targetDays.length ? Math.round(targetDays.reduce((s, d) => s + d.pct, 0) / targetDays.length) : 0;
+            return { day: dayName, avg, count: targetDays.length };
           });
+
+          // Determine Best Day and Needs Work Day
           const bestDay = dayAverages.reduce((a, b) => b.avg > a.avg ? b : a, dayAverages[0]);
           const worstDay = dayAverages.reduce((a, b) => b.avg < a.avg ? b : a, dayAverages[0]);
 
           // Overall 30-day vs 7-day comparison
-          const last7Avg = getLast7DaysPct().reduce((a, b) => a + b, 0) / 7;
+          const last7Pcts = getLast7DaysPct();
+          const last7Avg = last7Pcts.length ? last7Pcts.reduce((a, b) => a + b, 0) / last7Pcts.length : 0;
           const last30 = [];
           for (let i = 29; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); last30.push(dayPercent(fmtDate(d))); }
           const last30Avg = last30.reduce((a, b) => a + b, 0) / 30;
-          const trend = last7Avg > last30Avg ? '📈 Improving' : last7Avg < last30Avg ? '📉 Declining' : '➡️ Stable';
+          const trendDiff = Math.round(last7Avg) - Math.round(last30Avg);
+          const trend = trendDiff > 2 ? '📈 Improving' : trendDiff < -2 ? '📉 Declining' : '➡️ Stable';
 
           return `
     <div class="card section" id="profile-progress-section" style="scroll-margin-top:24px;">
@@ -10259,14 +10736,27 @@
         </div>
       </div>
       <div style="margin-top:16px;">
-        <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:8px;text-transform:uppercase;">Weekly Consistency Pattern</div>
-        <div style="display:flex;gap:4px;align-items:flex-end;height:60px;">
-          ${dayAverages.map(d => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;">
-            <div style="flex:1;width:100%;display:flex;align-items:flex-end;">
-              <div style="width:100%;background:linear-gradient(to top,var(--accent),#34d399);border-radius:3px 3px 0 0;height:${d.avg}%;min-height:3px;opacity:0.8;"></div>
-            </div>
-            <div style="font-family:var(--mono);font-size:8px;color:var(--muted);">${d.day}</div>
-          </div>`).join('')}
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-family:var(--mono);font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Weekly Consistency Pattern</div>
+          <div style="font-size:11px;color:var(--muted);font-family:var(--mono);">Best: <b style="color:var(--gold);">${bestDay.day} (${bestDay.avg}%)</b></div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:flex-end;height:84px;background:rgba(255,255,255,0.02);padding:10px 8px 6px;border-radius:12px;border:1px solid rgba(255,255,255,0.05);">
+          ${dayAverages.map(d => {
+            const isBest = d.day === bestDay.day && d.avg > 0;
+            const barHeightPct = Math.max(d.avg, d.avg > 0 ? 8 : 4);
+            const bgGrad = isBest
+              ? 'linear-gradient(to top, var(--ember), #fbbf24)'
+              : d.avg > 0
+                ? 'linear-gradient(to top, var(--accent), #34d399)'
+                : 'rgba(255,255,255,0.12)';
+            return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;height:100%;gap:4px;" title="${d.day}: ${d.avg}% avg completion">
+              <div style="font-family:var(--mono);font-size:8.5px;color:${isBest ? 'var(--gold)' : 'var(--muted)'};font-weight:${isBest ? '800' : '600'};height:12px;line-height:12px;">${d.avg}%</div>
+              <div style="flex:1;width:100%;max-width:32px;display:flex;align-items:flex-end;background:rgba(255,255,255,0.04);border-radius:4px;overflow:hidden;padding:1px;">
+                <div style="width:100%;background:${bgGrad};border-radius:3px;height:${barHeightPct}%;transition:height 0.4s cubic-bezier(0.4,0,0.2,1);box-shadow:${isBest ? '0 0 10px rgba(251,191,36,0.35)' : 'none'};"></div>
+              </div>
+              <div style="font-family:var(--mono);font-size:8.5px;color:${isBest ? 'var(--ink)' : 'var(--muted)'};font-weight:${isBest ? '800' : '500'};">${d.day}${isBest ? '⭐' : ''}</div>
+            </div>`;
+          }).join('')}
         </div>
       </div>
     </div>`;
@@ -11138,31 +11628,108 @@
           }
         }
 
-        function handleFriendSearchInput(val) {
+        function handleInlineFriendSearchInput(val) {
           friendSearchQuery = (val || '').trim();
           if (friendSearchDebounceTimer) clearTimeout(friendSearchDebounceTimer);
           
-          const input = document.getElementById('friend-search-input');
-          if (input && input.value !== val && typeof val === 'string') {
-              input.value = val;
-          }
+          const modalInput = document.getElementById('friend-search-input');
+          if (modalInput && modalInput.value !== val) modalInput.value = val;
 
           if (!friendSearchQuery) {
             friendSearchResults = [];
             isSearchingFriends = false;
+            updateInlineSearchResults();
             renderFindFriendsResults();
             return;
           }
           isSearchingFriends = true;
+          updateInlineSearchResults();
           renderFindFriendsResults();
           friendSearchDebounceTimer = setTimeout(() => {
             executeFriendSearch(friendSearchQuery);
           }, 300);
         }
 
+        function executeInlineFriendSearch(val) {
+          if (typeof val === 'string') friendSearchQuery = val.trim();
+          if (friendSearchDebounceTimer) clearTimeout(friendSearchDebounceTimer);
+          if (!friendSearchQuery) {
+            showToast('Please type a username, name, or email to search.');
+            return;
+          }
+          isSearchingFriends = true;
+          updateInlineSearchResults();
+          renderFindFriendsResults();
+          executeFriendSearch(friendSearchQuery);
+        }
+
+        function clearInlineFriendSearch() {
+          friendSearchQuery = '';
+          friendSearchResults = [];
+          isSearchingFriends = false;
+          const inlineInput = document.getElementById('inline-friend-search-input');
+          if (inlineInput) { inlineInput.value = ''; inlineInput.focus(); }
+          const modalInput = document.getElementById('friend-search-input');
+          if (modalInput) modalInput.value = '';
+          updateInlineSearchResults();
+          renderFindFriendsResults();
+        }
+
+        function focusInlineFriendSearch() {
+          const input = document.getElementById('inline-friend-search-input');
+          if (input) {
+            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => input.focus(), 250);
+          } else {
+            openFindFriendsModal();
+          }
+        }
+
+        function updateInlineSearchResults() {
+          const container = document.getElementById('inline-friend-search-results');
+          if (container) {
+            container.innerHTML = renderInlineFriendSearchResults();
+          }
+        }
+
+        function renderInlineFriendSearchResults() {
+          if (isSearchingFriends) {
+            return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">⏳ Searching registered users online...</div>`;
+          }
+          if (friendSearchQuery && friendSearchResults.length === 0) {
+            return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">
+              🔍 No registered users found matching "<b>${esc(friendSearchQuery)}</b>".<br>
+              <span style="font-size:11.5px;color:var(--muted);opacity:0.8;">Make sure your friend has registered an account online.</span>
+            </div>`;
+          }
+          if (friendSearchResults.length > 0) {
+            return `
+              <div style="margin-top:6px;">
+                <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;">
+                  <span>🔎 Online Matches (${friendSearchResults.length})</span>
+                  <button onclick="clearInlineFriendSearch()" style="background:none;border:none;color:var(--muted);font-size:11.5px;cursor:pointer;">Clear</button>
+                </div>
+                <div class="friends-grid">
+                  ${friendSearchResults.map(user => renderUserSearchCard(user)).join('')}
+                </div>
+              </div>`;
+          }
+          return `<div style="font-size:12px;color:var(--muted);padding:4px 0;">💡 Search by username, full name, or email to find and connect with friends anywhere online.</div>`;
+        }
+
+        function handleFriendSearchInput(val) {
+          handleInlineFriendSearchInput(val);
+        }
+
         async function executeFriendSearch(query) {
           const token = getAuthToken();
-          if (!currentUser || !token) return;
+          if (!currentUser || !token) {
+            showToast('Please sign in to search and connect with friends.');
+            isSearchingFriends = false;
+            updateInlineSearchResults();
+            renderFindFriendsResults();
+            return;
+          }
           try {
             const res = await apiFetch(`/api/friends/search?q=${encodeURIComponent(query)}`);
             if (res.ok) {
@@ -11176,11 +11743,11 @@
             friendSearchResults = [];
           } finally {
             isSearchingFriends = false;
+            updateInlineSearchResults();
             renderFindFriendsResults();
-            const input = document.getElementById('friend-search-input');
-            if (input) {
-              input.focus();
-              input.selectionStart = input.selectionEnd = input.value.length;
+            const modalInput = document.getElementById('friend-search-input');
+            if (modalInput && document.activeElement === modalInput) {
+              modalInput.focus();
             }
           }
         }
@@ -11356,13 +11923,59 @@
               Connect with friends to share streaks, send nudges, and stay accountable.
             </div>
           </div>
-          <button onclick="loadFriendsList();showToast('🔄 Friends list updated!');" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
-            🔄 Refresh
-          </button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button onclick="focusInlineFriendSearch()" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border-radius:var(--radius-md);background:rgba(255,90,54,0.12);color:var(--ember);border:1px solid rgba(255,90,54,0.25);">
+              <span>+</span> <span>Find Friends</span>
+            </button>
+            <button onclick="loadFriendsList();showToast('🔄 Friends list updated!');" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+              🔄 Refresh
+            </button>
+          </div>
         </div>
 
         <!-- Friends Weekly Consistency Leaderboard -->
         ${renderFriendsLeaderboard()}
+
+        <!-- Online Friend Search Bar & Discovery -->
+        <div class="card" style="margin-top:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:14.5px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:6px;">
+              <span>🔎</span> <span>Search &amp; Connect with Friends</span>
+            </div>
+            <span style="font-size:11px;background:rgba(255,90,54,0.12);color:var(--ember);padding:2px 8px;border-radius:12px;font-weight:700;">
+              🌐 Online Search
+            </span>
+          </div>
+          
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div style="position:relative;flex:1;">
+              <input 
+                id="inline-friend-search-input" 
+                type="text" 
+                value="${esc(friendSearchQuery)}"
+                placeholder="Search friends by username, name, or email..." 
+                oninput="handleInlineFriendSearchInput(this.value)"
+                onkeydown="if(event.key==='Enter') executeInlineFriendSearch(this.value)"
+                style="width:100%;padding:10px 36px 10px 14px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-lg);color:var(--ink);font-size:13.5px;"
+              />
+              ${friendSearchQuery ? `
+                <button onclick="clearInlineFriendSearch()" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:4px;" title="Clear search">✕</button>
+              ` : ''}
+            </div>
+            <button 
+              class="btn btn-primary" 
+              onclick="executeInlineFriendSearch(document.getElementById('inline-friend-search-input')?.value || '')"
+              style="padding:10px 18px;font-size:13.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;background:var(--ember);white-space:nowrap;border-radius:var(--radius-lg);box-shadow:0 2px 10px rgba(255,90,54,0.3);"
+            >
+              <span>🔍</span> <span>Search</span>
+            </button>
+          </div>
+
+          <!-- Inline Search Results -->
+          <div id="inline-friend-search-results">
+            ${renderInlineFriendSearchResults()}
+          </div>
+        </div>
 
         <!-- Pending Friend Requests -->
         ${cachedFriendRequests && cachedFriendRequests.length > 0 ? `
@@ -11828,25 +12441,27 @@
       <!-- Friends & Habit Partners Section -->
       ${renderFriendsPage()}
 
-      <!-- Local-First & Personal Cloud Storage Card -->
+      <!-- Rock-Solid Cloud & Local Backup Hub -->
       <div class="cloud-control-card">
         <div class="cloud-control-header">
           <div class="cloud-control-title">
-            <span>🛡️ Local-First &amp; Google Drive Backup</span>
+            <span>🛡️ Cloud Account &amp; Local Backup Hub</span>
           </div>
-          <div style="font-size:11px;color:var(--muted);font-family:var(--mono);" id="gdrive-status-badge">
-            ${localStorage.getItem('gdrive_last_sync') ? 'Synced: ' + localStorage.getItem('gdrive_last_sync') : 'Google Drive: Ready'}
+          <div style="font-size:11px;color:var(--muted);font-family:var(--mono);" id="cloud-status-badge">
+            ${localStorage.getItem('cloud_account_last_sync') ? '☁️ Synced: ' + localStorage.getItem('cloud_account_last_sync') : '🟢 Cloud Sync: Ready'}
           </div>
         </div>
         <p style="font-size:12.5px;color:var(--muted);margin:0;line-height:1.5;">
-          All your habit completions, daily streaks, and settings are saved <b>locally in this browser</b> for maximum privacy, zero latency, and full offline functionality. Connect your personal Google Drive to safely backup your data to your private AppData folder.
+          Your habits, completions, and streaks are backed up directly to your personal HabbitTracker account online with <b>zero-OAuth Cloud Sync</b>. Restore anywhere, anytime on any device with 1 click.
         </p>
-        <div class="cloud-btn-group">
-          <button class="cloud-action-btn primary" onclick="syncWithGoogleDrive()">
-            <span id="gdrive-spin-icon">☁️</span> Backup &amp; Sync to Google Drive
+
+        <!-- Primary Zero-OAuth Cloud Actions -->
+        <div class="cloud-btn-group" style="margin-top:12px;">
+          <button class="cloud-action-btn primary" onclick="backupToCloudAccount()" style="background:var(--ember);color:#fff;font-weight:800;border:none;box-shadow:0 3px 12px rgba(255,90,54,0.35);">
+            <span id="cloud-account-spin">☁️</span> Backup to Cloud Account
           </button>
-          <button class="cloud-action-btn" onclick="restoreFromGoogleDrive()">
-            <span id="gdrive-restore-spin">📥</span> Restore from Google Drive
+          <button class="cloud-action-btn" onclick="restoreFromCloudAccount()" style="font-weight:700;">
+            <span id="cloud-restore-spin">📥</span> Restore from Cloud Account
           </button>
           <button class="cloud-action-btn" onclick="exportData()">
             💾 Download Backup JSON
@@ -11855,10 +12470,27 @@
             📂 Restore from JSON
           </button>
         </div>
-        <div style="margin-top:12px;padding:9px 12px;background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:12px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:8px;">
-          <span style="font-size:14px;">💡</span>
-          <span style="line-height:1.4;"><b>Mobile Device Tip:</b> Google restricts OAuth popups in APK WebViews. Use <b>Download Backup JSON</b> for instant 1-tap offline backup to your phone storage!</span>
+
+        <div style="margin-top:14px;padding:10px 14px;background:rgba(34,197,94,0.08);border:1px solid rgba(34,197,94,0.25);border-radius:14px;font-size:12px;color:var(--ink);display:flex;align-items:center;gap:10px;">
+          <span style="font-size:16px;">🛡️</span>
+          <span style="line-height:1.4;"><b>100% Solid & Safe Backup:</b> Backup and Restore work directly on your HabbitTracker account and local device with zero Google 403 or OAuth permission errors.</span>
         </div>
+      </div>
+
+      <!-- Online Cloud Server & Network Sync Status Card -->
+      <div class="card section" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+        <div>
+          <div style="font-size:14px;font-weight:700;color:var(--ink);display:flex;align-items:center;gap:6px;">
+            <span>🌐</span> <span>Online Cloud Network</span>
+            <span style="font-size:11px;background:rgba(34,197,94,0.14);color:#22c55e;padding:2px 8px;border-radius:12px;font-weight:700;">🟢 Online Connected</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            Connected to <code>${API_BASE}</code>. Search friends, sync streaks, and collaborate anywhere.
+          </div>
+        </div>
+        <button class="btn btn-secondary" onclick="promptCustomServerUrl()" style="padding:6px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+          ⚙️ Change Server
+        </button>
       </div>
 
       <!-- Account Session & Security Card -->
@@ -12137,7 +12769,11 @@
           });
           const overallPct = countedDays ? Math.round(totalPct / countedDays) : 0;
           const barsHtml = bars.map(b => `<div class="bar" title="${b.ds}: ${b.pct}%"><b style="height:${b.pct}%"></b></div>`).join('');
-          const barLabels = bars.map((b, i) => (i % 3 === 0 || i === bars.length - 1) ? `<div class="bar-label" style="flex:1;">${b.d.getDate()}</div>` : `<div class="bar-label" style="flex:1;"></div>`).join('');
+          const barLabels = bars.map(b => {
+            const day = b.d.getDate();
+            const isTarget = (day === 1 || day === 5 || day === 10 || day === 15 || day === 20 || day === 25 || day === 30 || (bars.length < 30 && day === bars.length));
+            return `<div class="bar-label monthly-bar-label" style="flex:1;">${isTarget ? day : ''}</div>`;
+          }).join('');
 
           const ranking = habits.map(h => {
             let done = 0, total = 0;
@@ -12159,18 +12795,18 @@
       <button class="empty-state-btn" onclick="setTab('daily')" style="padding:7px 14px;font-size:11px;">⚡ Add Habits</button>
     </div>`;
 
-          return `<div class="card section">
-    <div class="nav-row">
+          return `<div class="card section monthly-overview-card">
+    <div class="nav-row" style="margin-bottom:12px;">
       <div class="nav-btn" role="button" aria-label="Previous month" onclick="shiftMonth(-1)">${chevLeft()}</div>
       <div class="nav-title">MONTH<b>${monthLabel}</b></div>
       <div class="nav-btn" role="button" aria-label="Next month" onclick="shiftMonth(1)">${chevRight()}</div>
     </div>
-    <div class="donut-wrap" style="margin-bottom:6px;">
-      ${donutSVG(overallPct, 100, 11, true)}
-      <div class="donut-label">${countedDays ? 'Overall Progress' : 'Awaiting Monthly Data'}</div>
+    <div class="donut-wrap monthly-donut-wrap">
+      ${donutSVG(overallPct, 72, 7.5, true)}
+      <div class="donut-label" style="font-size:10px;letter-spacing:0.08em;margin-top:2px;">${countedDays ? 'Overall Progress' : 'Awaiting Monthly Data'}</div>
     </div>
-    <div class="bars" role="img" aria-label="Monthly bar chart">${barsHtml}</div>
-    <div style="display:flex;">${barLabels}</div>
+    <div class="bars monthly-bars" role="img" aria-label="Monthly bar chart">${barsHtml}</div>
+    <div style="display:flex;align-items:center;">${barLabels}</div>
   </div>
   <div class="card section">
     <h2 class="stitle">Top Habits This Month</h2>${rankHtml}
@@ -12291,9 +12927,9 @@
         function selectHistoryHabit(id) { selectedHistoryHabitId = id; render(); }
 
         // =============================================
-        // MAIN RENDER
+        // MAIN RENDER (WhatsApp-Style Zero-Jank Updates)
         // =============================================
-        function render() {
+        function render(direction = null, forceFull = false) {
           const app = document.getElementById('app');
           if (!loaded) { app.innerHTML = `<div class="empty" style="padding:80px 0;">Loading…</div>`; return; }
           let body = '';
@@ -12307,6 +12943,64 @@
           else if (activeTab === 'pro') body = renderProPage();
           else if (activeTab === 'account' || activeTab === 'friends') body = renderAccountPage();
 
+          const mainContent = document.getElementById('main-content');
+          const mainTabs = document.getElementById('main-tabs');
+          const topbar = app ? app.querySelector('.topbar') : null;
+
+          // If DOM shell already exists, perform zero-jank update without tearing down DOM
+          if (!forceFull && mainContent && mainTabs && topbar) {
+            // 1. Update tab active states
+            const tabKeys = ['daily', 'weekly', 'monthly', 'history', 'account'];
+            tabKeys.forEach(k => {
+              const el = document.getElementById(`tab-${k}`);
+              if (el) {
+                const isActive = (activeTab === k) || (activeTab === 'friends' && k === 'account') || (activeTab === 'analytics' && k === 'account');
+                el.classList.toggle('active', isActive);
+                el.setAttribute('aria-selected', isActive ? 'true' : 'false');
+              }
+            });
+
+            // 2. Glide indicator smoothly
+            updateTabIndicator(activeTab, true);
+
+            // 3. Apply smooth directional content transition if switching tabs
+            if (direction) {
+              mainContent.classList.remove('tab-content-enter-right', 'tab-content-enter-left');
+              void mainContent.offsetWidth; // Restart animation
+              mainContent.classList.add(direction === 'right' ? 'tab-content-enter-right' : 'tab-content-enter-left');
+            }
+
+            mainContent.innerHTML = body;
+
+            // 4. Update the profile section and bell in the topbar smoothly
+            const profSec = topbar.querySelector('.profile-section');
+            if (profSec) {
+              const bellTodayStr = fmtDate(new Date());
+              const activeHabitAlarmsCount = habits.filter(h => h.reminderTime && isScheduledFor(h, bellTodayStr) && !isDone(bellTodayStr, h.id)).length;
+              const activeTaskAlarmsCount = taskList(bellTodayStr).filter(t => t.reminderTime && !t.done).length;
+              const totalActiveAlarmsToday = activeHabitAlarmsCount + activeTaskAlarmsCount;
+              const isBellActive = (notifPermission === 'granted') || (totalActiveAlarmsToday > 0);
+              const bellTooltip = totalActiveAlarmsToday > 0
+                ? `🔔 ${totalActiveAlarmsToday} active reminder${totalActiveAlarmsToday === 1 ? '' : 's'} scheduled for today (Click to customize ringtone, 30s trimmer & vibration)`
+                : '🔔 Alarm & Ringtone Settings (Click to customize sound, 30s trimmer & vibration)';
+
+              profSec.innerHTML = `
+                ${renderProfileHeader()}
+                <button class="bell-btn ${isBellActive ? 'on' : ''}" onclick="handleBellClick()"
+                  style="position:relative;"
+                  aria-label="${bellTooltip}"
+                  title="${bellTooltip}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                  </svg>
+                  ${totalActiveAlarmsToday > 0 ? `<span style="position:absolute;top:-4px;right:-4px;background:var(--ember);color:#fff;font-size:9.5px;font-weight:900;min-width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0 2px;border:1.5px solid var(--paper);box-shadow:0 0 8px rgba(255,90,54,0.7);pointer-events:none;">${totalActiveAlarmsToday}</span>` : ''}
+                </button>
+              `;
+            }
+            return;
+          }
+
+          // Full initial render
           const bellTodayStr = fmtDate(new Date());
           const activeHabitAlarmsCount = habits.filter(h => h.reminderTime && isScheduledFor(h, bellTodayStr) && !isDone(bellTodayStr, h.id)).length;
           const activeTaskAlarmsCount = taskList(bellTodayStr).filter(t => t.reminderTime && !t.done).length;
@@ -12341,6 +13035,11 @@
     </div>
     ${renderTabs()}
     <main role="main" id="main-content">${body}</main>`;
+
+          requestAnimationFrame(() => {
+            updateTabIndicator(activeTab, false);
+            setupSwipeNavigation();
+          });
         }
 
         // =============================================
@@ -12348,21 +13047,19 @@
         // =============================================
         function setTab(t) {
           if (t === 'friends') {
-            activeTab = 'account';
-            render();
+            setTab('account');
             setTimeout(() => {
               const el = document.getElementById('profile-friends-section');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }, 60);
+            }, 80);
             return;
           }
           if (t === 'analytics') {
-            activeTab = 'account';
-            render();
+            setTab('account');
             setTimeout(() => {
               const el = document.getElementById('profile-progress-section');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }, 60);
+            }, 80);
             return;
           }
           if (t === 'challenges') {
@@ -12377,6 +13074,17 @@
             showPricingModal('pro');
             return;
           }
+
+          if (t === activeTab) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+
+          const TAB_ORDER = ['daily', 'weekly', 'monthly', 'history', 'account'];
+          const oldIdx = TAB_ORDER.indexOf(activeTab);
+          const newIdx = TAB_ORDER.indexOf(t);
+          const direction = (newIdx >= oldIdx) ? 'right' : 'left';
+
           activeTab = t;
           editingHabitId = null;
           editingTaskKey = null;
@@ -12384,7 +13092,14 @@
             loadFriendsList();
             loadLeaderboard();
           }
-          render();
+
+          // Gentle tactile feedback like WhatsApp
+          if (typeof navigator !== 'undefined' && navigator.vibrate) {
+            try { navigator.vibrate(8); } catch (_) {}
+          }
+
+          render(direction);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         function shiftDay(n) { const d = new Date(dailyDate); d.setDate(d.getDate() + n); dailyDate = d; render(); }
         function shiftWeek(n) { const d = new Date(weekAnchor); d.setDate(d.getDate() + 7 * n); weekAnchor = d; render(); }
@@ -12471,6 +13186,7 @@
           const modal = document.getElementById('alarm-modal');
           if (modal) {
             modal.style.display = 'flex';
+            modal.classList.add('active');
             modal.setAttribute('aria-hidden', 'false');
           }
           setTimeout(() => { if (timeInput) timeInput.focus(); }, 80);
@@ -12479,6 +13195,7 @@
         function closeAlarmModal() {
           const modal = document.getElementById('alarm-modal');
           if (modal) {
+            modal.classList.remove('active');
             modal.style.display = 'none';
             modal.setAttribute('aria-hidden', 'true');
           }

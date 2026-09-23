@@ -151,6 +151,26 @@ This document outlines the complete implementation roadmap for HabbitTracker —
 
 ---
 
+### Sprint 2.5 — Social Accountability, Audio Personalization & Rock-Solid Cloud Backup (Week 3.5) ✅ DONE
+**Goal:** Implement Instagram-style audio trimmer, friends global online search & league, and zero-OAuth cloud backup
+
+| Task | Assignee | Status | Time Estimate |
+|------|----------|--------|---------------|
+| Implement 5 Web Audio synthesizers + 4s auditions | Dev | ✅ Done | 2h |
+| Implement custom audio file uploader + IndexedDB caching | Dev | ✅ Done | 2.5h |
+| Implement Instagram-style 30s audio waveform trimmer & range slider | Design/Dev | ✅ Done | 3h |
+| Implement vibration feedback pattern and toggle controller | Dev | ✅ Done | 1h |
+| Implement 30s active sticky alarm banner with live countdown | Design/Dev | ✅ Done | 2h |
+| Implement Friends Social API (`/api/friends/search`, `/api/friends/add`, etc.) | Dev | ✅ Done | 3h |
+| Implement Friends Consistency League & weekly podium leaderboard | Design/Dev | ✅ Done | 2.5h |
+| Implement Inline Friend Search Bar with live debounce online search | Design/Dev | ✅ Done | 2h |
+| Perfect Performance Insights algorithm & Weekly Consistency bar chart | Dev | ✅ Done | 2h |
+| Implement `/api/backup` (POST/GET) zero-OAuth Cloud Account sync | Dev | ✅ Done | 2.5h |
+| Implement 1-click JSON backup/restore & automated 7-day snapshot vault | Dev | ✅ Done | 1.5h |
+| **Sprint 2.5 Total** | | | **24h** |
+
+---
+
 ### Sprint 3 — Polish & Demo Prep (Week 4) ⬜ PLANNED
 **Goal:** Final polish, demo preparation, documentation
 

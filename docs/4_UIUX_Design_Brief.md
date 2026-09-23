@@ -461,15 +461,15 @@ Shape: Rectangle (r×r*2, r×r*1.5)
 └───────────────────────────────────────────────────────┘
 ```
 
-### 7.3 Analytics Heatmap Layout
+### 7.3 Analytics Heatmap & Weekly Consistency Pattern Layout
 ```
 ┌──────────────────────────────────────────────────────┐
-│  CARD: Habit Heatmap — Last 52 Weeks                 │
+│  CARD: Habit Heatmap — Last 53 Weeks                 │
 │                                                       │
 │  Jan  Feb  Mar  Apr  May  Jun  Jul                   │
 │  ░░░░ ░░▒▒ ░▒▒▒ ▒▒▓▓ ▒▓▓▓ ▓▓▓▓ ▓▓▓▓                │
 │  ░░░░ ░░▒▒ ░▒▒▒ ▒▒▓▓ ▒▓▓▓ ▓▓▓▓ ▓▓▓▓                │
-│  (52 columns × 7 rows of colored cells)              │
+│  (53 columns × 7 rows of Mon–Sun cells)              │
 │                                                       │
 │  Less ░▒▓█ More                                      │
 └──────────────────────────────────────────────────────┘
@@ -477,16 +477,65 @@ Shape: Rectangle (r×r*2, r×r*1.5)
 │  CARD: Performance Insights                           │
 │  ┌──────────────┐  ┌──────────────┐                  │
 │  │ Best Day     │  │ Needs Work   │                  │
-│  │ 🏆 Sunday    │  │ ⚠️ Friday    │                  │
-│  │ Avg 84%      │  │ Avg 42%      │                  │
+│  │ 🏆 Mon       │  │ ⚠️ Thu       │                  │
+│  │ Avg 85%      │  │ Avg 20%      │                  │
 │  └──────────────┘  └──────────────┘                  │
 │  ┌──────────────┐  ┌──────────────┐                  │
-│  │ Trend        │  │ Total Done   │                  │
+│  │ Trend (7-day)│  │ Total Done   │                  │
 │  │ 📈 Improving │  │ 247          │                  │
 │  │ 78% vs 65%   │  │ All-time     │                  │
 │  └──────────────┘  └──────────────┘                  │
 │                                                       │
-│  [Mon][Tue][Wed][Thu][Fri][Sat][Sun]  ← Day bars     │
+│  WEEKLY CONSISTENCY PATTERN        Best: Mon (85%)   │
+│  ┌──────────────────────────────────────────────────┐ │
+│  │ 85%   60%   75%   20%   50%   90%   40%          │ │
+│  │  █     █     █     ░     █     █     █           │ │
+│  │  █     █     █     ░     █     █     █           │ │
+│  │ Mon⭐  Tue   Wed   Thu   Fri   Sat   Sun          │ │
+│  └──────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────┘
+```
+
+### 7.4 Friends & Social Accountability Layout
+```
+┌──────────────────────────────────────────────────────┐
+│  👥 Friends & Habit Partners (3)        [+ Find] [🔄]│
+│  ──────────────────────────────────────────────────  │
+│  🏆 Friends Consistency League                       │
+│  ┌───────────────┐ ┌───────────────┐ ┌─────────────┐ │
+│  │ 🥇 1st Place  │ │ 🥈 2nd Place  │ │ 🥉 3rd Place│ │
+│  │ @anvvi01      │ │ @habits_pro   │ │ @john_doe   │ │
+│  │ 5d streak     │ │ 3d streak     │ │ 1d streak   │ │
+│  └───────────────┘ └───────────────┘ └─────────────┘ │
+│                                                       │
+│  ┌─────────────────────────────────────────────────┐ │
+│  │ 🔎 Search & Connect with Friends    🌐 Online   │ │
+│  │ [ Search friends by username, name, email... ]  │ │
+│  │ [ 🔍 Search ]                                   │ │
+│  │                                                 │ │
+│  │ Inline Results:                                 │ │
+│  │ [Avatar] Shashwoto Das (@anvvi01)  [+ Add Friend]││
+│  └─────────────────────────────────────────────────┘ │
+│                                                       │
+│  👥 My Friends (3)                                    │
+│  [Avatar] Friend User • 🔥 5d streak • [⚡ Nudge]     │
+└──────────────────────────────────────────────────────┘
+```
+
+### 7.5 Rock-Solid Cloud & Local Backup Hub Layout
+```
+┌──────────────────────────────────────────────────────┐
+│  🛡️ Cloud Account & Local Backup Hub                 │
+│  ☁️ Synced: Today at 3:45 PM           🟢 Cloud Ready│
+│  ──────────────────────────────────────────────────  │
+│  [☁️ Backup to Cloud Account] [📥 Restore from Cloud] │
+│  [💾 Download Backup JSON]    [📂 Restore from JSON]  │
+│                                                       │
+│  Google Drive Personal Storage (Optional):           │
+│  [☁️ Google Drive Backup]     [📥 Google Drive Restore]│
+│                                                       │
+│  💡 Solid Backup Guarantee: Zero-OAuth cloud sync and │
+│     offline JSON file work 100% without Google 403.   │
 └──────────────────────────────────────────────────────┘
 ```
 

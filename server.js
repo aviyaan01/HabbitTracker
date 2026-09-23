@@ -831,6 +831,91 @@ app.post('/api/sync', requireAuth, (req, res) => {
 });
 
 // =============================================
+// ROCK-SOLID CLOUD ACCOUNT BACKUP & RESTORE API
+// =============================================
+
+// Save full habit tracker cloud backup directly to user account (Zero OAuth, 100% Reliable)
+app.post('/api/backup', requireAuth, (req, res) => {
+  try {
+    const db = readDB();
+    const username = req.user;
+    const user = db.users[username];
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found!' });
+    }
+
+    const backupPayload = req.body || {};
+    const habitsList = Array.isArray(backupPayload.habits) ? backupPayload.habits : [];
+
+    // Store complete full backup in user's record
+    user.cloudBackup = {
+      version: backupPayload.version || '2.0',
+      app: 'HabbitTracker',
+      exportedAt: backupPayload.exportedAt || new Date().toISOString(),
+      username: username,
+      habits: habitsList,
+      completions: backupPayload.completions || {},
+      dailyTasks: backupPayload.dailyTasks || {},
+      weeklyMeta: backupPayload.weeklyMeta || {},
+      habitHistory: backupPayload.habitHistory || {},
+      activeChallenges: backupPayload.activeChallenges || []
+    };
+
+    // Update basic habit names and activity for sync & leaderboard compatibility
+    user.basic_habit_names = habitsList.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean);
+    if (backupPayload.activity && typeof backupPayload.activity === 'object') {
+      user.activity = {
+        highestStreak: Math.max(0, parseInt(backupPayload.activity.highestStreak, 10) || 0),
+        todayCompleted: Math.max(0, parseInt(backupPayload.activity.todayCompleted, 10) || 0),
+        todayTotal: Math.max(0, parseInt(backupPayload.activity.todayTotal, 10) || 0),
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    writeDB(db);
+    res.json({
+      success: true,
+      message: 'Cloud backup saved successfully to your HabbitTracker account.',
+      lastUpdated: user.cloudBackup.exportedAt,
+      habitsCount: habitsList.length
+    });
+  } catch (err) {
+    console.error('Cloud backup error:', err);
+    res.status(500).json({ error: 'Failed to save cloud backup.' });
+  }
+});
+
+// Retrieve full habit tracker cloud backup from user account
+app.get('/api/backup', requireAuth, (req, res) => {
+  try {
+    const db = readDB();
+    const username = req.user;
+    const user = db.users[username];
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found!' });
+    }
+
+    if (!user.cloudBackup) {
+      return res.status(404).json({
+        success: false,
+        error: 'No cloud backup found on your account yet. Click "Backup to Cloud Account" to create your first backup!'
+      });
+    }
+
+    res.json({
+      success: true,
+      backup: user.cloudBackup,
+      lastUpdated: user.cloudBackup.exportedAt
+    });
+  } catch (err) {
+    console.error('Cloud backup retrieval error:', err);
+    res.status(500).json({ error: 'Failed to retrieve cloud backup.' });
+  }
+});
+
+// =============================================
 // FRIENDS & PRIVACY-FIRST SOCIAL API
 // =============================================
 
@@ -853,8 +938,9 @@ app.get('/api/friends/search', requireAuth, (req, res) => {
 
       const matchUsername = uname.toLowerCase().includes(query);
       const matchFullName = uObj.fullName && uObj.fullName.toLowerCase().includes(query);
+      const matchEmail = uObj.email && uObj.email.toLowerCase().trim() === query;
 
-      if (matchUsername || matchFullName) {
+      if (matchUsername || matchFullName || matchEmail) {
         const isFriend = friendsList.some(f => f.toLowerCase() === uname.toLowerCase());
         const targetFriendRequests = Array.isArray(uObj.friendRequests) ? uObj.friendRequests : [];
         const isRequestSent = targetFriendRequests.some(f => f.toLowerCase() === currentUsername.toLowerCase());

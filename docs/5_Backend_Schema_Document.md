@@ -340,6 +340,40 @@ This document defines the complete data schema for HabbitTracker's backend layer
 
 ---
 
+### 3.8 Cloud Backup Entity (`user.cloudBackup`)
+
+Stores complete habit tracker state on the user's account for seamless cross-device backup and disaster recovery without Google OAuth dependencies.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `version` | String | ✅ | Backup schema version (`"2.0"`) |
+| `app` | String | ✅ | `"HabbitTracker"` |
+| `exportedAt` | String | ✅ | ISO 8601 timestamp string |
+| `username` | String | ✅ | Account username |
+| `habits` | Habit[] | ✅ | Full habits collection |
+| `completions` | Record<string, Record<string, boolean>> | ✅ | Date-keyed completions map |
+| `dailyTasks` | Record<string, Task[]> | ✅ | Extra tasks per day |
+| `weeklyMeta` | WeeklyMeta | ✅ | Focus, reward, affirmation |
+| `habitHistory` | Record<string, HistoryEntry[]> | ✅ | Append-only completion logs |
+| `activeChallenges` | ActiveChallenge[] | ✅ | Ongoing challenge packs |
+
+---
+
+### 3.9 Friends, Activity & Direct Social Entities
+
+| Field | Type | Location | Description |
+|-------|------|----------|-------------|
+| `friends` | String[] | `user.friends` | Array of confirmed friend usernames |
+| `friendRequests` | String[] | `user.friendRequests` | Array of pending incoming friend usernames |
+| `activity` | ActivityRecord | `user.activity` | `{ highestStreak, todayCompleted, todayTotal, updatedAt }` |
+| `directMessages` | Message[] | `db.messages` | `{ from, to, text, habitSnapshot, timestamp }` |
+
+**Business Rules:**
+- Friends searches (`/api/friends/search`) are privacy-guarded: never expose habit lists, streaks, or completion history to non-friends.
+- The Friends Consistency League calculates rank scores via: `(Completion Rate × 10) + (Streak × 5) + (Completed × 2)`.
+
+---
+
 ## 4. Server-Side Challenge Pack Catalog
 
 These are static records defined in `server.js`:
@@ -370,10 +404,23 @@ interface ChallengePack {
 
 | Endpoint | Method | Request Schema | Response Schema |
 |----------|--------|---------------|-----------------|
-| `/api/auth/register` | POST | `{ username, password }` | `{ success, message }` or `{ error }` |
-| `/api/auth/login` | POST | `{ username, password }` | `{ success, username }` or `{ error }` |
-| `/api/sync` | GET | `?username=string` | Full `UserData` object |
-| `/api/sync` | POST | `{ username, data: UserData }` | `{ success, message }` |
+| `/api/auth/register` | POST | `{ username, password, fullName?, email?, photo? }` | `{ success, message, token }` or `{ error }` |
+| `/api/auth/login` | POST | `{ username, password }` | `{ success, username, token }` or `{ error }` |
+| `/api/sync` | GET | Auth Header `Bearer <token>` | `{ username, basic_habit_names, plan }` |
+| `/api/sync` | POST | Auth Header, `{ basic_habit_names, activity }` | `{ success, message }` |
+| `/api/backup` | POST | Auth Header, Full `BackupPayload` (habits, completions, tasks, meta, challenges) | `{ success, message, lastUpdated, habitsCount }` |
+| `/api/backup` | GET | Auth Header `Bearer <token>` | `{ success, backup: CloudBackup, lastUpdated }` |
+| `/api/friends/search` | GET | Auth Header, `?q=query` (searches username, name, email) | `{ success, users: MatchedUser[] }` |
+| `/api/friends` | GET | Auth Header `Bearer <token>` | `{ success, friends: FriendWithStats[] }` |
+| `/api/friends/add` | POST | Auth Header, `{ targetUsername }` | `{ success, message }` |
+| `/api/friends/requests` | GET | Auth Header `Bearer <token>` | `{ success, requests: FriendRequest[] }` |
+| `/api/friends/accept` | POST | Auth Header, `{ targetUsername }` | `{ success, message }` |
+| `/api/friends/reject` | POST | Auth Header, `{ targetUsername }` | `{ success, message }` |
+| `/api/friends/remove` | POST | Auth Header, `{ targetUsername }` | `{ success, message }` |
+| `/api/friends/nudge` | POST | Auth Header, `{ targetUsername }` | `{ success, message }` |
+| `/api/leaderboard` | GET | Auth Header `Bearer <token>` | `{ success, leaderboard: RankedUser[] }` |
+| `/api/messages/:friend` | GET | Auth Header `Bearer <token>` | `{ success, messages: ChatMessage[] }` |
+| `/api/messages` | POST | Auth Header, `{ friendUsername, text?, habitSnapshot? }` | `{ success, message: ChatMessage }` |
 | `/api/upgrade` | POST | `{ username, plan }` | `{ success, plan, message }` or `{ error }` |
 | `/api/plan` | GET | `?username=string` | `{ plan }` or `{ error }` |
 | `/api/challenges` | GET | — | `{ challenges: ChallengePack[] }` |

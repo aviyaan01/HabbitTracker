@@ -181,8 +181,17 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
     - Longest streak in days
     - Current streak in days
   - 4 completion intensity levels (0–4) with custom glow on hover/tap
-  - Best day / Worst day analysis
-  - 7-day vs 30-day trend comparison (`Improving`, `Declining`, or `Stable`)
+  - **Accurate Performance Insights Calculation:**
+    - Statistical computation filters to the user's active habit tracking period, preventing 53 inactive weeks from diluting weekly averages
+    - Accurate day-of-week averages (Mon..Sun) showing true completion rates (e.g. 85%, 60%, 100%)
+    - Best Day highlight with gold/accent theme and ⭐ star indicator
+    - Needs Work highlight identifying the day needing improvement
+    - Meaningful 7-day vs 30-day trend comparison (`📈 Improving`, `📉 Declining`, or `➡️ Stable`)
+  - **Weekly Consistency Pattern Bar Chart:**
+    - Full-scale responsive bar columns with translucent pillar track backgrounds (`rgba(255,255,255,0.04)`)
+    - Exact percentage values displayed above each bar in mono font
+    - Vibrant Ember/Mint gradients with top-edge rounded glow
+    - Interactive tooltips on hover/tap displaying detailed average completion rate
   - Auto-scrolls to the most recent week on load for instant mobile access
 
 #### F12: Premium Themes
@@ -235,6 +244,39 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
     - Prominent `[🛑 Stop Alarm]` button allowing immediate 1-tap silence and vibration cancellation
     - Automatic dismissal after 30 seconds
 
+#### F18: Friends & Habit Partners Social Hub (Online Discovery, Consistency League, Nudges)
+- **Description:** Privacy-first social accountability suite enabling cross-device online user search, habit partner requests, weekly consistency leaderboard, and motivational nudges
+- **Priority:** P1 — Retention & Social Growth
+- **Acceptance Criteria:**
+  - **Inline Search Bar & Button:** Prominent search card in Friends tab with `<input>` and dedicated `[🔍 Search]` button
+  - **Online Global User Discovery:** Queries backend `/api/friends/search` matching `username`, `fullName`, and `email` across all registered users on any device or network
+  - **Live Debounced Search:** Automatically queries backend after 300ms debounce as user types, with 1-tap `[✕]` clear button
+  - **Inline Search Results:** Direct presentation of matched users with avatar, display name, `@username`, and dynamic action buttons (`+ Add Friend`, `✅ Accept Request`, `❌ Cancel Request`)
+  - **Header Quick-Action:** `[+ Find Friends]` button in section header for rapid search focusing
+  - **Friends Consistency League:** Weekly leaderboard ranking user and friends using composite scoring formula: `(Completion Rate × 10) + (Streak × 5) + (Completed × 2)`
+  - **Podium & Badges:** Gold (🥇), Silver (🥈), Bronze (🥉) podium cards with visual rank indication
+  - **Direct Motivation:** Nudge friends (`⚡ Nudge`) and share 1-tap daily progress snapshots
+  - **Online Cloud Network Status Card:** Account tab card indicating connection state (`🟢 Online Connected`) to `API_BASE` with `[⚙️ Change Server]` configuration
+
+#### F19: Rock-Solid Multi-Tier Cloud & Local Backup Hub
+- **Description:** Zero-OAuth cloud backup and restore architecture paired with 1-click standalone JSON file export/import and automated rolling local snapshot vault
+- **Priority:** P0 — Data Safety & Reliability
+- **Acceptance Criteria:**
+  - **Zero-OAuth Cloud Account Backup (`POST /api/backup`):**
+    - 1-click `[☁️ Backup to Cloud Account]` sends complete data payload (habits, completions, daily tasks, weekly meta, habit history, active challenges, streak activity) to the user's account on the backend server
+    - 100% immune to Google Cloud OAuth 403 errors, expired third-party tokens, or app verification blocks
+    - Works identically across Android APK WebViews, mobile browsers, and desktop
+  - **Zero-OAuth Cloud Account Restore (`GET /api/backup`):**
+    - 1-click `[📥 Restore from Cloud Account]` retrieves latest cloud backup from server
+    - Displays confirmation dialog showing backup date and habit count before safely replacing local state
+  - **1-Click Local JSON Export & Import:**
+    - `[💾 Download Backup JSON]` exports timestamped `HabbitTracker-Backup-YYYY-MM-DD.json` file for offline storage
+    - `[📂 Restore from JSON]` reads, validates schema, and restores habits with instant toast notification
+  - **Automated Rolling Snapshot Vault:**
+    - Automatically captures daily checkpoints in `localStorage` (`habbittracker_snapshot_vault`) retaining last 7 active days for instant disaster recovery
+  - **Safe Google Drive Integration:**
+    - Positioned as optional secondary provider with clear explanation of Google Cloud testing status, preventing dead ends when Google blocks unverified apps
+
 ### 5.3 Team Plan Features (৳999/month)
 
 #### F15: Team Dashboard (Future)
@@ -265,6 +307,8 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
 | US-12 | Team manager | Manage team habits | I build wellness culture at work | P3 |
 | US-13 | Any user | Upload custom songs & select a 30s alarm window with vibration | My habits ring with my favorite motivational songs | P1 |
 | US-14 | Any user | View Codeforces-style 53-week heatmap with Mon-Sun labels and summary stats | I can clearly visualize my annual habit consistency | P1 |
+| US-15 | Any user | Search and add friends online from any device | We can hold each other accountable and compete in the Consistency League | P1 |
+| US-16 | Any user | Backup my data directly to my cloud account with zero OAuth | My habits are 100% safe without Google 403 authorization headaches | P0 |
 
 ---
 
