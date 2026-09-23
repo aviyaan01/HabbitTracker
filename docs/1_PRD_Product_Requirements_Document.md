@@ -1,8 +1,8 @@
 # HabbitTracker — Product Requirements Document (PRD)
-**Version:** 1.3  
+**Version:** 1.3.1  
 **Date:** September 2026  
 **Author:** Product & Engineering Team  
-**Status:** Play Store Submission Ready — v1.0  
+**Status:** Play Store Submission Ready (Native App UX Hardened) — v1.0  
 
 ---
 

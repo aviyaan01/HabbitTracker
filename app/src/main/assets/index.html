@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#120E0C">
   <meta name="description"
     content="HabbitTracker — Track your daily habits with streaks, reminders, AI coaching, and premium analytics.">
@@ -222,25 +222,39 @@
 
     * {
       box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      outline: none;
     }
 
-    html {
-      scroll-behavior: smooth;
-      -webkit-overflow-scrolling: touch;
+    html, body {
+      width: 100%;
+      max-width: 100vw;
+      overflow-x: hidden !important;
+      position: relative;
+      margin: 0;
+      padding: 0;
+      touch-action: pan-y;
+      overscroll-behavior-x: none;
       overscroll-behavior-y: contain;
+      -webkit-touch-callout: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Allow text selection only inside editable fields */
+    input, textarea, [contenteditable="true"] {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      -webkit-touch-callout: default !important;
     }
 
     body {
-      margin: 0;
       font-family: var(--sans);
       color: var(--ink);
       -webkit-font-smoothing: antialiased;
       background: var(--paper);
       background-image: var(--bg-grad);
       font-feature-settings: "tnum";
-      scroll-behavior: smooth;
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-y: contain;
     }
 
     /* === GLOBAL BUTTON SYSTEM (EMBER & TIDE PREMIUM GLASS) === */
@@ -350,9 +364,13 @@
     }
 
     .app {
+      width: 100%;
       max-width: 700px;
       margin: 0 auto;
       padding: max(64px, calc(env(safe-area-inset-top) + 24px)) 16px 100px;
+      box-sizing: border-box;
+      overflow-x: hidden;
+      position: relative;
     }
 
     /* === TOP BAR === */
@@ -519,36 +537,19 @@
       vertical-align: middle;
     }
 
-    /* Directional WhatsApp-Style Tab Content Slide Animations */
-    .tab-content-enter-right {
-      animation: tabSlideInRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
-      will-change: transform, opacity;
-    }
-
+    /* Native App Tab Content Presentation (Instant & Non-Blinking) */
+    .tab-content-enter-right,
     .tab-content-enter-left {
-      animation: tabSlideInLeft 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
-      will-change: transform, opacity;
+      animation: tabFadeInstant 0.08s ease-out both;
+      will-change: opacity;
     }
 
-    @keyframes tabSlideInRight {
+    @keyframes tabFadeInstant {
       0% {
-        opacity: 0;
-        transform: translate3d(24px, 0, 0);
+        opacity: 0.94;
       }
       100% {
         opacity: 1;
-        transform: translate3d(0, 0, 0);
-      }
-    }
-
-    @keyframes tabSlideInLeft {
-      0% {
-        opacity: 0;
-        transform: translate3d(-24px, 0, 0);
-      }
-      100% {
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
       }
     }
 
@@ -4671,8 +4672,11 @@
     /* === UNIVERSAL MOBILE RESPONSIVE ADAPTATION === */
     @media(max-width:768px) {
       .app {
-        padding: max(20px, calc(env(safe-area-inset-top) + 16px)) 14px max(90px, calc(env(safe-area-inset-bottom) + 70px));
+        padding: max(20px, calc(env(safe-area-inset-top) + 16px)) 12px max(90px, calc(env(safe-area-inset-bottom) + 70px));
         max-width: 100%;
+        width: 100%;
+        overflow-x: hidden !important;
+        box-sizing: border-box !important;
       }
     }
 
@@ -5716,13 +5720,14 @@
     .leaderboard-table {
       width: 100%;
       border-collapse: separate;
-      border-spacing: 0 8px;
+      border-spacing: 0 6px;
+      table-layout: fixed;
     }
 
     .leaderboard-row {
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid var(--line);
-      transition: all .15s ease;
+      transition: background .15s ease;
     }
 
     .leaderboard-row.current-user {
@@ -5731,8 +5736,12 @@
     }
 
     .leaderboard-cell {
-      padding: 10px 14px;
-      font-size: 13px;
+      padding: 8px 6px;
+      font-size: 12px;
+      vertical-align: middle;
+      box-sizing: border-box;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .leaderboard-cell:first-child {
@@ -11301,45 +11310,45 @@
         let isSearchingFriends = false;
 
         let activeChatFriend = null;
-        let directChatInterval = null;
+        let lastRenderedChatKey = '';
 
-        async function loadFriendsList() {
+        async function loadSocialData(silent = false) {
           const token = getAuthToken();
           if (!currentUser || !token) return;
           try {
-            const res = await apiFetch('/api/friends');
-            if (res.ok) {
-              const data = await res.json();
+            const [fRes, reqRes, lRes] = await Promise.allSettled([
+              apiFetch('/api/friends'),
+              apiFetch('/api/friends/requests'),
+              apiFetch('/api/leaderboard')
+            ]);
+
+            if (fRes.status === 'fulfilled' && fRes.value.ok) {
+              const data = await fRes.value.json().catch(() => ({}));
               cachedFriends = Array.isArray(data.friends) ? data.friends : [];
             }
-
-            const reqRes = await apiFetch('/api/friends/requests');
-            if (reqRes.ok) {
-              const reqData = await reqRes.json();
+            if (reqRes.status === 'fulfilled' && reqRes.value.ok) {
+              const reqData = await reqRes.value.json().catch(() => ({}));
               cachedFriendRequests = Array.isArray(reqData.requests) ? reqData.requests : [];
             }
+            if (lRes.status === 'fulfilled' && lRes.value.ok) {
+              const lData = await lRes.value.json().catch(() => ({}));
+              cachedLeaderboard = Array.isArray(lData.leaderboard) ? lData.leaderboard : [];
+            }
 
-            if (activeTab === 'account' || activeTab === 'friends') render();
-
-            await loadLeaderboard();
+            if (!silent && (activeTab === 'account' || activeTab === 'friends')) {
+              render();
+            }
           } catch (err) {
-            console.error('Failed to load friends list:', err);
+            if (!silent) console.error('Failed to load social data:', err);
           }
         }
 
+        async function loadFriendsList() {
+          return loadSocialData(false);
+        }
+
         async function loadLeaderboard() {
-          const token = getAuthToken();
-          if (!currentUser || !token) return;
-          try {
-            const res = await apiFetch('/api/leaderboard');
-            if (res.ok) {
-              const data = await res.json();
-              cachedLeaderboard = Array.isArray(data.leaderboard) ? data.leaderboard : [];
-              if (activeTab === 'account' || activeTab === 'friends') render();
-            }
-          } catch (err) {
-            console.error('Failed to load leaderboard:', err);
-          }
+          return loadSocialData(false);
         }
 
         function renderFriendsLeaderboard() {
@@ -11348,46 +11357,46 @@
           const top3 = cachedLeaderboard.slice(0, 3);
           const podiumHtml = top3.map((item, idx) => {
             const initial = (item.username || 'U').charAt(0).toUpperCase();
-            const avatar = item.photo ? `<img src="${item.photo}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;" alt="${esc(item.username)}" />` : initial;
+            const avatar = item.photo ? `<img src="${item.photo}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;" alt="${esc(item.username)}" />` : initial;
             return `
-        <div class="podium-card rank-${idx + 1}">
-          <div class="podium-badge">${item.badge || (idx === 0 ? '🥇' : (idx === 1 ? '🥈' : '🥉'))}</div>
-          <div class="podium-name">${esc(item.fullName || item.username)}</div>
-          <div style="font-size:11px;color:var(--muted);">@${esc(item.username)}</div>
-          <div style="font-size:12px;color:var(--ember);font-weight:700;margin-top:2px;">🔥 ${item.highestStreak}d streak</div>
-          <div class="podium-score">Score: ${item.score}</div>
+        <div class="podium-card rank-${idx + 1}" style="padding:10px 8px;flex:1;min-width:0;box-sizing:border-box;">
+          <div class="podium-badge" style="font-size:22px;">${item.badge || (idx === 0 ? '🥇' : (idx === 1 ? '🥈' : '🥉'))}</div>
+          <div class="podium-name" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">${esc(item.fullName || item.username)}</div>
+          <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">@${esc(item.username)}</div>
+          <div style="font-size:11px;color:var(--ember);font-weight:700;margin-top:2px;">🔥 ${item.highestStreak}d</div>
+          <div class="podium-score" style="font-size:11px;">${item.score}</div>
         </div>`;
           }).join('');
 
           const rowsHtml = cachedLeaderboard.map(item => {
             const isMe = item.isCurrentUser;
             const initial = (item.username || 'U').charAt(0).toUpperCase();
-            const avatar = item.photo ? `<img src="${item.photo}" style="width:24px;height:24px;border-radius:50%;object-fit:cover;" alt="${esc(item.username)}" />` : initial;
+            const avatar = item.photo ? `<img src="${item.photo}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;" alt="${esc(item.username)}" />` : initial;
             return `
         <tr class="leaderboard-row ${isMe ? 'current-user' : ''}">
-          <td class="leaderboard-cell" style="font-weight:800;font-size:15px;width:36px;text-align:center;">
+          <td class="leaderboard-cell" style="font-weight:800;font-size:14px;text-align:center;padding:7px 2px;">
             ${item.badge}
           </td>
-          <td class="leaderboard-cell">
-            <div style="display:flex;align-items:center;gap:10px;">
-              <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--ember),var(--tide));display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:800;overflow:hidden;">
+          <td class="leaderboard-cell" style="padding:7px 4px;">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+              <div style="width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--ember),var(--tide));display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:800;overflow:hidden;flex-shrink:0;">
                 ${avatar}
               </div>
-              <div>
-                <div style="font-weight:700;color:var(--ink);font-size:13px;">
-                  ${esc(item.fullName || item.username)} ${isMe ? '<span style="font-size:10px;background:rgba(255,90,54,0.2);color:var(--ember);padding:1px 6px;border-radius:6px;margin-left:4px;">YOU</span>' : ''}
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;color:var(--ink);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  ${esc(item.fullName || item.username)} ${isMe ? '<span style="font-size:9px;background:rgba(255,90,54,0.2);color:var(--ember);padding:1px 4px;border-radius:4px;margin-left:2px;">YOU</span>' : ''}
                 </div>
-                <div style="font-size:11px;color:var(--muted);font-family:var(--mono);">@${esc(item.username)}</div>
+                <div style="font-size:10px;color:var(--muted);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@${esc(item.username)}</div>
               </div>
             </div>
           </td>
-          <td class="leaderboard-cell" style="font-size:12.5px;color:var(--ember);font-weight:700;white-space:nowrap;">
+          <td class="leaderboard-cell" style="font-size:11.5px;color:var(--ember);font-weight:700;white-space:nowrap;padding:7px 4px;">
             🔥 ${item.highestStreak}d
           </td>
-          <td class="leaderboard-cell" style="font-size:12.5px;color:var(--tide);font-weight:700;white-space:nowrap;">
+          <td class="leaderboard-cell" style="font-size:11.5px;color:var(--tide);font-weight:700;white-space:nowrap;padding:7px 4px;">
             ${item.completionRate}%
           </td>
-          <td class="leaderboard-cell" style="font-size:13.5px;font-weight:900;color:var(--gold);text-align:right;font-family:var(--mono);">
+          <td class="leaderboard-cell" style="font-size:12px;font-weight:900;color:var(--gold);text-align:right;font-family:var(--mono);padding:7px 6px;">
             ${item.score}
           </td>
         </tr>`;
@@ -11395,14 +11404,14 @@
 
           return `
       <!-- Phase Y: Friends Consistency Leaderboard -->
-      <div class="leaderboard-container">
-        <div class="leaderboard-header">
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span style="font-size:22px;">🏆</span>
-              <h2 style="font-size:17px;font-weight:900;color:var(--ink);margin:0;">Friends Consistency League</h2>
+      <div class="leaderboard-container" style="width:100%;box-sizing:border-box;overflow:hidden;">
+        <div class="leaderboard-header" style="flex-wrap:wrap;gap:8px;">
+          <div style="flex:1;min-width:200px;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:20px;">🏆</span>
+              <h2 style="font-size:16px;font-weight:900;color:var(--ink);margin:0;">Friends Consistency League</h2>
             </div>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
               Weekly leaderboard ranked by habit streaks, completion rate, and consistency.
             </div>
           </div>
@@ -11411,17 +11420,24 @@
           </button>
         </div>
 
-        ${top3.length > 0 ? `<div class="leaderboard-podium">${podiumHtml}</div>` : ''}
+        ${top3.length > 0 ? `<div class="leaderboard-podium" style="display:flex;gap:8px;margin-bottom:12px;width:100%;box-sizing:border-box;">${podiumHtml}</div>` : ''}
 
-        <div style="overflow-x:auto;">
-          <table class="leaderboard-table">
+        <div style="width:100%;overflow:hidden;box-sizing:border-box;">
+          <table class="leaderboard-table" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0 5px;">
+            <colgroup>
+              <col style="width:26px;">
+              <col style="width:auto;">
+              <col style="width:54px;">
+              <col style="width:42px;">
+              <col style="width:48px;">
+            </colgroup>
             <thead>
-              <tr style="font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">
-                <th style="padding:4px 14px;text-align:center;">#</th>
-                <th style="padding:4px 14px;text-align:left;">Friend</th>
-                <th style="padding:4px 14px;text-align:left;">Streak</th>
-                <th style="padding:4px 14px;text-align:left;">Rate</th>
-                <th style="padding:4px 14px;text-align:right;">Points</th>
+              <tr style="font-size:10px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">
+                <th style="padding:4px 2px;text-align:center;">#</th>
+                <th style="padding:4px 4px;text-align:left;">Friend</th>
+                <th style="padding:4px 4px;text-align:left;">Streak</th>
+                <th style="padding:4px 4px;text-align:left;">Rate</th>
+                <th style="padding:4px 6px;text-align:right;">Pts</th>
               </tr>
             </thead>
             <tbody>
@@ -11485,6 +11501,7 @@
             directChatInterval = null;
           }
           activeChatFriend = null;
+          lastRenderedChatKey = '';
         }
 
         function openPrivacyInfoModal() {
@@ -11590,6 +11607,12 @@
         function renderDirectMessages(messages) {
           const container = document.getElementById('direct-chat-messages');
           if (!container) return;
+
+          const currentChatKey = `${(messages || []).length}_${messages?.[messages.length - 1]?.id || ''}_${messages?.[messages.length - 1]?.text || ''}`;
+          if (currentChatKey === lastRenderedChatKey && container.children.length > 0) {
+            return;
+          }
+          lastRenderedChatKey = currentChatKey;
 
           if (!messages || messages.length === 0) {
             container.innerHTML = `
@@ -13047,13 +13070,7 @@
             // 2. Glide indicator smoothly
             updateTabIndicator(activeTab, true);
 
-            // 3. Apply smooth directional content transition if switching tabs
-            if (direction) {
-              mainContent.classList.remove('tab-content-enter-right', 'tab-content-enter-left');
-              void mainContent.offsetWidth; // Restart animation
-              mainContent.classList.add(direction === 'right' ? 'tab-content-enter-right' : 'tab-content-enter-left');
-            }
-
+            // 3. Native instant content update (zero reflow jank, zero blinking)
             mainContent.innerHTML = body;
 
             // 4. Update the profile section and bell in the topbar smoothly
@@ -13173,17 +13190,16 @@
           editingHabitId = null;
           editingTaskKey = null;
           if (t === 'account') {
-            loadFriendsList();
-            loadLeaderboard();
+            loadSocialData(true);
           }
 
-          // Gentle tactile feedback like WhatsApp
+          // Gentle tactile feedback
           if (typeof navigator !== 'undefined' && navigator.vibrate) {
             try { navigator.vibrate(8); } catch (_) {}
           }
 
-          render(direction);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          render();
+          window.scrollTo({ top: 0, behavior: 'auto' });
         }
         function shiftDay(n) { const d = new Date(dailyDate); d.setDate(d.getDate() + n); dailyDate = d; render(); }
         function shiftWeek(n) { const d = new Date(weekAnchor); d.setDate(d.getDate() + 7 * n); weekAnchor = d; render(); }

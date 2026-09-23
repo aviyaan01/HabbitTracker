@@ -785,6 +785,25 @@ The production infrastructure is deployed across a decoupled client/server model
 - **Login Portal:** `https://habbit-tracker-ebon-six.vercel.app/login`
 - **CORS Allowed Origins:** `https://habbit-tracker-ebon-six.vercel.app`, `*`
 
+### 13.1 App Update Propagation Lifecycle (SOP)
+
+When code changes or updates are introduced to HabbitTracker, updates propagate across 3 tiers:
+
+1. **Web / PWA (Vercel Frontend):**
+   - **Trigger:** `git push origin main` triggers Vercel automatic git integration.
+   - **Deployment Time:** ~30–60 seconds.
+   - **Client Delivery:** Service Worker (`sw.js`) caches assets. When a new version is detected, the Service Worker triggers an update prompt (`showToast('🔄 New version available! Please refresh the page.')`). On reload, users instantly run the newest build.
+
+2. **Android Native App (Google Play Store):**
+   - **Trigger:** Update `versionCode` (e.g. `1` → `2`) and `versionName` (e.g. `"1.0"` → `"1.1"`) in `app/build.gradle.kts`.
+   - **Build Command:** `.\gradlew.bat assembleRelease` (or bundleRelease for AAB).
+   - **Deployment:** Upload `app-release.apk` to Google Play Console under **Production > Create new release**.
+   - **Client Delivery:** Once reviewed and approved by Google, Play Store pushes updates automatically in the background over Wi-Fi or displays the **"Update"** button in Google Play.
+
+3. **Backend API & Database (Render.com):**
+   - **Trigger:** `git push origin main` triggers Render auto-deploy.
+   - **Client Delivery:** Instantaneous across all devices. No client app download or Play Store review is needed for API/backend improvements.
+
 ---
 
 ## 14. Versioning & Changelog
@@ -797,4 +816,5 @@ The production infrastructure is deployed across a decoupled client/server model
 | 1.1.0 | 2026-08-15 | Codeforces-style annual heatmap & 21-day challenge store |
 | 1.2.0 | 2026-09-23 | Social accountability & online friend discovery, zero-OAuth cloud account backup hub, 7-day rolling local snapshot vault, 30s custom audio alarm trimmer & vibration, and active-tracking weekly consistency pattern analytics |
 | 1.3.0 | 2026-09-23 | Play Store & Production Deployment: Live Vercel frontend, live Render backend, signed release APK with keystore, ProGuard optimizations, and network security configuration. |
+| 1.3.1 | 2026-09-23 | Real Native App UX Hardening: Removed horizontal slide jank and tab blinking, locked Android WebView viewport (no overscroll/wide viewport), disabled web text-selection/tap highlights, optimized Leaderboard table layout to eliminate horizontal overflow, and deduplicated social & chat polling re-renders. |
 | 2.0.0 | TBD | Team dashboard, real AI API |
