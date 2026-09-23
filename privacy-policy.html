@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — HabbitTracker</title>
+  <meta name="description" content="HabbitTracker Privacy Policy — how we collect, use, and protect your data.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f0d0b;
+      --surface: #1a1714;
+      --card: #231f1c;
+      --ink: #ebe0dc;
+      --muted: #aa8982;
+      --accent: #ff5a36;
+      --secondary: #49dcc9;
+      --border: rgba(255,255,255,0.07);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      line-height: 1.7;
+    }
+    .header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      backdrop-filter: blur(12px);
+    }
+    .logo-mark {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #ff5a36, #ff8c6b);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .logo-mark svg { width: 20px; height: 20px; }
+    .header h1 { font-size: 18px; font-weight: 800; color: var(--ink); }
+    .header p { font-size: 12px; color: var(--muted); }
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+    .hero {
+      text-align: center;
+      padding: 48px 0 40px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 40px;
+    }
+    .hero .badge {
+      display: inline-block;
+      background: rgba(73,220,201,0.12);
+      color: var(--secondary);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 14px;
+      border-radius: 100px;
+      border: 1px solid rgba(73,220,201,0.25);
+      margin-bottom: 16px;
+    }
+    .hero h2 { font-size: 32px; font-weight: 800; margin-bottom: 12px; }
+    .hero p { font-size: 15px; color: var(--muted); max-width: 480px; margin: 0 auto; }
+    .updated {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 20px;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 36px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section {
+      margin-bottom: 40px;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .section-num {
+      width: 28px; height: 28px;
+      background: rgba(255,90,54,0.15);
+      color: var(--accent);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800;
+      flex-shrink: 0;
+    }
+    .section h3 {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .section p, .section li {
+      font-size: 14.5px;
+      color: rgba(235,224,220,0.75);
+      margin-bottom: 10px;
+    }
+    .section ul { padding-left: 20px; }
+    .section li { margin-bottom: 8px; }
+    .highlight-box {
+      background: rgba(73,220,201,0.07);
+      border: 1px solid rgba(73,220,201,0.2);
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-size: 14px;
+      color: var(--secondary);
+      margin: 20px 0;
+      font-weight: 500;
+    }
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 36px 0;
+    }
+    .contact-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      text-align: center;
+    }
+    .contact-card h3 { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .contact-card p { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
+    .contact-card a {
+      display: inline-block;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 10px 28px;
+      border-radius: 100px;
+      text-decoration: none;
+      transition: opacity .15s;
+    }
+    .contact-card a:hover { opacity: 0.85; }
+  </style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo-mark">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="20 6 9 17 4 12"/>
+    </svg>
+  </div>
+  <div>
+    <h1>HabbitTracker</h1>
+    <p>Privacy Policy</p>
+  </div>
+</header>
+
+<main class="container">
+  <div class="hero">
+    <div class="badge">🔒 Privacy First</div>
+    <h2>Privacy Policy</h2>
+    <p>We are committed to protecting your personal information and being transparent about how we use it.</p>
+  </div>
+
+  <div class="updated">
+    📅 &nbsp;<strong>Last Updated:</strong>&nbsp; September 23, 2026 &nbsp;|&nbsp; Effective for HabbitTracker v1.0 and above
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">1</div>
+      <h3>Introduction</h3>
+    </div>
+    <p>HabbitTracker ("we", "our", or "us") is a habit tracking application developed by Shashwoto Das Noyon. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the HabbitTracker mobile application and associated web service.</p>
+    <p>By using HabbitTracker, you agree to the terms of this Privacy Policy. If you do not agree, please discontinue use of the application.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">2</div>
+      <h3>Information We Collect</h3>
+    </div>
+    <p>We collect only the minimum information necessary to provide the service:</p>
+    <ul>
+      <li><strong>Account Information:</strong> Username and hashed password (we never store plain-text passwords).</li>
+      <li><strong>Habit Data:</strong> Habit names, completion records, streaks, daily tasks, and reminders you create.</li>
+      <li><strong>Activity Data:</strong> Completion counts, streak lengths, and weekly summaries — used for leaderboards and friend sharing (only if you enable it).</li>
+      <li><strong>Device Information:</strong> We do not collect device identifiers, advertising IDs, or hardware information.</li>
+    </ul>
+    <div class="highlight-box">
+      ✅ We do NOT collect location data, contacts, phone numbers, financial information, or any sensitive personal data.
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">3</div>
+      <h3>How We Use Your Information</h3>
+    </div>
+    <ul>
+      <li>To create and manage your user account</li>
+      <li>To store and sync your habit data across devices via cloud backup</li>
+      <li>To display your streak and completion data on the leaderboard (only visible to confirmed friends)</li>
+      <li>To send local alarm and reminder notifications on your device</li>
+      <li>To improve app performance and fix bugs</li>
+    </ul>
+    <p>We do <strong>not</strong> use your data for advertising, sell it to third parties, or share it with marketing companies.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">4</div>
+      <h3>Data Storage & Security</h3>
+    </div>
+    <ul>
+      <li><strong>Local Storage:</strong> Your habit data is primarily stored locally on your device using browser localStorage and IndexedDB.</li>
+      <li><strong>Cloud Backup:</strong> When you initiate a cloud backup, your data is encrypted in transit via HTTPS and stored securely on our server linked to your account.</li>
+      <li><strong>Password Security:</strong> Passwords are hashed using a secure one-way algorithm (SHA-256 with salt) — we cannot retrieve your plain-text password.</li>
+      <li><strong>Session Tokens:</strong> Authentication uses cryptographically random session tokens that expire after 24 hours.</li>
+    </ul>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">5</div>
+      <h3>Data Sharing</h3>
+    </div>
+    <p>We do not sell, trade, or rent your personal information. Your data is shared only in these limited cases:</p>
+    <ul>
+      <li><strong>Friends Feature:</strong> Only your username, avatar initial, and (optionally) today's completion count are visible to confirmed friends — not to the general public.</li>
+      <li><strong>Legal Requirements:</strong> We may disclose your information if required to do so by law or in response to valid legal process.</li>
+    </ul>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">6</div>
+      <h3>Data Retention & Deletion</h3>
+    </div>
+    <p>You can delete your account and all associated data at any time. To request account deletion:</p>
+    <ul>
+      <li>Go to Account → Settings → Delete Account in the app, OR</li>
+      <li>Email us at the contact address below with subject: "Account Deletion Request"</li>
+    </ul>
+    <p>We will permanently delete all your data within 30 days of your request.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">7</div>
+      <h3>Children's Privacy</h3>
+    </div>
+    <p>HabbitTracker is not directed to children under 13 years of age. We do not knowingly collect personal information from children under 13. If you are a parent or guardian and believe your child has provided us with personal information, please contact us and we will promptly delete such information.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">8</div>
+      <h3>Third-Party Services</h3>
+    </div>
+    <p>HabbitTracker uses the following third-party services:</p>
+    <ul>
+      <li><strong>Google Fonts:</strong> For typography (Plus Jakarta Sans, JetBrains Mono). Google may log font requests per their privacy policy.</li>
+      <li><strong>Render.com:</strong> Our backend server hosting provider. Your data is processed on Render's infrastructure.</li>
+    </ul>
+    <p>We do not integrate Facebook SDK, Firebase Analytics, AdMob, or any advertising SDKs.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">9</div>
+      <h3>Your Rights</h3>
+    </div>
+    <p>Depending on your location, you may have the following rights regarding your personal data:</p>
+    <ul>
+      <li><strong>Access:</strong> Request a copy of the data we hold about you</li>
+      <li><strong>Correction:</strong> Update inaccurate or incomplete data</li>
+      <li><strong>Deletion:</strong> Request permanent deletion of your account and data</li>
+      <li><strong>Portability:</strong> Export your habit data using the JSON Export feature in the app</li>
+    </ul>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">10</div>
+      <h3>Changes to This Policy</h3>
+    </div>
+    <p>We may update this Privacy Policy from time to time. We will notify you of any significant changes by updating the "Last Updated" date at the top of this page. Continued use of the app after changes constitutes acceptance of the updated policy.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="contact-card">
+    <h3>📬 Contact Us</h3>
+    <p>Questions about this Privacy Policy? Reach out to us directly.</p>
+    <p style="font-size:13px;margin-bottom:4px;"><strong>Developer:</strong> Shashwoto Das Noyon</p>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:20px;"><strong>App:</strong> HabbitTracker v1.0</p>
+    <a href="mailto:privacy@habbittracker.app">Contact Privacy Team</a>
+  </div>
+
+</main>
+
+</body>
+</html>

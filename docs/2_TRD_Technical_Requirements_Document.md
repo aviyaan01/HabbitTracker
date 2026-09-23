@@ -1,5 +1,5 @@
 # HabbitTracker — Technical Requirements Document (TRD)
-**Version:** 1.2  
+**Version:** 1.3  
 **Date:** September 2026  
 **Author:** Engineering Team  
 **Status:** Live / Approved  
@@ -151,10 +151,12 @@ index.html (Single-Page Application)
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | Kotlin | 1.9.x | Native Android language |
-| Android SDK | API 24+ (target 34) | Android platform (Min SDK 24 / Android 7.0+) |
+| Android SDK | API 24+ (target 35) | Android platform (Min SDK 24 / Android 7.0+) |
 | WebView | Built-in | PWA wrapper with `WebChromeClient.onShowFileChooser` & JavaScriptBridge |
 | ComponentActivity | Jetpack | Activity base class |
-| Android Permissions | Native | `VIBRATE`, `POST_NOTIFICATIONS`, `INTERNET`, `GET_ACCOUNTS` |
+| Android Permissions | Native | `VIBRATE`, `POST_NOTIFICATIONS`, `INTERNET`, `ACCESS_NETWORK_STATE` |
+| Network Security Config | `@xml/network_security_config` | Restricts cleartext (HTTP) to localhost only — Play Store compliant |
+| ProGuard/R8 | enabled in release | Minification + obfuscation for release APK (keeps `@JavascriptInterface` methods) |
 | Launcher Icons | Native WebP/PNG | Tick mark brand logo across all mipmap densities (mdpi–xxxhdpi) |
 
 ### 3.4 DevOps / Build

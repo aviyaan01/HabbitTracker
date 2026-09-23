@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network Security Configuration
+  - Cleartext (HTTP) traffic is ONLY allowed to localhost (for local dev server at 10.0.2.2 / 192.168.x.x)
+  - All production/internet traffic MUST use HTTPS
+  - This satisfies Google Play Store security requirements while supporting local dev
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Allow HTTP only to local dev server (Android Emulator loopback = 10.0.2.2) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- Allow local network IPs for physical device testing (adjust if needed) -->
+        <domain includeSubdomains="false">192.168.1.1</domain>
+        <domain includeSubdomains="false">192.168.0.1</domain>
+    </domain-config>
+</network-security-config>

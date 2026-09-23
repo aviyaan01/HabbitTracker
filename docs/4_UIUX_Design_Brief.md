@@ -618,6 +618,9 @@ Shape: Rectangle (r×r*2, r×r*1.5)
 | ✅ Theme switcher UI | Complete |
 | ✅ Referral program UI | Complete |
 | ✅ Toast notification system | Complete |
+| ✅ Viewport-centered modal overlay system (z-index 999999, flex center) | Complete |
+| ✅ Compact direct Logout confirmation modal (Instagram/Spotify style) | Complete |
+| ✅ Sleek glassmorphism secondary buttons (btn-secondary dark glass token) | Complete |
 | ✅ Success/Pro upgrade overlay | Complete |
 | ✅ Confetti animation | Complete |
 | ✅ Responsive layouts (mobile) | Complete |

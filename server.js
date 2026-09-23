@@ -19,10 +19,14 @@ if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
   console.warn('⚠️ WARNING: SESSION_SECRET is not set in environment. Using ephemeral random secret.');
 }
 
-// Middleware
-const allowedOrigin = process.env.CORS_ORIGIN === '*' ? true : (process.env.CORS_ORIGIN || true);
+// CORS: Allow Vercel frontend + localhost (dev)
+// Set CORS_ORIGIN env var on Render to your exact Vercel URL for production tightening
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? (process.env.CORS_ORIGIN === '*' ? true : process.env.CORS_ORIGIN.split(',').map(o => o.trim()))
+  : true; // default: allow all (permissive for initial launch)
+
 app.use(cors({
-  origin: allowedOrigin,
+  origin: allowedOrigins,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token']
