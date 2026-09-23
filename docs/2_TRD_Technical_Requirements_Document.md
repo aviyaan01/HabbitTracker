@@ -754,21 +754,36 @@ loadUrl("file:///android_asset/index.html")
 
 ---
 
-## 13. Deployment Architecture (Future — Production)
+## 13. Production Deployment Architecture (Live)
+
+The production infrastructure is deployed across a decoupled client/server model:
 
 ```
-User (Browser/Android)
-    ↓ HTTPS
-Cloudflare CDN
-    ↓
-Nginx (Reverse Proxy)
-    ↓
-Node.js + Express (PM2 cluster)
-    ↓
-PostgreSQL (replace db.json)
-    ↓
-Redis (session cache)
+┌────────────────────────────────────────────────────────┐
+│                   CLIENT LAYER                         │
+│  ┌───────────────────────┐   ┌──────────────────────┐  │
+│  │   Vercel Edge CDN     │   │   Android Release    │  │
+│  │   (Static Frontend)   │   │   Signed APK (v1.0)  │  │
+│  │   habbit-tracker-...  │   │   habbittracker-     │  │
+│  │   .vercel.app         │   │   release.jks        │  │
+│  └───────────┬───────────┘   └──────────┬───────────┘  │
+│              └─────────────┬────────────┘              │
+│                            │ HTTPS / JSON              │
+│                            ▼                           │
+│  ┌──────────────────────────────────────────────────┐  │
+│  │               Render Cloud Web Service           │  │
+│  │               (Node.js / Express REST API)       │  │
+│  │               https://habbittracker-1.onrender.com│  │
+│  └──────────────────────────────────────────────────┘  │
+└────────────────────────────────────────────────────────┘
 ```
+
+### Live URLs & Endpoints:
+- **Frontend App (Vercel):** `https://habbit-tracker-ebon-six.vercel.app`
+- **Backend API (Render):** `https://habbittracker-1.onrender.com`
+- **Privacy Policy (Play Store Compliant):** `https://habbit-tracker-ebon-six.vercel.app/privacy-policy`
+- **Login Portal:** `https://habbit-tracker-ebon-six.vercel.app/login`
+- **CORS Allowed Origins:** `https://habbit-tracker-ebon-six.vercel.app`, `*`
 
 ---
 
@@ -781,5 +796,5 @@ Redis (session cache)
 | 1.0.0 | 2026-07-30 | HabbitTracker — full freemium MVP |
 | 1.1.0 | 2026-08-15 | Codeforces-style annual heatmap & 21-day challenge store |
 | 1.2.0 | 2026-09-23 | Social accountability & online friend discovery, zero-OAuth cloud account backup hub, 7-day rolling local snapshot vault, 30s custom audio alarm trimmer & vibration, and active-tracking weekly consistency pattern analytics |
-| 1.3.0 | TBD | Payment gateway integration (SSLCommerz) |
+| 1.3.0 | 2026-09-23 | Play Store & Production Deployment: Live Vercel frontend, live Render backend, signed release APK with keystore, ProGuard optimizations, and network security configuration. |
 | 2.0.0 | TBD | Team dashboard, real AI API |

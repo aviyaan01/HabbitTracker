@@ -6986,17 +6986,21 @@
         const STORAGE_PENDING_SYNC_KEY = 'habbittracker_pending_sync';
 
         function getApiBase() {
+          // Priority 1: Runtime override via __ENV__ (inject at build time)
           if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
+          // Priority 2: User-set custom URL override (from promptCustomServerUrl)
           const override = localStorage.getItem('habbittracker_api_base');
           if (override) return override;
-          if (window.location.protocol === 'file:') return 'http://localhost:3000';
+          // Priority 3: Android APK (file:// protocol) → always use Render production server
+          if (window.location.protocol === 'file:') return 'https://habbittracker-1.onrender.com';
+          // Priority 4: Android Emulator loopback (development only)
           if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
-          if (window.location.origin && window.location.origin.startsWith('http')) {
-            if (window.location.port && window.location.port !== '3000') {
-              return `${window.location.protocol}//${window.location.hostname}:3000`;
-            }
-            return window.location.origin;
+          // Priority 5: Vercel/production web deploy → call Render backend
+          // The frontend (Vercel) and backend (Render) are separate services
+          if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+            return 'https://habbittracker-1.onrender.com';
           }
+          // Priority 6: Local development fallback
           return 'http://localhost:3000';
         }
         const API_BASE = getApiBase();

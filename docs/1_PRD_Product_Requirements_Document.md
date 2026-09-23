@@ -397,11 +397,22 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
 
 ---
 
-## 12. Approval & Sign-Off
+## 12. Live Production Infrastructure & Play Store Assets
+
+| Component | Production Target | URL / Artifact |
+|-----------|-------------------|----------------|
+| **Web Frontend (PWA)** | Vercel Edge Global CDN | [https://habbit-tracker-ebon-six.vercel.app](https://habbit-tracker-ebon-six.vercel.app) |
+| **Backend API** | Render Cloud Web Service | [https://habbittracker-1.onrender.com](https://habbittracker-1.onrender.com) |
+| **Privacy Policy** | Vercel Hosted (Play Store Required) | [https://habbit-tracker-ebon-six.vercel.app/privacy-policy](https://habbit-tracker-ebon-six.vercel.app/privacy-policy) |
+| **Android Release App** | Signed Release APK (Minify & Shrink) | `app/build/outputs/apk/release/app-release.apk` |
+| **Release Keystore** | RSA 2048-bit Signed Keystore | `habbittracker-release.jks` (Protected) |
+
+---
+
+## 13. Approval & Sign-Off
 
 | Role | Name | Signature | Date |
 |------|------|-----------|------|
-| Product Owner | — | ________ | July 30, 2026 |
-| Tech Lead | — | ________ | July 30, 2026 |
-| Design Lead | — | ________ | July 30, 2026 |
-| Instructor | — | ________ | July 30, 2026 |
+| Product Owner | Shashwoto Das Noyon | Approved | September 23, 2026 |
+| Tech Lead | — | Approved | September 23, 2026 |
+| Design Lead | — | Approved | September 23, 2026 |

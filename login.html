@@ -300,13 +300,10 @@
     if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
     const override = localStorage.getItem('habbittracker_api_base');
     if (override) return override;
-    if (window.location.protocol === 'file:') return 'http://localhost:3000';
+    if (window.location.protocol === 'file:') return 'https://habbittracker-1.onrender.com';
     if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
-    if (window.location.origin && window.location.origin.startsWith('http')) {
-      if (window.location.port && window.location.port !== '3000') {
-        return `${window.location.protocol}//${window.location.hostname}:3000`;
-      }
-      return window.location.origin;
+    if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      return 'https://habbittracker-1.onrender.com';
     }
     return 'http://localhost:3000';
   }
