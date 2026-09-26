@@ -136,8 +136,8 @@ class MainActivity : ComponentActivity() {
             // Register Native JavaScript Bridge for Google Sign-In
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
-            // Real native app behavior: no overscroll bounce, no scrollbars, dark background
-            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            // Real native app behavior: smooth scrolling with dark background
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(android.graphics.Color.parseColor("#171210"))
@@ -148,8 +148,8 @@ class MainActivity : ComponentActivity() {
                 allowFileAccess = true
                 allowContentAccess = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                useWideViewPort = false
-                loadWithOverviewMode = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
                 builtInZoomControls = false
                 displayZoomControls = false
                 cacheMode = WebSettings.LOAD_DEFAULT
