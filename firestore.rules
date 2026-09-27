@@ -1,18 +1,60 @@
-rules_version='2'
+rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Helper functions for data validation & security
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 30;
+    }
+
+    function isSafeString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    // ========================================================
+    // USERS COLLECTION
+    // Scoped user profiles for friend search, streak tracking & sync
+    // ========================================================
+    match /users/{userId} {
+      // Allow reading user profiles for friend discovery & social leaderboards
+      allow read: if true;
+
+      // Allow creating or updating user document with strict schema constraints
+      allow create, update: if isValidUsername(userId)
+        && isSafeString(request.resource.data.fullName, 80)
+        && isSafeString(request.resource.data.email, 120)
+        && isSafeString(request.resource.data.photo, 50000)
+        && isSafeString(request.resource.data.bloodGroup, 10);
+
+      // Permanent account deletion is strictly processed via authenticated backend API
+      allow delete: if false;
+    }
+
+    // ========================================================
+    // NUDGES COLLECTION
+    // Real-time accountability nudges between friends
+    // ========================================================
+    match /nudges/{nudgeId} {
+      // Allow reading nudges so clients can receive real-time incoming pings
+      allow read: if true;
+
+      // Allow sending nudges with strict field, type, and size constraints
+      allow create: if request.resource.data.keys().hasAll(['from', 'to', 'emoji'])
+        && isValidUsername(request.resource.data.from)
+        && isValidUsername(request.resource.data.to)
+        && request.resource.data.emoji is string
+        && request.resource.data.emoji.size() <= 10;
+
+      // Nudges are immutable once sent (cannot be modified or deleted by clients)
+      allow update, delete: if false;
+    }
+
+    // ========================================================
+    // DEFAULT CATCH-ALL: DENY ACCESS TO ALL OTHER DOCUMENTS
+    // ========================================================
     match /{document=**} {
-      // This rule allows anyone with your database reference to view, edit,
-      // and delete all data in your database. It is useful for getting
-      // started, but it is configured to expire after 30 days because it
-      // leaves your app open to attackers. At that time, all client
-      // requests to your database will be denied.
-      //
-      // Make sure to write security rules for your app before that time, or
-      // else all client requests to your database will be denied until you
-      // update your rules.
-      allow read, write: if request.time < timestamp.date(2026, 10, 27);
+      allow read, write: if false;
     }
   }
 }

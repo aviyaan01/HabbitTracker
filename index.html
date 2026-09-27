@@ -7029,9 +7029,9 @@
         // =============================================
         const DEFAULT_FIREBASE_CONFIG = {
           apiKey: "AIzaSyB_HabbitTracker_Universal_Key",
-          authDomain: "hidden-proxy-507518-t8.firebaseapp.com",
-          projectId: "hidden-proxy-507518-t8",
-          storageBucket: "hidden-proxy-507518-t8.appspot.com",
+          authDomain: "habbittracker-13150.firebaseapp.com",
+          projectId: "habbittracker-13150",
+          storageBucket: "habbittracker-13150.appspot.com",
           messagingSenderId: "365378782048",
           appId: "1:365378782048:web:habbittracker"
         };
@@ -8450,34 +8450,50 @@
 
         async function executeLogout() {
           closeLogoutModal();
-          const token = getAuthToken();
-          if (token) {
-            try {
-              await fetch(`${API_BASE}/api/auth/logout`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': `Bearer ${token}`
-                }
-              });
-            } catch (_) { }
+
+          const tokenToInvalidate = getAuthToken();
+
+          // 1. Immediately purge all in-memory user & session state
+          currentUser = null;
+          currentPlan = 'free';
+          userProfile = {};
+          cachedFriends = [];
+          cachedFriendRequests = [];
+          friendSearchResults = [];
+          friendSearchQuery = '';
+          if (weeklyMeta && weeklyMeta.profileName) {
+            weeklyMeta.profileName = '';
           }
 
-          // 1. Sign out of Firebase Auth if active
+          // 2. Immediately purge all storage keys for authentication & identity
+          try {
+            const keysToRemove = [
+              STORAGE_TOKEN_KEY,
+              STORAGE_USER_KEY,
+              STORAGE_PROFILE_KEY,
+              STORAGE_PRO_KEY,
+              STORAGE_PENDING_SYNC_KEY,
+              'currentUser',
+              'habbittracker_user',
+              'habbittracker_token',
+              'habbittracker_profile',
+              'habbittracker_profile_v1',
+              'authToken',
+              'token',
+              'user'
+            ];
+            keysToRemove.forEach(k => localStorage.removeItem(k));
+          } catch (_) {}
+
+          // 3. Sign out of Firebase Auth and Google OAuth
           if (typeof firebase !== 'undefined' && firebase.auth) {
-            try {
-              await firebase.auth().signOut();
-            } catch (_) { }
+            try { firebase.auth().signOut(); } catch (_) { }
           }
-
-          // 2. Disable Google Identity Auto-Select
           if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
-            try {
-              google.accounts.id.disableAutoSelect();
-            } catch (_) { }
+            try { google.accounts.id.disableAutoSelect(); } catch (_) { }
           }
 
-          // 3. Detach real-time Firestore listeners
+          // 4. Detach real-time Firestore listeners
           if (typeof firestoreUserUnsubscribe === 'function') {
             try { firestoreUserUnsubscribe(); } catch (_) { }
             firestoreUserUnsubscribe = null;
@@ -8491,42 +8507,22 @@
             firestoreNudgeUnsubscribe = null;
           }
 
-          // 4. Clear all user session & identity state
-          currentUser = null;
-          currentPlan = 'free';
-          userProfile = {};
-          cachedFriends = [];
-          cachedFriendRequests = [];
-          friendSearchResults = [];
-          if (weeklyMeta && weeklyMeta.profileName) {
-            weeklyMeta.profileName = '';
+          // 5. Non-blocking server-side session revocation
+          if (tokenToInvalidate) {
+            fetch(`${API_BASE}/api/auth/logout`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${tokenToInvalidate}`
+              }
+            }).catch(() => {});
           }
 
-          // 5. Remove all auth and user storage keys
-          localStorage.removeItem(STORAGE_TOKEN_KEY);
-          localStorage.removeItem(STORAGE_USER_KEY);
-          localStorage.removeItem(STORAGE_PROFILE_KEY);
-          localStorage.removeItem(STORAGE_PRO_KEY);
-          localStorage.removeItem(STORAGE_PENDING_SYNC_KEY);
-          localStorage.removeItem('habbittracker_user');
-          localStorage.removeItem('habbittracker_token');
-          localStorage.removeItem('habbittracker_profile');
-          localStorage.removeItem('authToken');
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-
           syncStatus = 'synced';
-          showToast('🔒 Logged out successfully! Redirecting to login...', 2000);
+          showToast('🔒 Logged out successfully! Heading to login page...');
 
-          // Force immediate re-render of account page
-          accountAuthMode = 'login';
-          activeTab = 'account';
-          render();
-
-          // Redirect to login page for clean sign-in experience
-          setTimeout(() => {
-            window.location.href = 'login.html';
-          }, 600);
+          // 6. Immediate clean redirect to 1st page / login page
+          window.location.replace('login.html');
         }
 
         // =============================================
@@ -12135,28 +12131,38 @@
 
           let foundUsers = [];
           const seen = new Set();
-          const q = (query || '').trim().toLowerCase();
+          const cleanQ = (query || '').trim().toLowerCase().replace(/^@/, '');
+
+          if (!cleanQ) {
+            friendSearchResults = [];
+            isSearchingFriends = false;
+            updateInlineSearchResults();
+            renderFindFriendsResults();
+            return;
+          }
+
+          const myUname = (currentUser || '').toLowerCase();
 
           // 1. Query Firebase Cloud Firestore directly in Real-Time
-          if (dbFirestore && q) {
+          if (dbFirestore) {
             try {
-              const usersSnap = await dbFirestore.collection('users').limit(80).get();
+              const usersSnap = await dbFirestore.collection('users').limit(100).get();
               usersSnap.forEach((doc) => {
-                const uData = doc.data();
-                const uname = (uData.username || doc.id).toLowerCase();
-                if (uname === currentUser.toLowerCase()) return;
+                const uData = doc.data() || {};
+                const uname = (uData.username || doc.id || '').toLowerCase();
+                if (uname === myUname) return; // skip self
                 if (seen.has(uname)) return;
 
-                const matchUname = uname.includes(q);
-                const matchFull = uData.fullName && uData.fullName.toLowerCase().includes(q);
-                const matchEmail = uData.email && uData.email.toLowerCase().includes(q);
-                const matchEmailPrefix = uData.email && uData.email.toLowerCase().split('@')[0].includes(q);
+                const matchUname = uname.includes(cleanQ);
+                const matchFull = uData.fullName && uData.fullName.toLowerCase().includes(cleanQ);
+                const matchEmail = uData.email && uData.email.toLowerCase().includes(cleanQ);
+                const matchEmailPrefix = uData.email && uData.email.toLowerCase().split('@')[0].includes(cleanQ);
 
                 if (matchUname || matchFull || matchEmail || matchEmailPrefix) {
                   seen.add(uname);
                   const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uname);
                   const friendReqs = Array.isArray(uData.friendRequests) ? uData.friendRequests : [];
-                  const isRequestSent = friendReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === currentUser.toLowerCase());
+                  const isRequestSent = friendReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === myUname);
                   const myReqs = Array.isArray(cachedFriendRequests) ? cachedFriendRequests : [];
                   const isRequestReceived = myReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === uname);
 
@@ -12175,15 +12181,18 @@
             }
           }
 
-          // 2. Also search via Backend API to ensure complete coverage
+          // 2. Also search via Backend API to ensure complete coverage (safe fetch, never throws 401 logout)
           try {
-            const res = await apiFetch(`/api/friends/search?q=${encodeURIComponent(query)}`);
+            const token = getAuthToken();
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+            const res = await fetch(`${API_BASE}/api/friends/search?q=${encodeURIComponent(cleanQ)}`, { headers });
             if (res.ok) {
               const data = await res.json();
               if (Array.isArray(data.users)) {
                 data.users.forEach(u => {
                   const uKey = (u.username || '').toLowerCase();
-                  if (!seen.has(uKey)) {
+                  if (uKey !== myUname && !seen.has(uKey)) {
                     seen.add(uKey);
                     foundUsers.push(u);
                   }
@@ -12191,7 +12200,7 @@
               }
             }
           } catch (err) {
-            console.warn('Backend API search error:', err);
+            console.warn('Backend API search note:', err);
           }
 
           friendSearchResults = foundUsers;

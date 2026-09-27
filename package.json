@@ -6,14 +6,17 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "sync:android": "node -e \"const fs=require('fs'); ['index.html','login.html','sw.js','manifest.json','icon-192.png','icon-512.png'].forEach(f=>fs.existsSync(f)&&fs.copyFileSync(f,'app/src/main/assets/'+f)); console.log('Assets synced to Android app/src/main/assets');\""
+    "sync:android": "node -e \"const fs=require('fs'); const targets=['app/src/main/assets/','C:/Users/ASUS/StudioProjects/HabbitTracker/app/src/main/assets/']; ['index.html','login.html','sw.js','manifest.json','icon-192.png','icon-512.png'].forEach(f=>{ if(fs.existsSync(f)){ targets.forEach(t=>{ if(fs.existsSync(t)) fs.copyFileSync(f, t+f); }); } }); console.log('Assets synced to Android apps successfully');\""
   },
   "dependencies": {
     "@dataconnect/generated": "file:src/dataconnect-generated",
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",
     "express": "^4.19.2",
     "firebase": "^12.19.0",
-    "html-to-docx": "^1.8.0"
+    "firebase-admin": "^14.5.0",
+    "html-to-docx": "^1.8.0",
+    "idb-keyval": "^6.3.0"
   }
 }

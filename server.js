@@ -4,6 +4,7 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 
 const app = express();
 app.disable('x-powered-by'); // Prevent Express stack fingerprinting
@@ -14,6 +15,23 @@ const DB_FILE = process.env.DB_PATH
   : path.join(__dirname, 'data', 'db.json');
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_EXPIRY_HOURS = parseInt(process.env.SESSION_EXPIRY_HOURS, 10) || 24;
+
+// Password Security & Hashing Config (P0 Scalability & Security)
+const BCRYPT_SALT_ROUNDS = 12;
+
+function hashPassword(plainPassword) {
+  return bcrypt.hashSync(plainPassword, BCRYPT_SALT_ROUNDS);
+}
+
+function verifyPassword(plainPassword, storedPassword) {
+  if (!plainPassword || !storedPassword) return false;
+  // If stored password is an existing bcrypt hash
+  if (storedPassword.startsWith('$2a$') || storedPassword.startsWith('$2b$')) {
+    return bcrypt.compareSync(plainPassword, storedPassword);
+  }
+  // Seamless migration: If stored password was created prior to hashing (plaintext fallback)
+  return storedPassword === plainPassword;
+}
 
 if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
   console.warn('⚠️ WARNING: SESSION_SECRET is not set in environment. Using ephemeral random secret.');
@@ -42,102 +60,77 @@ app.get('/login', (req, res) => {
   res.sendFile(path.join(__dirname, 'login.html'));
 });
 
-// Ensure database file and directory exist
-if (!fs.existsSync(path.join(__dirname, 'data'))) {
-  fs.mkdirSync(path.join(__dirname, 'data'));
-}
-if (!fs.existsSync(DB_FILE)) {
-  fs.writeFileSync(DB_FILE, JSON.stringify({ users: {}, data: {}, sessions: {} }, null, 2));
-}
+// =============================================
+// ASYNCHRONOUS DATABASE & SESSION ENGINE
+// Cloud Firestore + Non-Blocking Async In-Memory Storage
+// =============================================
+const dbAdapter = require('./src/database');
+dbAdapter.init().catch(err => console.error('Database initialization note:', err));
 
-// Database helper functions
+// Non-blocking Database Snapshot Access (Zero Event-Loop Freezing)
 function readDB() {
-  try {
-    const data = fs.readFileSync(DB_FILE, 'utf8');
-    const parsed = JSON.parse(data || '{}');
-    if (!parsed.users) parsed.users = {};
-    if (!parsed.data) parsed.data = {};
-    if (!parsed.sessions) parsed.sessions = {};
-    if (!parsed.messages) parsed.messages = {};
-    return parsed;
-  } catch (err) {
-    return { users: {}, data: {}, sessions: {} };
-  }
+  return dbAdapter.getSnapshot();
 }
 
 function writeDB(data) {
+  dbAdapter.setSnapshot(data);
+}
+
+// Session Token Helpers (Asynchronous & Scalable)
+async function createSession(username) {
+  return await dbAdapter.createSession(username, SESSION_EXPIRY_HOURS);
+}
+
+// Authentication Middleware (Asynchronous O(1) Token & User Lookups)
+async function requireAuth(req, res, next) {
   try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
+    const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
+    let token = null;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7).trim();
+    } else if (authHeader) {
+      token = authHeader.trim();
+    }
+
+    if (!token) {
+      return res.status(401).json({
+        error: 'Authentication required. Please log in.',
+        code: 'UNAUTHORIZED'
+      });
+    }
+
+    const session = await dbAdapter.getSession(token);
+    if (!session) {
+      return res.status(401).json({
+        error: 'Invalid or expired session. Please log in again.',
+        code: 'UNAUTHORIZED'
+      });
+    }
+
+    if (new Date(session.expiresAt) < new Date()) {
+      await dbAdapter.deleteSession(token);
+      return res.status(401).json({
+        error: 'Session expired. Please log in again.',
+        code: 'SESSION_EXPIRED'
+      });
+    }
+
+    // Verify user still exists in database in O(1) time
+    const user = await dbAdapter.getUser(session.username);
+    if (!user) {
+      await dbAdapter.deleteSession(token);
+      return res.status(401).json({
+        error: 'User account not found or was deleted. Please log in again.',
+        code: 'UNAUTHORIZED'
+      });
+    }
+
+    req.user = session.username;
+    req.token = token;
+    next();
   } catch (err) {
-    console.error('Database write error:', err.message || 'Unknown write error');
+    next(err);
   }
-}
-
-// Session Token Helpers
-function createSession(username) {
-  const token = crypto.randomBytes(32).toString('hex');
-  const db = readDB();
-  if (!db.sessions) db.sessions = {};
-  db.sessions[token] = {
-    username,
-    createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + SESSION_EXPIRY_HOURS * 60 * 60 * 1000).toISOString()
-  };
-  writeDB(db);
-  return token;
-}
-
-// Authentication Middleware
-function requireAuth(req, res, next) {
-  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else if (authHeader) {
-    token = authHeader.trim();
-  }
-
-  if (!token) {
-    return res.status(401).json({
-      error: 'Authentication required. Please log in.',
-      code: 'UNAUTHORIZED'
-    });
-  }
-
-  const db = readDB();
-  const session = db.sessions && db.sessions[token];
-  if (!session) {
-    return res.status(401).json({
-      error: 'Invalid or expired session. Please log in again.',
-      code: 'UNAUTHORIZED'
-    });
-  }
-
-  if (new Date(session.expiresAt) < new Date()) {
-    delete db.sessions[token];
-    writeDB(db);
-    return res.status(401).json({
-      error: 'Session expired. Please log in again.',
-      code: 'SESSION_EXPIRED'
-    });
-  }
-
-  // Verify user still exists in database (prevents orphaned session abuse)
-  const userExists = Object.keys(db.users || {}).some(
-    u => u.toLowerCase() === session.username.toLowerCase()
-  );
-  if (!userExists) {
-    delete db.sessions[token];
-    writeDB(db);
-    return res.status(401).json({
-      error: 'User account not found or was deleted. Please log in again.',
-      code: 'UNAUTHORIZED'
-    });
-  }
-
-  req.user = session.username;
-  req.token = token;
-  next();
 }
 
 // =============================================
@@ -216,7 +209,7 @@ const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '
 // =============================================
 
 // User registration
-app.post('/api/auth/register', authRateLimiter, (req, res) => {
+app.post('/api/auth/register', authRateLimiter, async (req, res) => {
   const rawEmail = (req.body.email || '').trim().toLowerCase();
   let rawUsername = (req.body.username || '').trim();
   const { password } = req.body;
@@ -245,37 +238,30 @@ app.post('/api/auth/register', authRateLimiter, (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 4 characters long!' });
   }
 
-  const db = readDB();
-
-  // Strict case-insensitive username check across all registered users
-  const isUsernameTaken = Object.keys(db.users || {}).some(
-    existingUser => existingUser.toLowerCase() === normalizedUser
-  );
-
-  if (isUsernameTaken) {
+  // O(1) Asynchronous User and Email Check
+  const existingUser = await dbAdapter.getUser(normalizedUser);
+  if (existingUser) {
     return res.status(409).json({ error: 'This username is already taken. Please try another one.' });
   }
 
-  // Check if email already registered
   if (rawEmail && rawEmail.includes('@')) {
-    for (const [existingName, existingUser] of Object.entries(db.users)) {
-      if (existingUser.email && existingUser.email.toLowerCase() === rawEmail) {
-        return res.status(400).json({ error: 'An account with this email is already registered!' });
-      }
+    const emailUser = await dbAdapter.getUserByEmail(rawEmail);
+    if (emailUser) {
+      return res.status(400).json({ error: 'An account with this email is already registered!' });
     }
   }
 
-  // Save credentials & initialize lightweight user mapping
-  db.users[normalizedUser] = {
+  // Save credentials with secure bcrypt hashing & initialize lightweight user mapping
+  await dbAdapter.saveUser(normalizedUser, {
     username: normalizedUser,
-    password: password.trim(),
+    password: hashPassword(password.trim()),
     email: rawEmail.includes('@') ? rawEmail : null,
     basic_habit_names: [],
     plan: 'free',
     createdAt: new Date().toISOString()
-  };
-  writeDB(db);
-  const token = createSession(normalizedUser);
+  });
+
+  const token = await createSession(normalizedUser);
 
   res.json({
     success: true,
@@ -287,8 +273,8 @@ app.post('/api/auth/register', authRateLimiter, (req, res) => {
   });
 });
 
-// Live Username Availability Check (lightweight, case-insensitive)
-app.get('/api/auth/check-username', authRateLimiter, (req, res) => {
+// Live Username Availability Check (lightweight, case-insensitive, O(1))
+app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
   const rawUsername = (req.query.username || '').trim();
   if (!rawUsername) {
     return res.status(400).json({ available: false, error: 'Username query parameter is required.' });
@@ -308,12 +294,8 @@ app.get('/api/auth/check-username', authRateLimiter, (req, res) => {
     });
   }
 
-  const db = readDB();
-  const isTaken = Object.keys(db.users || {}).some(
-    existingUser => existingUser.toLowerCase() === normalizedUser
-  );
-
-  if (isTaken) {
+  const user = await dbAdapter.getUser(normalizedUser);
+  if (user) {
     return res.json({
       available: false,
       username: normalizedUser,
@@ -327,56 +309,50 @@ app.get('/api/auth/check-username', authRateLimiter, (req, res) => {
   });
 });
 
-// User login
-app.post('/api/auth/login', authRateLimiter, (req, res) => {
+// User login (Asynchronous & O(1) Lookups)
+app.post('/api/auth/login', authRateLimiter, async (req, res) => {
   const rawIdentifier = (req.body.username || req.body.email || '').trim().toLowerCase();
   const { password } = req.body;
   if (!rawIdentifier || !password) {
     return res.status(400).json({ error: 'Please provide username/email and password!' });
   }
 
-  const db = readDB();
-  let matchedUser = null;
+  let user = await dbAdapter.getUser(rawIdentifier);
+  let matchedUser = user ? rawIdentifier : null;
 
-  if (db.users[rawIdentifier]) {
-    matchedUser = rawIdentifier;
-  } else {
-    // Check if email matches
-    for (const [uName, uData] of Object.entries(db.users)) {
-      if (uData.email && uData.email.toLowerCase() === rawIdentifier) {
-        matchedUser = uName;
-        break;
-      }
-    }
-    // Check prefix before @
-    if (!matchedUser && rawIdentifier.includes('@')) {
-      const prefix = rawIdentifier.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-      if (db.users[prefix]) matchedUser = prefix;
-    }
+  if (!user && rawIdentifier.includes('@')) {
+    user = await dbAdapter.getUserByEmail(rawIdentifier);
+    if (user) matchedUser = user.username;
   }
 
-  if (!matchedUser) {
+  if (!user && rawIdentifier.includes('@')) {
+    const prefix = rawIdentifier.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
+    user = await dbAdapter.getUser(prefix);
+    if (user) matchedUser = prefix;
+  }
+
+  if (!user || !matchedUser || !verifyPassword(password.trim(), user.password)) {
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
 
-  const user = db.users[matchedUser];
-  if (!user || user.password !== password.trim()) {
-    return res.status(401).json({ error: 'Incorrect username or password!' });
+  // Automatic Migration: Upgrade legacy plaintext password to secure bcrypt hash on successful login
+  if (user.password && !user.password.startsWith('$2a$') && !user.password.startsWith('$2b$')) {
+    user.password = hashPassword(password.trim());
+    await dbAdapter.saveUser(matchedUser, user);
   }
 
-  const token = createSession(matchedUser);
-  const userData = db.data[matchedUser] || {};
+  const token = await createSession(matchedUser);
 
   res.json({
     success: true,
     username: matchedUser,
     token,
-    plan: userData.plan || 'free'
+    plan: user.plan || 'free'
   });
 });
 
 // User logout
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', async (req, res) => {
   const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
   let token = null;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -386,14 +362,10 @@ app.post('/api/auth/logout', (req, res) => {
   }
 
   if (token) {
-    const db = readDB();
-    if (db.sessions && db.sessions[token]) {
-      delete db.sessions[token];
-      writeDB(db);
-    }
+    await dbAdapter.deleteSession(token);
   }
 
-  res.json({ success: true, message: 'Logged out successfully!' });
+  res.json({ success: true, message: 'Logged out successfully.' });
 });
 
 // Safe Public Client Configuration (Safe for frontend, exposes NO secrets)
@@ -403,9 +375,9 @@ app.get('/api/config', (req, res) => {
     hasGoogleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim().length > 5),
     firebase: {
       apiKey: (process.env.FIREBASE_API_KEY || '').trim(),
-      authDomain: (process.env.FIREBASE_AUTH_DOMAIN || `${process.env.GOOGLE_PROJECT_ID || 'hidden-proxy-507518-t8'}.firebaseapp.com`).trim(),
-      projectId: (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'hidden-proxy-507518-t8').trim(),
-      storageBucket: (process.env.FIREBASE_STORAGE_BUCKET || `${process.env.GOOGLE_PROJECT_ID || 'hidden-proxy-507518-t8'}.appspot.com`).trim(),
+      authDomain: (process.env.FIREBASE_AUTH_DOMAIN || `${process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150'}.firebaseapp.com`).trim(),
+      projectId: (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150').trim(),
+      storageBucket: (process.env.FIREBASE_STORAGE_BUCKET || `${process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150'}.appspot.com`).trim(),
       messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || '365378782048').trim(),
       appId: (process.env.FIREBASE_APP_ID || '').trim()
     }
@@ -688,12 +660,12 @@ app.put('/api/user/profile', requireAuth, (req, res) => {
 
       // If user has an existing password (not a pure passwordless Google account)
       if (targetUser.password) {
-        if (!currentPassword || currentPassword.trim() !== targetUser.password) {
+        if (!currentPassword || !verifyPassword(currentPassword.trim(), targetUser.password)) {
           return res.status(400).json({ error: 'Current password does not match!' });
         }
       }
 
-      targetUser.password = newPassword.trim();
+      targetUser.password = hashPassword(newPassword.trim());
     }
 
     writeDB(db);
@@ -718,42 +690,10 @@ app.put('/api/user/profile', requireAuth, (req, res) => {
 // =============================================
 // ACCOUNT & DATA DELETION API (Right to be Forgotten)
 // =============================================
-app.delete('/api/user/account', requireAuth, (req, res) => {
+app.delete('/api/user/account', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
-
-    const userKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === currentUsername.toLowerCase());
-    if (!userKey) {
-      return res.status(404).json({ error: 'User account not found.' });
-    }
-
-    // 1. Delete user from db.users
-    delete db.users[userKey];
-
-    // 2. Delete legacy bulky data if present
-    if (db.data && db.data[userKey]) {
-      delete db.data[userKey];
-    }
-
-    // 3. Clean up friends references in other users' accounts
-    for (const [uName, uObj] of Object.entries(db.users || {})) {
-      if (Array.isArray(uObj.friends)) {
-        uObj.friends = uObj.friends.filter(f => f.toLowerCase() !== userKey.toLowerCase());
-      }
-    }
-
-    // 4. Invalidate and delete all session tokens for this user
-    if (db.sessions) {
-      for (const [tok, sObj] of Object.entries(db.sessions)) {
-        if (sObj.username && sObj.username.toLowerCase() === userKey.toLowerCase()) {
-          delete db.sessions[tok];
-        }
-      }
-    }
-
-    writeDB(db);
-
+    await dbAdapter.deleteUser(currentUsername);
     res.json({
       success: true,
       message: 'Your account and all associated personal data have been permanently deleted.'
@@ -770,10 +710,9 @@ app.delete('/api/user/account', requireAuth, (req, res) => {
 // =============================================
 
 // Get lightweight habit registry
-app.get('/api/sync', requireAuth, (req, res) => {
-  const db = readDB();
+app.get('/api/sync', requireAuth, async (req, res) => {
   const username = req.user;
-  const user = db.users[username];
+  const user = await dbAdapter.getUser(username);
 
   if (!user) {
     return res.status(404).json({ error: 'User not found!' });
@@ -787,10 +726,9 @@ app.get('/api/sync', requireAuth, (req, res) => {
 });
 
 // Save lightweight basic habit names (No completions, streaks, or history stored on server)
-app.post('/api/sync', requireAuth, (req, res) => {
-  const db = readDB();
+app.post('/api/sync', requireAuth, async (req, res) => {
   const username = req.user;
-  const user = db.users[username];
+  const user = await dbAdapter.getUser(username);
 
   if (!user) {
     return res.status(404).json({ error: 'User not found!' });
@@ -828,12 +766,7 @@ app.post('/api/sync', requireAuth, (req, res) => {
     };
   }
 
-  // Prune any legacy bulky db.data[username] to keep db footprint minimal
-  if (db.data && db.data[username]) {
-    delete db.data[username];
-  }
-
-  writeDB(db);
+  await dbAdapter.saveUser(username, user);
   res.json({
     success: true,
     message: 'Basic habit registry updated.',
@@ -847,11 +780,10 @@ app.post('/api/sync', requireAuth, (req, res) => {
 // =============================================
 
 // Save full habit tracker cloud backup directly to user account (Zero OAuth, 100% Reliable)
-app.post('/api/backup', requireAuth, (req, res) => {
+app.post('/api/backup', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
     const username = req.user;
-    const user = db.users[username];
+    const user = await dbAdapter.getUser(username);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found!' });
@@ -861,7 +793,7 @@ app.post('/api/backup', requireAuth, (req, res) => {
     const habitsList = Array.isArray(backupPayload.habits) ? backupPayload.habits : [];
 
     // Store complete full backup in user's record
-    user.cloudBackup = {
+    const cloudBackup = {
       version: backupPayload.version || '2.0',
       app: 'HabbitTracker',
       exportedAt: backupPayload.exportedAt || new Date().toISOString(),
@@ -874,7 +806,7 @@ app.post('/api/backup', requireAuth, (req, res) => {
       activeChallenges: backupPayload.activeChallenges || []
     };
 
-    // Update basic habit names and activity for sync & leaderboard compatibility
+    user.cloudBackup = cloudBackup;
     user.basic_habit_names = habitsList.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean);
     if (backupPayload.activity && typeof backupPayload.activity === 'object') {
       user.activity = {
@@ -885,11 +817,13 @@ app.post('/api/backup', requireAuth, (req, res) => {
       };
     }
 
-    writeDB(db);
+    await dbAdapter.saveUser(username, user);
+    await dbAdapter.saveBackup(username, cloudBackup);
+
     res.json({
       success: true,
       message: 'Cloud backup saved successfully to your HabbitTracker account.',
-      lastUpdated: user.cloudBackup.exportedAt,
+      lastUpdated: cloudBackup.exportedAt,
       habitsCount: habitsList.length
     });
   } catch (err) {
@@ -899,17 +833,18 @@ app.post('/api/backup', requireAuth, (req, res) => {
 });
 
 // Retrieve full habit tracker cloud backup from user account
-app.get('/api/backup', requireAuth, (req, res) => {
+app.get('/api/backup', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
     const username = req.user;
-    const user = db.users[username];
+    const user = await dbAdapter.getUser(username);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found!' });
     }
 
-    if (!user.cloudBackup) {
+    const backup = await dbAdapter.getBackup(username) || user.cloudBackup;
+
+    if (!backup) {
       return res.status(404).json({
         success: false,
         error: 'No cloud backup found on your account yet. Click "Backup to Cloud Account" to create your first backup!'
@@ -918,8 +853,8 @@ app.get('/api/backup', requireAuth, (req, res) => {
 
     res.json({
       success: true,
-      backup: user.cloudBackup,
-      lastUpdated: user.cloudBackup.exportedAt
+      backup: backup,
+      lastUpdated: backup.exportedAt
     });
   } catch (err) {
     console.error('Cloud backup retrieval error:', err);
@@ -931,15 +866,37 @@ app.get('/api/backup', requireAuth, (req, res) => {
 // FRIENDS & PRIVACY-FIRST SOCIAL API
 // =============================================
 
+// Optional Authentication Middleware: extracts user if valid session exists, but never rejects with 401
+async function optionalAuth(req, res, next) {
+  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
+  let token = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.substring(7).trim();
+  } else if (authHeader) {
+    token = authHeader.trim();
+  }
+  if (token) {
+    try {
+      const session = await dbAdapter.getSession(token);
+      if (session && new Date(session.expiresAt) >= new Date()) {
+        req.user = session.username;
+        req.token = token;
+      }
+    } catch (_) {}
+  }
+  next();
+}
+
 // Search users by username, email, or full name (STRICT PRIVACY: Returns only username, fullName, avatar, and isFriend flag)
-app.get('/api/friends/search', requireAuth, (req, res) => {
+app.get('/api/friends/search', optionalAuth, (req, res) => {
   try {
     const db = readDB();
-    const currentUsername = req.user;
-    const currentUser = db.users[currentUsername] || {};
+    const currentUsername = req.user || '';
+    const currentUser = currentUsername ? (db.users[currentUsername] || {}) : {};
     const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
 
-    const query = (req.query.q || '').trim().toLowerCase();
+    const rawQuery = (req.query.q || '').trim().toLowerCase();
+    const query = rawQuery.replace(/^@/, '').trim();
     if (!query) {
       return res.json({ success: true, users: [] });
     }
@@ -1824,7 +1781,7 @@ app.post('/api/admin/login', authRateLimiter, (req, res) => {
   }
 });
 
-app.get('/api/admin/stats', (req, res) => {
+app.get('/api/admin/stats', async (req, res) => {
   const token = req.headers['authorization'] || req.headers['x-auth-token'];
   const adminPassword = process.env.ADMIN_PASSWORD;
   
@@ -1839,18 +1796,7 @@ app.get('/api/admin/stats', (req, res) => {
     return res.status(401).json({ error: 'Unauthorized admin access.' });
   }
 
-  const db = readDB();
-  const users = Object.values(db.users || {}).map(user => {
-    const userData = db.data[user.username] || {};
-    const habitCount = (user.basic_habit_names || []).length || (userData.habits || []).length || 0;
-    return {
-      username: user.username,
-      email: user.email || 'N/A',
-      plan: user.plan || 'free',
-      habitCount: habitCount,
-      createdAt: user.createdAt || 'Unknown'
-    };
-  });
+  const users = await dbAdapter.getAllUsersForAdmin();
 
   res.json({
     success: true,

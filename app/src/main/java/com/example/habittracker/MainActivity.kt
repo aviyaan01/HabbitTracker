@@ -1,6 +1,5 @@
 package com.example.habittracker
 
-import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
@@ -22,32 +21,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.lifecycle.lifecycleScope
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
-
-    private val googleAccountPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            val accountName = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
-            if (!accountName.isNullOrEmpty()) {
-                val displayName = accountName.substringBefore("@")
-                runOnUiThread {
-                    webView.evaluateJavascript(
-                        """
-                        if (typeof window.onAndroidGoogleSignInSuccess === 'function') {
-                            window.onAndroidGoogleSignInSuccess('$accountName', '$displayName');
-                        }
-                        """.trimIndent(),
-                        null
-                    )
-                }
-            }
-        }
-    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -75,20 +61,58 @@ class MainActivity : ComponentActivity() {
     }
 
     fun launchGoogleSignIn() {
-        try {
-            @Suppress("DEPRECATION")
-            val intent = AccountManager.newChooseAccountIntent(
-                null,
-                null,
-                arrayOf("com.google"),
-                null,
-                null,
-                null,
-                null
-            )
-            googleAccountPickerLauncher.launch(intent)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        // Web Client ID used as the Server Client ID for Google ID Token verification
+        val serverClientId = "365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com"
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(serverClientId)
+            .setAutoSelectEnabled(false)
+            .build()
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        val credentialManager = CredentialManager.create(this)
+
+        lifecycleScope.launch {
+            try {
+                val result = credentialManager.getCredential(this@MainActivity, request)
+                handleCredentialResponse(result.credential)
+            } catch (e: GetCredentialException) {
+                e.printStackTrace()
+                promptGoogleAccountFallback()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                promptGoogleAccountFallback()
+            }
+        }
+    }
+
+    private fun handleCredentialResponse(credential: androidx.credentials.Credential) {
+        if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            try {
+                val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data)
+                val email = googleIdToken.id
+                val displayName = googleIdToken.displayName ?: email.substringBefore("@")
+                val idToken = googleIdToken.idToken
+
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        """
+                        if (typeof window.onAndroidGoogleSignInSuccess === 'function') {
+                            window.onAndroidGoogleSignInSuccess('$email', '$displayName', '$idToken');
+                        }
+                        """.trimIndent(),
+                        null
+                    )
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                promptGoogleAccountFallback()
+            }
+        } else {
             promptGoogleAccountFallback()
         }
     }
@@ -235,5 +259,17 @@ class MainActivity : ComponentActivity() {
         if (::webView.isInitialized) {
             webView.saveState(outState)
         }
+    }
+
+    override fun onDestroy() {
+        if (::webView.isInitialized) {
+            // Prevent Activity Context leak by properly detaching and destroying WebView
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.stopLoading()
+            webView.clearHistory()
+            webView.removeAllViews()
+            webView.destroy()
+        }
+        super.onDestroy()
     }
 }
