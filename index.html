@@ -8463,32 +8463,70 @@
             } catch (_) { }
           }
 
-          // 1. Clear ONLY session & authentication credentials
+          // 1. Sign out of Firebase Auth if active
+          if (typeof firebase !== 'undefined' && firebase.auth) {
+            try {
+              await firebase.auth().signOut();
+            } catch (_) { }
+          }
+
+          // 2. Disable Google Identity Auto-Select
+          if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+            try {
+              google.accounts.id.disableAutoSelect();
+            } catch (_) { }
+          }
+
+          // 3. Detach real-time Firestore listeners
+          if (typeof firestoreUserUnsubscribe === 'function') {
+            try { firestoreUserUnsubscribe(); } catch (_) { }
+            firestoreUserUnsubscribe = null;
+          }
+          if (typeof firestoreChatUnsubscribe === 'function') {
+            try { firestoreChatUnsubscribe(); } catch (_) { }
+            firestoreChatUnsubscribe = null;
+          }
+          if (typeof firestoreNudgeUnsubscribe === 'function') {
+            try { firestoreNudgeUnsubscribe(); } catch (_) { }
+            firestoreNudgeUnsubscribe = null;
+          }
+
+          // 4. Clear all user session & identity state
           currentUser = null;
           currentPlan = 'free';
           userProfile = {};
           cachedFriends = [];
           cachedFriendRequests = [];
           friendSearchResults = [];
+          if (weeklyMeta && weeklyMeta.profileName) {
+            weeklyMeta.profileName = '';
+          }
 
+          // 5. Remove all auth and user storage keys
           localStorage.removeItem(STORAGE_TOKEN_KEY);
           localStorage.removeItem(STORAGE_USER_KEY);
           localStorage.removeItem(STORAGE_PROFILE_KEY);
           localStorage.removeItem(STORAGE_PRO_KEY);
           localStorage.removeItem(STORAGE_PENDING_SYNC_KEY);
-          // Standard compatibility keys
+          localStorage.removeItem('habbittracker_user');
+          localStorage.removeItem('habbittracker_token');
+          localStorage.removeItem('habbittracker_profile');
           localStorage.removeItem('authToken');
           localStorage.removeItem('token');
           localStorage.removeItem('user');
 
-          // NOTE: We intentionally PRESERVE all local habit data:
-          // STORAGE_HABITS_KEY, STORAGE_COMPLETIONS_KEY, STORAGE_TASKS_KEY,
-          // STORAGE_META_KEY, STORAGE_HISTORY_KEY, STORAGE_ACTIVE_CHALL_KEY, STORAGE_THEME_KEY
-          // The in-memory habits and streak arrays remain completely intact.
-
           syncStatus = 'synced';
-          showToast('🔒 Logged out. Your habit data safely remains on this device.');
-          setTab('account');
+          showToast('🔒 Logged out successfully! Redirecting to login...', 2000);
+
+          // Force immediate re-render of account page
+          accountAuthMode = 'login';
+          activeTab = 'account';
+          render();
+
+          // Redirect to login page for clean sign-in experience
+          setTimeout(() => {
+            window.location.href = 'login.html';
+          }, 600);
         }
 
         // =============================================
