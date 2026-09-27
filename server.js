@@ -400,7 +400,15 @@ app.post('/api/auth/logout', (req, res) => {
 app.get('/api/config', (req, res) => {
   res.json({
     googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
-    hasGoogleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim().length > 5)
+    hasGoogleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim().length > 5),
+    firebase: {
+      apiKey: (process.env.FIREBASE_API_KEY || '').trim(),
+      authDomain: (process.env.FIREBASE_AUTH_DOMAIN || `${process.env.GOOGLE_PROJECT_ID || 'hidden-proxy-507518-t8'}.firebaseapp.com`).trim(),
+      projectId: (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'hidden-proxy-507518-t8').trim(),
+      storageBucket: (process.env.FIREBASE_STORAGE_BUCKET || `${process.env.GOOGLE_PROJECT_ID || 'hidden-proxy-507518-t8'}.appspot.com`).trim(),
+      messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || '365378782048').trim(),
+      appId: (process.env.FIREBASE_APP_ID || '').trim()
+    }
   });
 });
 
@@ -923,7 +931,7 @@ app.get('/api/backup', requireAuth, (req, res) => {
 // FRIENDS & PRIVACY-FIRST SOCIAL API
 // =============================================
 
-// Search users by username (STRICT PRIVACY: Returns only username, fullName, avatar, and isFriend flag)
+// Search users by username, email, or full name (STRICT PRIVACY: Returns only username, fullName, avatar, and isFriend flag)
 app.get('/api/friends/search', requireAuth, (req, res) => {
   try {
     const db = readDB();
@@ -937,23 +945,33 @@ app.get('/api/friends/search', requireAuth, (req, res) => {
     }
 
     const matchedUsers = [];
+    const seenUsernames = new Set();
+
     for (const [uname, uObj] of Object.entries(db.users || {})) {
-      if (uname.toLowerCase() === currentUsername.toLowerCase()) continue; // skip self
+      const targetUname = (uObj.username || uname).toLowerCase();
+      if (targetUname === currentUsername.toLowerCase() || uname.toLowerCase() === currentUsername.toLowerCase()) {
+        continue; // skip self
+      }
+      if (seenUsernames.has(targetUname)) continue;
 
       const matchUsername = uname.toLowerCase().includes(query);
+      const matchObjUsername = uObj.username && uObj.username.toLowerCase().includes(query);
       const matchFullName = uObj.fullName && uObj.fullName.toLowerCase().includes(query);
-      const matchEmail = uObj.email && uObj.email.toLowerCase().trim() === query;
+      const matchEmail = uObj.email && uObj.email.toLowerCase().includes(query);
+      const matchEmailPrefix = uObj.email && uObj.email.toLowerCase().split('@')[0].includes(query);
 
-      if (matchUsername || matchFullName || matchEmail) {
-        const isFriend = friendsList.some(f => f.toLowerCase() === uname.toLowerCase());
+      if (matchUsername || matchObjUsername || matchFullName || matchEmail || matchEmailPrefix) {
+        seenUsernames.add(targetUname);
+        const isFriend = friendsList.some(f => f.toLowerCase() === uname.toLowerCase() || f.toLowerCase() === targetUname);
         const targetFriendRequests = Array.isArray(uObj.friendRequests) ? uObj.friendRequests : [];
         const isRequestSent = targetFriendRequests.some(f => f.toLowerCase() === currentUsername.toLowerCase());
         const myFriendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-        const isRequestReceived = myFriendRequests.some(f => f.toLowerCase() === uname.toLowerCase());
+        const isRequestReceived = myFriendRequests.some(f => f.toLowerCase() === uname.toLowerCase() || f.toLowerCase() === targetUname);
+
         // STRICT PRIVACY: NEVER expose habits, streaks, completion ratios, or blood groups in search results!
         matchedUsers.push({
-          username: uname,
-          fullName: uObj.fullName || uname,
+          username: uObj.username || uname,
+          fullName: uObj.fullName || uObj.username || uname,
           photo: uObj.photo || '',
           isFriend,
           isRequestSent,
@@ -966,6 +984,37 @@ app.get('/api/friends/search', requireAuth, (req, res) => {
   } catch (err) {
     console.error('Friend search error:', err.message || 'Unknown search error');
     res.status(500).json({ error: 'Failed to search users.' });
+  }
+});
+
+// Sync/Register an account that was previously created offline
+app.post('/api/auth/sync-offline-account', (req, res) => {
+  try {
+    const { username, email, fullName, photo } = req.body || {};
+    if (!username) {
+      return res.status(400).json({ error: 'Username is required.' });
+    }
+    const db = readDB();
+    if (!db.users) db.users = {};
+    const normUser = username.trim().toLowerCase();
+
+    if (!db.users[normUser]) {
+      db.users[normUser] = {
+        username: normUser,
+        email: email ? email.trim().toLowerCase() : null,
+        fullName: fullName || normUser,
+        photo: photo || '',
+        basic_habit_names: [],
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      };
+      writeDB(db);
+    }
+    const token = createSession(normUser);
+    res.json({ success: true, username: normUser, token });
+  } catch (err) {
+    console.error('Offline account sync error:', err);
+    res.status(500).json({ error: 'Failed to sync offline account.' });
   }
 });
 

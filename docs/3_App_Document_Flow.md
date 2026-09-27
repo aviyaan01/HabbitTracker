@@ -31,14 +31,16 @@ HabbitTracker (index.html — SPA)
 │   ├── [4] History
 │   ├── [5] 🤖 AI Coach
 │   ├── [6] 🏆 Challenges
-│   ├── [7] 📊 Analytics (Codeforces-Style 53-Week Heatmap Calendar)
+│   ├── [7] 📊 Analytics (Codeforces-Style 53-Week Heatmap
+│                         Calendar)
 │   └── [8] 👤 Profile / Account
 │
 ├── ACTIVE RINGING BANNER (Sticky Top: z-index 999999)
 │   ├── 🔔 Pulsing animated ringing bell
 │   ├── Habit/Task Name & "ALARM RINGING (30s)"
 │   ├── Live countdown ("Auto-stopping in 30s...") + Progress bar
-│   └── [🛑 Stop Alarm] Button (Immediate silence + vibration stop)
+│   └── [🛑 Stop Alarm] Button (Immediate silence + vibration
+│                               stop)
 │
 └── OVERLAYS & MODALS (z-index: 100000+)
     ├── Alarm & Ringtone Settings Modal (#ringtone-settings-modal)

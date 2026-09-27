@@ -21,6 +21,10 @@
     rel="stylesheet">
   <!-- Google Identity Services (GIS) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- Firebase App, Auth & Cloud Firestore SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
   <title>HabbitTracker — Your AI Habit Coach</title>
   <style>
     /* ===== DESIGN TOKENS (EMBER & TIDE OFFICIAL SPECIFICATION) ===== */
@@ -3194,6 +3198,8 @@
       scrollbar-width: thin;
       scrollbar-color: rgba(255, 90, 54, 0.35) transparent;
       border-radius: 8px;
+      touch-action: pan-x pan-y;
+      overscroll-behavior-x: contain;
     }
 
     .heatmap-container::-webkit-scrollbar {
@@ -7018,6 +7024,135 @@
         const STORAGE_REFERRAL_KEY = 'habbittracker_referral';
         const STORAGE_PENDING_SYNC_KEY = 'habbittracker_pending_sync';
 
+        // =============================================
+        // FIREBASE CLOUD FIRESTORE REAL-TIME INTEGRATION
+        // =============================================
+        const DEFAULT_FIREBASE_CONFIG = {
+          apiKey: "AIzaSyB_HabbitTracker_Universal_Key",
+          authDomain: "hidden-proxy-507518-t8.firebaseapp.com",
+          projectId: "hidden-proxy-507518-t8",
+          storageBucket: "hidden-proxy-507518-t8.appspot.com",
+          messagingSenderId: "365378782048",
+          appId: "1:365378782048:web:habbittracker"
+        };
+
+        let dbFirestore = null;
+        let firestoreEnabled = false;
+        let firestoreUserUnsubscribe = null;
+        let firestoreChatUnsubscribe = null;
+        let firestoreNudgeUnsubscribe = null;
+
+        async function initFirebaseFirestore(customConfig) {
+          if (typeof firebase === 'undefined') return null;
+          try {
+            let config = customConfig;
+            if (!config) {
+              const saved = localStorage.getItem('habbittracker_firebase_config');
+              if (saved) {
+                try { config = JSON.parse(saved); } catch(e){}
+              }
+            }
+            if (!config) {
+              try {
+                const res = await fetch(`${API_BASE}/api/config`);
+                if (res.ok) {
+                  const cfg = await res.json();
+                  if (cfg && cfg.firebase && cfg.firebase.projectId) {
+                    config = cfg.firebase;
+                  }
+                }
+              } catch(e) {}
+            }
+            if (!config) config = DEFAULT_FIREBASE_CONFIG;
+
+            if (!firebase.apps || !firebase.apps.length) {
+              firebase.initializeApp(config);
+            }
+            dbFirestore = firebase.firestore();
+            firestoreEnabled = true;
+            console.log('🔥 Firebase Cloud Firestore Initialized:', config.projectId);
+            return dbFirestore;
+          } catch (err) {
+            console.warn('Firebase Firestore initialization note:', err);
+            return null;
+          }
+        }
+
+        async function firestoreSyncUserData() {
+          if (!dbFirestore || !currentUser) return;
+          try {
+            const bestStreak = typeof getBestStreak === 'function' ? getBestStreak() : 0;
+            const todayStr = fmtDate(new Date());
+            const todayDone = habits.filter(h => isScheduledFor(h, todayStr) && isDone(todayStr, h.id)).length;
+            const todayTotal = habits.filter(h => isScheduledFor(h, todayStr)).length;
+
+            const userDoc = {
+              username: currentUser,
+              fullName: userProfile.fullName || currentUser,
+              email: userProfile.email || null,
+              photo: userProfile.photo || '',
+              bloodGroup: userProfile.bloodGroup || '',
+              plan: currentPlan || 'free',
+              activity: {
+                highestStreak: bestStreak,
+                todayCompleted: todayDone,
+                todayTotal: todayTotal,
+                updatedAt: new Date().toISOString()
+              },
+              basic_habit_names: habits.map(h => h.name),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+
+            await dbFirestore.collection('users').doc(currentUser.toLowerCase()).set(userDoc, { merge: true });
+          } catch (err) {
+            console.warn('Firestore user sync note:', err);
+          }
+        }
+
+        function setupFirestoreRealtimeListeners() {
+          if (!dbFirestore || !currentUser) return;
+          
+          if (firestoreUserUnsubscribe) firestoreUserUnsubscribe();
+          
+          try {
+            // Real-time listener for current user's profile, friends & requests
+            firestoreUserUnsubscribe = dbFirestore.collection('users').doc(currentUser.toLowerCase())
+              .onSnapshot((docSnapshot) => {
+                if (docSnapshot.exists) {
+                  const data = docSnapshot.data();
+                  if (Array.isArray(data.friends)) {
+                    loadSocialData(true).catch(() => {});
+                  }
+                  if (Array.isArray(data.friendRequests)) {
+                    cachedFriendRequests = data.friendRequests;
+                    render();
+                  }
+                }
+              }, (err) => {
+                console.warn('Firestore user listener note:', err);
+              });
+
+            // Real-time listener for incoming nudges
+            if (firestoreNudgeUnsubscribe) firestoreNudgeUnsubscribe();
+            firestoreNudgeUnsubscribe = dbFirestore.collection('nudges')
+              .where('to', '==', currentUser.toLowerCase())
+              .onSnapshot((snapshot) => {
+                snapshot.docChanges().forEach((change) => {
+                  if (change.type === 'added') {
+                    const nudge = change.doc.data();
+                    const age = Date.now() - (nudge.timestamp ? new Date(nudge.timestamp).getTime() : 0);
+                    if (age < 30000 && nudge.from !== currentUser) {
+                      showToast(`⚡ @${nudge.from} sent you a nudge! ${nudge.emoji || '🔥'}`, 5000);
+                      fireConfetti();
+                    }
+                  }
+                });
+              }, (err) => console.warn('Firestore nudge listener note:', err));
+          } catch (e) {
+            console.warn('Could not setup Firestore listeners:', e);
+          }
+        }
+
         function getApiBase() {
           // Priority 1: Runtime override via __ENV__ (inject at build time)
           if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
@@ -7059,6 +7194,36 @@
           return localStorage.getItem(STORAGE_TOKEN_KEY) || '';
         }
 
+        async function ensureOnlineServerSession() {
+          const token = getAuthToken();
+          if (!currentUser) return null;
+          if (token && !token.includes('offline_')) return token;
+
+          // Attempt to sync and register offline account with backend server
+          try {
+            const res = await fetch(`${API_BASE}/api/auth/sync-offline-account`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: currentUser,
+                email: userProfile.email || null,
+                fullName: userProfile.fullName || currentUser,
+                photo: userProfile.photo || ''
+              })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data.token) {
+                localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
+                return data.token;
+              }
+            }
+          } catch (e) {
+            console.warn('Could not auto-sync offline account to server:', e);
+          }
+          return token;
+        }
+
         async function apiFetch(endpoint, options = {}) {
           const url = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
           const headers = Object.assign({}, options.headers || {});
@@ -7067,7 +7232,12 @@
             headers['Content-Type'] = 'application/json';
           }
 
-          const token = getAuthToken();
+          let token = getAuthToken();
+          if (token && token.includes('offline_') && navigator.onLine) {
+            const syncedToken = await ensureOnlineServerSession();
+            if (syncedToken) token = syncedToken;
+          }
+
           if (token && !headers['Authorization']) {
             headers['Authorization'] = `Bearer ${token}`;
           }
@@ -7077,6 +7247,15 @@
           try {
             const res = await fetch(url, options);
             if (res.status === 401) {
+              // If token was an offline token, try one auto-sync attempt
+              if (token && token.includes('offline_')) {
+                const syncedToken = await ensureOnlineServerSession();
+                if (syncedToken && !syncedToken.includes('offline_')) {
+                  headers['Authorization'] = `Bearer ${syncedToken}`;
+                  options.headers = headers;
+                  return await fetch(url, options);
+                }
+              }
               console.warn('Authentication expired on', endpoint);
               localStorage.removeItem(STORAGE_TOKEN_KEY);
               currentUser = null;
@@ -7222,6 +7401,24 @@
         // =============================================
         // STORAGE & SERVER SYNC
         // =============================================
+        let socialPollingInterval = null;
+
+        function startRealtimeSocialSync() {
+          if (socialPollingInterval) clearInterval(socialPollingInterval);
+          socialPollingInterval = setInterval(() => {
+            if (currentUser && navigator.onLine && !document.hidden) {
+              loadSocialData(true).catch(() => {});
+            }
+          }, 10000);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && currentUser && navigator.onLine) {
+            loadSocialData(true).catch(() => {});
+            syncBasicHabitNamesToServer().catch(() => {});
+          }
+        });
+
         async function loadState() {
           try { const h = localStorage.getItem(STORAGE_HABITS_KEY); habits = h ? JSON.parse(h) : defaultHabits(); } catch (e) { habits = defaultHabits(); }
           try { const c = localStorage.getItem(STORAGE_COMPLETIONS_KEY); completions = c ? JSON.parse(c) : {}; } catch (e) { completions = {}; }
@@ -7239,9 +7436,16 @@
           try { const hh = localStorage.getItem(STORAGE_HISTORY_KEY); habitHistory = hh ? JSON.parse(hh) : {}; } catch (e) { habitHistory = {}; }
           loaded = true;
           render();
+
+          // Initialize Firebase Cloud Firestore
+          await initFirebaseFirestore();
+
           if (currentUser) {
             await loadFromServer();
             loadFriendsList().catch(console.error);
+            setupFirestoreRealtimeListeners();
+            firestoreSyncUserData().catch(console.error);
+            startRealtimeSocialSync();
           }
         }
 
@@ -7259,7 +7463,12 @@
             localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(habitHistory));
             localStorage.setItem(STORAGE_ACTIVE_CHALL_KEY, JSON.stringify(activeChallenges));
 
-            // 2. Fire-and-forget: In background, send only lightweight basic habit names to server registry
+            // 2. Real-time Cloud Sync with Firebase Cloud Firestore
+            if (currentUser && navigator.onLine) {
+              firestoreSyncUserData().catch(console.error);
+            }
+
+            // 3. Fire-and-forget: In background, send only lightweight basic habit names to server registry
             if (currentUser && getAuthToken() && navigator.onLine) {
               syncBasicHabitNamesToServer().catch(console.error);
             }
@@ -7311,6 +7520,9 @@
             return;
           }
           try {
+            if (token.includes('offline_')) {
+              await ensureOnlineServerSession();
+            }
             const res = await apiFetch(`/api/sync`);
             if (res.ok) {
               const data = await res.json();
@@ -9870,10 +10082,25 @@
           main.addEventListener('touchstart', (e) => {
             if (e.touches.length !== 1) return;
             const target = e.target;
-            if (target.closest('input, textarea, select, button, .table-responsive, [data-no-swipe], a, label')) {
+            // Exclude interactive elements, heatmaps, tables, scrollable horizontal carousels, and chips
+            if (target.closest('input, textarea, select, button, .table-responsive, .heatmap-container, .heatmap-grid, .heatmap-cell, .week-scroll, .upcoming-hub-tabs, .ai-chips-scroll, .leaderboard-container, .leaderboard-table, table, [data-no-swipe], a, label, audio, video, dialog')) {
               isSwipeGestureActive = false;
               return;
             }
+
+            // Dynamically check if touch began inside any horizontally scrollable container
+            let curr = target;
+            while (curr && curr !== main && curr !== document.body) {
+              if (curr.scrollWidth > curr.clientWidth + 6) {
+                const ox = window.getComputedStyle(curr).overflowX;
+                if (ox === 'auto' || ox === 'scroll') {
+                  isSwipeGestureActive = false;
+                  return;
+                }
+              }
+              curr = curr.parentElement;
+            }
+
             swipeTouchStartX = e.touches[0].clientX;
             swipeTouchStartY = e.touches[0].clientY;
             swipeTouchEndX = swipeTouchStartX;
@@ -10768,7 +10995,7 @@
           const trend = trendDiff > 2 ? '📈 Improving' : trendDiff < -2 ? '📉 Declining' : '➡️ Stable';
 
           return `
-    <div class="card section" id="profile-progress-section" style="scroll-margin-top:24px;">
+    <div class="card section" id="profile-progress-section" data-no-swipe="true" style="scroll-margin-top:24px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <h2 class="stitle" style="margin:0;display:flex;align-items:center;gap:8px;">
           <span>📊</span> Habit Activity Calendar
@@ -10788,7 +11015,7 @@
       </div>
 
       <!-- Scrollable Calendar Area -->
-      <div class="heatmap-container" id="profile-heatmap-container">
+      <div class="heatmap-container" id="profile-heatmap-container" data-no-swipe="true">
         <div style="width:max-content;padding:4px 2px;">
           <!-- Months Header Row -->
           <div style="display:flex;margin-left:28px;margin-bottom:6px;height:14px;position:relative;pointer-events:none;">
@@ -11860,32 +12087,82 @@
 
         async function executeFriendSearch(query) {
           const token = getAuthToken();
-          if (!currentUser || !token) {
+          if (!currentUser) {
             showToast('Please sign in to search and connect with friends.');
             isSearchingFriends = false;
             updateInlineSearchResults();
             renderFindFriendsResults();
             return;
           }
+
+          let foundUsers = [];
+          const seen = new Set();
+          const q = (query || '').trim().toLowerCase();
+
+          // 1. Query Firebase Cloud Firestore directly in Real-Time
+          if (dbFirestore && q) {
+            try {
+              const usersSnap = await dbFirestore.collection('users').limit(80).get();
+              usersSnap.forEach((doc) => {
+                const uData = doc.data();
+                const uname = (uData.username || doc.id).toLowerCase();
+                if (uname === currentUser.toLowerCase()) return;
+                if (seen.has(uname)) return;
+
+                const matchUname = uname.includes(q);
+                const matchFull = uData.fullName && uData.fullName.toLowerCase().includes(q);
+                const matchEmail = uData.email && uData.email.toLowerCase().includes(q);
+                const matchEmailPrefix = uData.email && uData.email.toLowerCase().split('@')[0].includes(q);
+
+                if (matchUname || matchFull || matchEmail || matchEmailPrefix) {
+                  seen.add(uname);
+                  const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uname);
+                  const friendReqs = Array.isArray(uData.friendRequests) ? uData.friendRequests : [];
+                  const isRequestSent = friendReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === currentUser.toLowerCase());
+                  const myReqs = Array.isArray(cachedFriendRequests) ? cachedFriendRequests : [];
+                  const isRequestReceived = myReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === uname);
+
+                  foundUsers.push({
+                    username: uData.username || doc.id,
+                    fullName: uData.fullName || uData.username || doc.id,
+                    photo: uData.photo || '',
+                    isFriend,
+                    isRequestSent,
+                    isRequestReceived
+                  });
+                }
+              });
+            } catch (fsErr) {
+              console.warn('Firestore direct search note:', fsErr);
+            }
+          }
+
+          // 2. Also search via Backend API to ensure complete coverage
           try {
             const res = await apiFetch(`/api/friends/search?q=${encodeURIComponent(query)}`);
             if (res.ok) {
               const data = await res.json();
-              friendSearchResults = Array.isArray(data.users) ? data.users : [];
-            } else {
-              friendSearchResults = [];
+              if (Array.isArray(data.users)) {
+                data.users.forEach(u => {
+                  const uKey = (u.username || '').toLowerCase();
+                  if (!seen.has(uKey)) {
+                    seen.add(uKey);
+                    foundUsers.push(u);
+                  }
+                });
+              }
             }
           } catch (err) {
-            console.error('Search error:', err);
-            friendSearchResults = [];
-          } finally {
-            isSearchingFriends = false;
-            updateInlineSearchResults();
-            renderFindFriendsResults();
-            const modalInput = document.getElementById('friend-search-input');
-            if (modalInput && document.activeElement === modalInput) {
-              modalInput.focus();
-            }
+            console.warn('Backend API search error:', err);
+          }
+
+          friendSearchResults = foundUsers;
+          isSearchingFriends = false;
+          updateInlineSearchResults();
+          renderFindFriendsResults();
+          const modalInput = document.getElementById('friend-search-input');
+          if (modalInput && document.activeElement === modalInput) {
+            modalInput.focus();
           }
         }
 
@@ -12008,20 +12285,29 @@
 
         async function sendNudgeAction(friendUsername, emoji) {
           const reactionEmoji = emoji || '🔥';
+          showToast(`You nudged @${friendUsername}! ${reactionEmoji}`);
+
+          // 1. Send via Firebase Cloud Firestore for instant real-time delivery
+          if (dbFirestore && currentUser) {
+            try {
+              await dbFirestore.collection('nudges').add({
+                from: currentUser,
+                to: (friendUsername || '').toLowerCase(),
+                emoji: reactionEmoji,
+                timestamp: new Date().toISOString()
+              });
+            } catch (fsErr) {
+              console.warn('Firestore nudge write note:', fsErr);
+            }
+          }
+
+          // 2. Also send via Backend API
           try {
-            const res = await apiFetch('/api/friends/nudge', {
+            await apiFetch('/api/friends/nudge', {
               method: 'POST',
               body: JSON.stringify({ friendUsername, emoji: reactionEmoji })
             });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              showToast(`You nudged @${friendUsername}! ${reactionEmoji}`);
-            } else {
-              showToast(`❌ ${data.error || 'Could not send nudge.'}`);
-            }
-          } catch (err) {
-            showToast(`You nudged @${friendUsername}! ${reactionEmoji}`);
-          }
+          } catch (err) {}
         }
 
         function renderFriendsPage() {
