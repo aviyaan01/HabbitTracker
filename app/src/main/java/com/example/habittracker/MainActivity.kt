@@ -244,7 +244,10 @@ class MainActivity : ComponentActivity() {
         // Handle Back button for WebView history navigation
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (::webView.isInitialized && webView.canGoBack()) {
+                val currentUrl = if (::webView.isInitialized) webView.url ?: "" else ""
+                if (currentUrl.contains("login.html")) {
+                    finish()
+                } else if (::webView.isInitialized && webView.canGoBack()) {
                     webView.goBack()
                 } else {
                     isEnabled = false

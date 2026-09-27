@@ -510,7 +510,7 @@ app.post('/api/auth/google', async (req, res) => {
       writeDB(db);
     }
 
-    const token = createSession(matchedUser);
+    const token = await createSession(matchedUser);
     const userObj = db.users[matchedUser] || {};
 
     res.json({
@@ -945,7 +945,7 @@ app.get('/api/friends/search', optionalAuth, (req, res) => {
 });
 
 // Sync/Register an account that was previously created offline
-app.post('/api/auth/sync-offline-account', (req, res) => {
+app.post('/api/auth/sync-offline-account', async (req, res) => {
   try {
     const { username, email, fullName, photo } = req.body || {};
     if (!username) {
@@ -967,7 +967,7 @@ app.post('/api/auth/sync-offline-account', (req, res) => {
       };
       writeDB(db);
     }
-    const token = createSession(normUser);
+    const token = await createSession(normUser);
     res.json({ success: true, username: normUser, token });
   } catch (err) {
     console.error('Offline account sync error:', err);

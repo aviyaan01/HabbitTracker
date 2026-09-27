@@ -5,6 +5,16 @@
   <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport">
   <title>Welcome Back - HabbitTracker</title>
   <link rel="icon" href="icon-192.png" type="image/png">
+  <script>
+    // If user is already authenticated, forward directly to main app
+    try {
+      var activeUser = localStorage.getItem('currentUser') || localStorage.getItem('habbittracker_user');
+      var activeToken = localStorage.getItem('habbittracker_token');
+      if (activeUser && activeToken) {
+        window.location.replace('index.html?tab=daily');
+      }
+    } catch (_) {}
+  </script>
   <!-- Tailwind CSS v3 -->
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <!-- Google Identity Services (GIS) -->
@@ -109,14 +119,10 @@
 
   <!-- BEGIN: TopBar & Branding -->
   <header class="relative z-10 pt-16 px-6 flex items-center justify-between" data-purpose="screen-header">
-    <!-- Back / Dismiss Button -->
-    <a href="index.html" aria-label="Go back" class="w-10 h-10 rounded-full flex items-center justify-center text-ink-muted hover:text-ink-primary bg-white/[0.04] border border-white/[0.08] active:scale-95 transition-transform">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
-        <path d="M15 18l-6-6 6-6"></path>
-      </svg>
-    </a>
+    <!-- Spacer for centered logo layout without back escape link -->
+    <div class="w-10 h-10"></div>
     <!-- Ember Logo Icon Mark -->
-    <a href="index.html" class="flex items-center gap-2" data-purpose="brand-mark">
+    <div class="flex items-center gap-2" data-purpose="brand-mark">
       <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-ember to-[#b52603] shadow-[0_0_15px_rgba(255,90,54,0.4)] flex items-center justify-center">
         <!-- Tick Mark SVG -->
         <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
@@ -124,7 +130,7 @@
         </svg>
       </div>
       <span class="text-xs font-bold tracking-[0.2em] uppercase text-ink-primary/90">HABBIT<span class="text-ember font-black">·</span>TRACKER</span>
-    </a>
+    </div>
     <!-- Assistance / Help Quick Touch -->
     <button onclick="showHelpModal()" class="text-xs font-medium text-ink-muted hover:text-ink-primary transition-colors px-2 py-1" type="button">
       Help
@@ -325,20 +331,15 @@
   </div>
 
   <!-- BEGIN: Footer -->
-  <footer class="relative z-10 pb-8 pt-2 px-6 text-center" data-purpose="screen-footer">
+  <footer class="relative z-10 pb-8 pt-4 px-6 text-center" data-purpose="screen-footer">
     <p class="text-xs text-ink-muted">
       <span id="footerPrompt">Don't have an account?</span>
       <button id="toggleAuthBtn" onclick="toggleAuthMode()" class="font-semibold text-ember hover:text-ember-light transition-colors ml-1 inline-flex items-center gap-0.5 cursor-pointer underline decoration-ember/40 hover:decoration-ember">
         Sign up for free!
       </button>
     </p>
-    <div class="mt-2 text-center">
-      <a href="index.html" class="text-[11px] text-ink-muted/70 hover:text-ink-primary transition-colors">
-        Continue as Guest →
-      </a>
-    </div>
     <!-- iOS Home Indicator Spacing Standard -->
-    <div class="mt-4 mx-auto w-32 h-1 bg-white/10 rounded-full"></div>
+    <div class="mt-6 mx-auto w-32 h-1 bg-white/10 rounded-full"></div>
   </footer>
   <!-- END: Footer -->
 
@@ -519,8 +520,8 @@
       showToast(`🎉 Welcome, @${username}! Phone verification successful.`);
       closePhoneAuthModal();
       setTimeout(() => {
-        window.location.href = 'index.html';
-      }, 800);
+        window.location.replace('index.html?tab=daily');
+      }, 600);
     } catch (err) {
       console.error('OTP Verification Error:', err);
       showToast(`❌ Incorrect verification code: ${err.message || 'Please check and try again.'}`);
@@ -838,7 +839,7 @@
         }
         syncUserToFirestore(data.username, email, document.getElementById('username')?.value || data.username);
         showToast(`🔓 ${authMode === 'login' ? 'Logged in' : 'Account created'} successfully! Redirecting...`);
-        setTimeout(() => { window.location.href = 'index.html?tab=daily'; }, 800);
+        setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
       } else {
         if (res.status === 409 && authMode === 'register') {
           const userInp = document.getElementById('username');
@@ -872,12 +873,14 @@
                            window.location.protocol === 'file:' ||
                            (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' && !window.location.port);
       if (isStaticHost) {
-        showToast('ℹ️ Static host: Server is offline. Starting local offline session...', 2500);
-        const fallbackUser = document.getElementById('username')?.value?.trim() || 'habit_user';
-        localStorage.setItem('currentUser', fallbackUser);
-        localStorage.setItem('habbittracker_user', fallbackUser);
+        showToast('ℹ️ Offline session started successfully!', 2000);
+        const fallbackRaw = document.getElementById('email')?.value?.trim() || document.getElementById('username')?.value?.trim() || 'habit_user';
+        const fallbackUser = fallbackRaw.includes('@') ? fallbackRaw.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') : fallbackRaw;
+        const cleanUser = fallbackUser || 'habit_user';
+        localStorage.setItem('currentUser', cleanUser);
+        localStorage.setItem('habbittracker_user', cleanUser);
         localStorage.setItem('habbittracker_token', 'local_offline_' + Date.now());
-        setTimeout(() => { window.location.href = 'index.html?tab=daily'; }, 800);
+        setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
         return;
       }
       showToast('⚠️ Network error communicating with server.');
@@ -1032,10 +1035,11 @@
       if (data.success && data.token) {
         localStorage.setItem('habbittracker_token', data.token);
         localStorage.setItem('currentUser', data.username);
+        localStorage.setItem('habbittracker_user', data.username);
         syncUserToFirestore(data.username, userEmail, userName || data.username);
         showToast(`🎉 Welcome, ${data.username}! Redirecting...`);
         setTimeout(() => {
-          window.location.href = 'index.html';
+          window.location.replace('index.html?tab=daily');
         }, 600);
         return;
       } else {
@@ -1056,10 +1060,10 @@
           photo: '',
           bloodGroup: ''
         }));
-        showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session - will sync online when server connects)`, 3500);
+        showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session)`, 3000);
         setTimeout(() => {
-          window.location.href = 'index.html';
-        }, 800);
+          window.location.replace('index.html?tab=daily');
+        }, 600);
         return;
       }
       showToast('⚠️ Server connection error. Please start backend with "npm start" on port 3000.');
@@ -1087,7 +1091,8 @@
       if (data.success && data.token) {
         localStorage.setItem('habbittracker_token', data.token);
         localStorage.setItem('currentUser', data.username);
-        window.location.href = 'index.html';
+        localStorage.setItem('habbittracker_user', data.username);
+        window.location.replace('index.html?tab=daily');
         return;
       }
     } catch (err) {
@@ -1096,10 +1101,11 @@
         const localUsername = tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
         localStorage.setItem('habbittracker_token', 'android_offline_' + Date.now());
         localStorage.setItem('currentUser', localUsername);
+        localStorage.setItem('habbittracker_user', localUsername);
         showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
         setTimeout(() => {
-          window.location.href = 'index.html';
-        }, 800);
+          window.location.replace('index.html?tab=daily');
+        }, 600);
       }
     }
   };
