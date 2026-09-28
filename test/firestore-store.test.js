@@ -196,7 +196,51 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
   });
 
   // 3. FRIENDS SYSTEM ON FIRESTORE
-  test('3. Firestore: Friend Request, Pending Requests, Accept, and Friends List', async () => {
+  test('3. Firestore: User Search, Friend Request, Pending Requests, Accept, and Friends List', async () => {
+    // Search before request: User 1 searches User 2
+    const searchBeforeRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user2.slice(0, 6)}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(searchBeforeRes.statusCode, 200);
+    const foundBefore = searchBeforeRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(foundBefore, 'Must find User 2 in Firestore search');
+    assert.strictEqual(foundBefore.status, 'none');
+    assert.strictEqual(foundBefore.email, undefined, 'No email leaked in Firestore search');
+    assert.strictEqual(foundBefore.passwordHash, undefined, 'No passwordHash leaked');
+
+    // Verify all system accounts are hidden from Firestore search & friend add fails with 400 SYSTEM_ACCOUNT_TARGET
+    const systemAccounts = [
+      'habit_coach',
+      'alex_runner',
+      'sarah_zen',
+      'david_focus',
+      'emma_reader',
+      'habbittracker_team'
+    ];
+
+    for (const sysAccount of systemAccounts) {
+      const systemSearchRes = await makeRequest(
+        'GET',
+        `/api/users/search?q=${sysAccount}`,
+        null,
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(systemSearchRes.statusCode, 200);
+      assert.strictEqual(systemSearchRes.data.users.length, 0, `System account '${sysAccount}' must be hidden from Firestore search`);
+
+      const systemAddRes = await makeRequest(
+        'POST',
+        '/api/friends/add',
+        { friendUsername: sysAccount },
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(systemAddRes.statusCode, 400, `Friend request to '${sysAccount}' must fail with 400`);
+      assert.strictEqual(systemAddRes.data.code, 'SYSTEM_ACCOUNT_TARGET');
+    }
+
     // User 1 sends friend request to User 2
     const addRes = await makeRequest(
       'POST',
@@ -205,6 +249,19 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
       { Authorization: `Bearer ${user1Token}` }
     );
     assert.strictEqual(addRes.statusCode, 200, `Add friend failed: ${JSON.stringify(addRes.data)}`);
+
+    // Verify User 2 sees incoming pending request via search
+    const searchPendingRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user1}`,
+      null,
+      { Authorization: `Bearer ${user2Token}` }
+    );
+    assert.strictEqual(searchPendingRes.statusCode, 200);
+    const foundPending = searchPendingRes.data.users.find(u => u.username.toLowerCase() === user1.toLowerCase());
+    assert.ok(foundPending);
+    assert.strictEqual(foundPending.status, 'request_received');
+    assert.strictEqual(foundPending.isRequestReceived, true);
 
     // Verify User 2 sees incoming pending request
     const reqsRes = await makeRequest(
@@ -235,6 +292,19 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
     );
     assert.strictEqual(friendsRes1.statusCode, 200);
     assert.ok(friendsRes1.data.friends.some(f => f.username.toLowerCase() === user2.toLowerCase()));
+
+    // Verify search reflects confirmed friends
+    const searchAfterRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user2}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(searchAfterRes.statusCode, 200);
+    const foundAfter = searchAfterRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(foundAfter);
+    assert.strictEqual(foundAfter.status, 'friends');
+    assert.strictEqual(foundAfter.isFriend, true);
 
     // Verify friend's private profile access (streaks and activity stats)
     const profileRes = await makeRequest(
@@ -268,6 +338,83 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
       { Authorization: `Bearer ${user1Token}` }
     );
     assert.ok([400, 403].includes(selfNudge.statusCode), 'Self-nudge must be denied');
+
+    // Register a 3rd user without Firebase UID, make friends with User 1, and test queued nudge delivery on Firestore
+    const user3 = 'fs_u3_' + testId;
+    const reg3 = await makeRequest('POST', '/api/auth/register', {
+      username: user3,
+      password: 'SecurePassWord3!'
+    });
+    assert.strictEqual(reg3.statusCode, 200);
+    const user3Token = reg3.data.token;
+
+    // Connect User 1 and User 3 as friends
+    await makeRequest('POST', '/api/friends/add', { friendUsername: user3 }, { Authorization: `Bearer ${user1Token}` });
+    await makeRequest('POST', '/api/friends/accept', { friendUsername: user1 }, { Authorization: `Bearer ${user3Token}` });
+
+    // User 1 nudges User 3 via /api/nudge (User 3 has no Firebase UID yet) -> queued safely
+    const queueRes = await makeRequest(
+      'POST',
+      '/api/nudge',
+      { friendUsername: user3, emoji: '🌟' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(queueRes.statusCode, 200);
+    assert.strictEqual(queueRes.data.queued, true);
+    assert.strictEqual(queueRes.data.toUid, null);
+
+    // Verify nudge is safely stored in user3's pendingNudges in memory and Firestore /_private
+    const u3Before = await db.getUser(user3);
+    assert.ok(Array.isArray(u3Before.pendingNudges));
+    assert.strictEqual(u3Before.pendingNudges.length, 1, 'Nudge must be queued in pendingNudges');
+    assert.strictEqual(u3Before.pendingNudges[0].from, user1);
+    assert.strictEqual(u3Before.pendingNudges[0].emoji, '🌟');
+
+    const privBefore = await db.firestore.collection('_private').doc(user3.toLowerCase()).get();
+    assert.ok(privBefore.exists, '/_private doc must exist in Firestore');
+    assert.strictEqual(privBefore.data().pendingNudges.length, 1, 'Firestore /_private must store pendingNudges');
+
+    // Verify unauthenticated deliver-pending is denied (401)
+    const unauthedRes = await makeRequest('POST', '/api/nudges/deliver-pending', { firebaseUid: 'some_uid' });
+    assert.strictEqual(unauthedRes.statusCode, 401, 'Unauthenticated deliver-pending must return 401');
+
+    // Verify User 1 cannot deliver User 3's queue (403)
+    const crossDeliverRes = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { username: user3, firebaseUid: 'attacker_uid' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(crossDeliverRes.statusCode, 403, 'Cannot deliver another user queue');
+
+    // User 3 links Firebase UID and flushes pending nudges
+    const targetUid = 'fs_target_firebase_uid_' + testId;
+    const deliverRes = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { firebaseUid: targetUid },
+      { Authorization: `Bearer ${user3Token}` }
+    );
+    assert.strictEqual(deliverRes.statusCode, 200);
+    assert.strictEqual(deliverRes.data.success, true);
+    assert.strictEqual(deliverRes.data.deliveredCount, 1);
+
+    // Verify user3's pendingNudges becomes empty in both DB adapter and Firestore /_private
+    const u3After = await db.getUser(user3);
+    assert.deepStrictEqual(u3After.pendingNudges, [], 'pendingNudges must be empty after delivery');
+
+    const privAfter = await db.firestore.collection('_private').doc(user3.toLowerCase()).get();
+    assert.deepStrictEqual(privAfter.data().pendingNudges, [], 'pendingNudges in /_private must become empty');
+
+    // Recipient's listener query where("toUid", "==", targetUid) reads delivered nudge
+    const listenerQuerySnap = await db.firestore.collection('nudges').where('toUid', '==', targetUid).get();
+    assert.strictEqual(listenerQuerySnap.empty, false, 'Recipient listener query where("toUid", "==", targetUid) must find delivered nudge');
+    assert.strictEqual(listenerQuerySnap.size, 1);
+    const deliveredDoc = listenerQuerySnap.docs[0].data();
+    assert.strictEqual(deliveredDoc.toUid, targetUid);
+    assert.strictEqual(deliveredDoc.from, user1);
+    assert.strictEqual(deliveredDoc.emoji, '🌟');
+    assert.strictEqual(deliveredDoc.queuedDelivery, true);
   });
 
   // 5. CLOUD BACKUP ON FIRESTORE

@@ -32,7 +32,7 @@ const BACKUP_DIR = path.join(__dirname, '..', 'data', 'backups');
 // Private fields that go into /_private/{username} instead of /users/{username}
 const PRIVATE_FIELDS = new Set([
   'password', 'passwordHash', 'friends', 'friendRequests',
-  'role', 'isAdmin', 'sessions'
+  'role', 'isAdmin', 'sessions', 'pendingNudges'
 ]);
 
 // Public fields allowed in /users/{username}

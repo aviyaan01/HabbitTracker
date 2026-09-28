@@ -6709,7 +6709,7 @@
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Type username, name, or email..." oninput="handleFriendSearchInput(this.value)" enterkeyhint="search" autocomplete="off" autocapitalize="none">
+            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Type username, name, or exact email..." oninput="handleFriendSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();executeFriendSearchFromInput();}" enterkeyhint="search" autocomplete="off" autocapitalize="none">
             <button type="button" id="friend-search-clear-btn" onclick="clearFriendSearchModalInput();" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;width:24px;height:24px;align-items:center;justify-content:center;">✕</button>
           </div>
           <button type="submit" class="btn btn-primary" style="padding:0 18px;border-radius:var(--radius-xl);font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap;height:46px;">
@@ -11587,14 +11587,31 @@
         // =============================================
         let cachedFriends = [];
         let cachedFriendRequests = [];
+        let cachedOutgoingRequests = new Set();
+        let cachedOutgoingRequestsList = [];
         let cachedLeaderboard = [];
         let friendSearchResults = [];
         let friendSearchQuery = '';
         let friendSearchDebounceTimer = null;
         let isSearchingFriends = false;
+        let friendSearchError = null;
 
         let activeChatFriend = null;
         let lastRenderedChatKey = '';
+
+        function updateFriendsBadge() {
+          const count = Array.isArray(cachedFriendRequests) ? cachedFriendRequests.length : 0;
+          const badgeEl = document.getElementById('profile-friends-incoming-badge');
+          if (badgeEl) {
+            badgeEl.textContent = count;
+            badgeEl.style.display = count > 0 ? 'inline-block' : 'none';
+          }
+          const sectionBadgeEl = document.getElementById('section-friends-incoming-badge');
+          if (sectionBadgeEl) {
+            sectionBadgeEl.textContent = `${count} incoming`;
+            sectionBadgeEl.style.display = count > 0 ? 'inline-block' : 'none';
+          }
+        }
 
         async function loadSocialData(silent = false) {
           const token = getAuthToken();
@@ -11612,7 +11629,11 @@
             }
             if (reqRes.status === 'fulfilled' && reqRes.value.ok) {
               const reqData = await reqRes.value.json().catch(() => ({}));
-              cachedFriendRequests = Array.isArray(reqData.requests) ? reqData.requests : [];
+              cachedFriendRequests = Array.isArray(reqData.incoming) ? reqData.incoming : (Array.isArray(reqData.requests) ? reqData.requests : []);
+              const outList = Array.isArray(reqData.outgoing) ? reqData.outgoing : [];
+              cachedOutgoingRequests = new Set(outList.map(u => (u.username || '').toLowerCase()));
+              cachedOutgoingRequestsList = outList;
+              updateFriendsBadge();
             }
             if (lRes.status === 'fulfilled' && lRes.value.ok) {
               const lData = await lRes.value.json().catch(() => ({}));
@@ -11806,13 +11827,22 @@
           }
         }
 
+        const SYSTEM_ACCOUNT_SET = new Set([
+          'habit_coach',
+          'alex_runner',
+          'sarah_zen',
+          'david_focus',
+          'emma_reader',
+          'habbittracker_team'
+        ]);
+
         const COMMUNITY_SUGGESTED_USERS = [
-          { username: 'habit_coach', fullName: 'Habit Coach AI & Community', bloodGroup: 'O+', streak: 21 },
-          { username: 'alex_runner', fullName: 'Alex Rivera (Daily 5K)', bloodGroup: 'A+', streak: 14 },
-          { username: 'sarah_zen', fullName: 'Sarah Chen (Mindfulness)', bloodGroup: 'B+', streak: 30 },
-          { username: 'david_focus', fullName: 'David Miller (Deep Work)', bloodGroup: 'AB+', streak: 12 },
-          { username: 'emma_reader', fullName: 'Emma Watson (Daily Book Club)', bloodGroup: 'O-', streak: 18 },
-          { username: 'habbittracker_team', fullName: 'HabbitTracker Official Community', bloodGroup: 'A+', streak: 45 }
+          { username: 'habit_coach', fullName: 'Habit Coach AI & Community', bloodGroup: 'O+', streak: 21, isSystemAccount: true, role: 'system' },
+          { username: 'alex_runner', fullName: 'Alex Rivera (Daily 5K)', bloodGroup: 'A+', streak: 14, isSystemAccount: true, role: 'system' },
+          { username: 'sarah_zen', fullName: 'Sarah Chen (Mindfulness)', bloodGroup: 'B+', streak: 30, isSystemAccount: true, role: 'system' },
+          { username: 'david_focus', fullName: 'David Miller (Deep Work)', bloodGroup: 'AB+', streak: 12, isSystemAccount: true, role: 'system' },
+          { username: 'emma_reader', fullName: 'Emma Watson (Daily Book Club)', bloodGroup: 'O-', streak: 18, isSystemAccount: true, role: 'system' },
+          { username: 'habbittracker_team', fullName: 'HabbitTracker Official Community', bloodGroup: 'A+', streak: 45, isSystemAccount: true, role: 'system' }
         ];
 
         let cachedOutgoingRequests = new Set();
@@ -11880,6 +11910,10 @@
               setTimeout(() => input.focus(), 120);
             }
             renderFindFriendsResults();
+            loadSocialData(true).then(() => {
+              renderFindFriendsResults();
+              updateFriendsBadge();
+            });
           }
         }
 
@@ -11929,6 +11963,71 @@
               `;
             }
 
+            // Incoming Friend Requests section
+            if (cachedFriendRequests && cachedFriendRequests.length > 0) {
+              html += `
+                <div style="margin-bottom:18px;">
+                  <div style="font-size:13px;font-weight:800;color:var(--ember);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;">
+                    <span style="display:flex;align-items:center;gap:6px;">🔔 Incoming Requests (${cachedFriendRequests.length})</span>
+                  </div>
+                  <div class="friends-grid">
+                    ${cachedFriendRequests.map(req => {
+                      const initial = (req.username || 'U').charAt(0).toUpperCase();
+                      const avatarHtml = req.photo ? `<img src="${req.photo}" alt="${esc(req.username)}" />` : initial;
+                      return `
+                        <div class="friend-card" style="border-color:rgba(255,90,54,0.3);background:rgba(255,90,54,0.03);">
+                          <div class="friend-card-header">
+                            <div class="friend-avatar">${avatarHtml}</div>
+                            <div class="friend-meta">
+                              <div class="friend-name">${esc(req.fullName || req.username)}</div>
+                              <div class="friend-username">@${esc(req.username)}</div>
+                            </div>
+                          </div>
+                          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Wants to be your habit partner.</div>
+                          <div style="display:flex;gap:8px;justify-content:flex-end;">
+                            <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="handleRejectRequest(this, '${esc(req.username)}')">Reject</button>
+                            <button type="button" class="btn btn-primary" style="padding:6px 14px;font-size:12px;background:var(--ember);" onclick="handleAcceptRequest(this, '${esc(req.username)}')">Accept</button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }
+
+            // Outgoing Friend Requests section
+            if (cachedOutgoingRequestsList && cachedOutgoingRequestsList.length > 0) {
+              html += `
+                <div style="margin-bottom:18px;">
+                  <div style="font-size:13px;font-weight:800;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:6px;">
+                    <span>📤 Outgoing Requests (${cachedOutgoingRequestsList.length})</span>
+                  </div>
+                  <div class="friends-grid">
+                    ${cachedOutgoingRequestsList.map(req => {
+                      const initial = (req.username || 'U').charAt(0).toUpperCase();
+                      const avatarHtml = req.photo ? `<img src="${req.photo}" alt="${esc(req.username)}" />` : initial;
+                      return `
+                        <div class="friend-card">
+                          <div class="friend-card-header">
+                            <div class="friend-avatar">${avatarHtml}</div>
+                            <div class="friend-meta">
+                              <div class="friend-name">${esc(req.fullName || req.username)}</div>
+                              <div class="friend-username">@${esc(req.username)}</div>
+                            </div>
+                          </div>
+                          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">⏳ Request sent</div>
+                          <div style="display:flex;justify-content:flex-end;">
+                            <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="handleCancelRequest(this, '${esc(req.username)}')">Cancel</button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }
+
             html += `
               <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;">
                 <span style="display:flex;align-items:center;gap:6px;">⚡ Suggested Habit Partners</span>
@@ -11950,16 +12049,39 @@
               </div>
           `;
           
-          if (friendSearchResults.length === 0) {
+          if (friendSearchQuery.length < 2) {
             html += `
               <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);font-size:13.5px;">
-                ${isSearchingFriends 
-                  ? '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><div class="spinner" style="width:26px;height:26px;border:3px solid var(--border);border-top-color:var(--ember);border-radius:50%;animation:spin .8s linear infinite;"></div><span>Searching registered users online...</span></div>'
-                  : `<div style="font-size:32px;margin-bottom:8px;">🔍</div>
-                     <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">No users found matching "<b>${esc(friendSearchQuery)}</b>"</div>
-                     <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Check for any spelling mistakes, or make sure your friend has registered an account online.<br>You can also share your username with them:</div>
-                     ${currentUser ? `<button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:8px 16px;border-radius:10px;">📋 Copy My Username (@${esc(currentUser)})</button>` : ''}
-                    `}
+                <div style="font-size:32px;margin-bottom:8px;">💡</div>
+                <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">Type at least 2 characters</div>
+                <div style="font-size:12px;color:var(--muted);">Enter a username, name, or exact email to search.</div>
+              </div>
+            `;
+          } else if (isSearchingFriends) {
+            html += `
+              <div class="card" style="padding:32px 20px;text-align:center;color:var(--muted);font-size:13.5px;">
+                <div style="display:flex;flex-direction:column;align-items:center;gap:12px;">
+                  <div class="spinner" style="width:28px;height:28px;border:3px solid var(--border);border-top-color:var(--ember);border-radius:50%;animation:spin .8s linear infinite;"></div>
+                  <div style="font-weight:600;color:var(--ink);">Searching registered users online...</div>
+                </div>
+              </div>
+            `;
+          } else if (friendSearchError) {
+            html += `
+              <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);border-color:rgba(255,59,48,0.3);">
+                <div style="font-size:32px;margin-bottom:8px;">⚠️</div>
+                <div style="font-size:14px;font-weight:700;color:var(--danger);margin-bottom:6px;">${esc(friendSearchError)}</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Could not complete search. Please try again.</div>
+                <button type="button" class="btn btn-secondary" onclick="executeFriendSearch(friendSearchQuery)" style="font-size:12px;padding:7px 16px;">🔄 Try Again</button>
+              </div>
+            `;
+          } else if (friendSearchResults.length === 0) {
+            html += `
+              <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);font-size:13.5px;">
+                <div style="font-size:32px;margin-bottom:8px;">🔍</div>
+                <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">No users found matching "<b>${esc(friendSearchQuery)}</b>"</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Check for any spelling mistakes, or make sure your friend has registered an account online.<br>You can also share your username with them:</div>
+                ${currentUser ? `<button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:8px 16px;border-radius:10px;">📋 Copy My Username (@${esc(currentUser)})</button>` : ''}
               </div>
             `;
           } else {
@@ -12132,11 +12254,21 @@
           if (!friendSearchQuery) {
             friendSearchResults = [];
             isSearchingFriends = false;
+            friendSearchError = null;
+            updateInlineSearchResults();
+            renderFindFriendsResults();
+            return;
+          }
+          if (friendSearchQuery.length < 2) {
+            friendSearchResults = [];
+            isSearchingFriends = false;
+            friendSearchError = null;
             updateInlineSearchResults();
             renderFindFriendsResults();
             return;
           }
           isSearchingFriends = true;
+          friendSearchError = null;
           updateInlineSearchResults();
           renderFindFriendsResults();
           friendSearchDebounceTimer = setTimeout(() => {
@@ -12148,10 +12280,15 @@
           if (typeof val === 'string') friendSearchQuery = val.trim();
           if (friendSearchDebounceTimer) clearTimeout(friendSearchDebounceTimer);
           if (!friendSearchQuery) {
-            showToast('Please type a username, name, or email to search.');
+            showToast('Please type a username, name, or exact email to search.');
+            return;
+          }
+          if (friendSearchQuery.length < 2) {
+            showToast('Search query must be at least 2 characters long.');
             return;
           }
           isSearchingFriends = true;
+          friendSearchError = null;
           updateInlineSearchResults();
           renderFindFriendsResults();
           executeFriendSearch(friendSearchQuery);
@@ -12161,6 +12298,7 @@
           friendSearchQuery = '';
           friendSearchResults = [];
           isSearchingFriends = false;
+          friendSearchError = null;
           const inlineInput = document.getElementById('inline-friend-search-input');
           if (inlineInput) { inlineInput.value = ''; inlineInput.focus(); }
           const modalInput = document.getElementById('friend-search-input');
@@ -12190,7 +12328,10 @@
           if (isSearchingFriends) {
             return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">⏳ Searching registered users online...</div>`;
           }
-          if (friendSearchQuery && friendSearchResults.length === 0) {
+          if (friendSearchError) {
+            return `<div style="text-align:center;padding:18px;color:var(--danger);font-size:13px;background:rgba(255,59,48,0.05);border-radius:10px;">⚠️ ${esc(friendSearchError)}</div>`;
+          }
+          if (friendSearchQuery && friendSearchQuery.length >= 2 && friendSearchResults.length === 0) {
             return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">
               🔍 No registered users found matching "<b>${esc(friendSearchQuery)}</b>".<br>
               <span style="font-size:11.5px;color:var(--muted);opacity:0.8;">Make sure your friend has registered an account online.</span>
@@ -12208,201 +12349,67 @@
                 </div>
               </div>`;
           }
-          return `<div style="font-size:12px;color:var(--muted);padding:4px 0;">💡 Search by username, full name, or email to find and connect with friends anywhere online.</div>`;
+          return `<div style="font-size:12px;color:var(--muted);padding:4px 0;">💡 Search by username, full name, or exact email to find and connect with friends anywhere online.</div>`;
         }
 
         function handleFriendSearchInput(val) {
           handleInlineFriendSearchInput(val);
         }
 
-        async function executeFriendSearch(query) {
-          let foundUsers = [];
-          const seen = new Set();
-          const cleanQ = (query || '').trim().toLowerCase().replace(/^@/, '');
+        async function executeFriendSearch(query, isSilent = false) {
+          const cleanQ = (query || '').trim().replace(/^@/, '').trim();
+          friendSearchQuery = cleanQ;
 
-          if (!cleanQ) {
+          if (!cleanQ || cleanQ.length < 2) {
             friendSearchResults = [];
             isSearchingFriends = false;
+            friendSearchError = null;
             updateInlineSearchResults();
             renderFindFriendsResults();
             return;
           }
 
-          const myUname = (currentUser || '').toLowerCase();
-
-          // 1. Instant match in Community Suggested Users
-          if (Array.isArray(COMMUNITY_SUGGESTED_USERS)) {
-            COMMUNITY_SUGGESTED_USERS.forEach(u => {
-              const uUname = (u.username || '').toLowerCase();
-              const uFull = (u.fullName || '').toLowerCase();
-              if (uUname.includes(cleanQ) || uFull.includes(cleanQ)) {
-                if (uUname === myUname) {
-                  if (!seen.has(uUname)) {
-                    seen.add(uUname);
-                    foundUsers.unshift({
-                      username: u.username,
-                      fullName: u.fullName,
-                      photo: '',
-                      bloodGroup: u.bloodGroup,
-                      highestStreak: u.streak || 1,
-                      isSelf: true
-                    });
-                  }
-                  return;
-                }
-                if (!seen.has(uUname)) {
-                  seen.add(uUname);
-                  const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uUname);
-                  const isRequestSent = cachedOutgoingRequests.has(uUname);
-                  foundUsers.push({
-                    username: u.username,
-                    fullName: u.fullName,
-                    photo: '',
-                    bloodGroup: u.bloodGroup,
-                    highestStreak: u.streak || 1,
-                    isFriend,
-                    isRequestSent,
-                    isRequestReceived: false
-                  });
-                }
-              }
-            });
+          if (!currentUser) {
+            friendSearchResults = [];
+            isSearchingFriends = false;
+            friendSearchError = 'Please sign in or create an account to search for friends.';
+            updateInlineSearchResults();
+            renderFindFriendsResults();
+            return;
           }
 
-          // 2. Query Firebase Cloud Firestore directly in Real-Time
+          isSearchingFriends = true;
+          friendSearchError = null;
+          if (!isSilent) {
+            updateInlineSearchResults();
+            renderFindFriendsResults();
+          }
+
           try {
-            if (dbFirestore) {
-              const usersSnap = await dbFirestore.collection('users').limit(100).get();
-              usersSnap.forEach((doc) => {
-                const uData = doc.data() || {};
-                const uname = (uData.username || doc.id || '').toLowerCase();
-                
-                const matchUname = uname.includes(cleanQ);
-                const matchFull = uData.fullName && uData.fullName.toLowerCase().includes(cleanQ);
-                const matchEmail = uData.email && uData.email.toLowerCase().includes(cleanQ);
-                const matchEmailPrefix = uData.email && uData.email.toLowerCase().split('@')[0].includes(cleanQ);
-
-                if (matchUname || matchFull || matchEmail || matchEmailPrefix) {
-                  if (uname === myUname) {
-                    if (!seen.has(uname)) {
-                      seen.add(uname);
-                      foundUsers.unshift({
-                        username: uData.username || doc.id,
-                        fullName: uData.fullName || uData.username || doc.id,
-                        photo: uData.photo || '',
-                        isSelf: true
-                      });
-                    }
-                    return;
-                  }
-                  if (seen.has(uname)) return;
-                  seen.add(uname);
-                  const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uname);
-                  // isRequestSent: check via outgoing requests cache (friendRequests is in _private, not readable by client)
-                  const isRequestSent = cachedOutgoingRequests.has(uname);
-                  const myReqs = Array.isArray(cachedFriendRequests) ? cachedFriendRequests : [];
-                  const isRequestReceived = myReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === uname);
-
-                  foundUsers.push({
-                    username: uData.username || doc.id,
-                    fullName: uData.fullName || uData.username || doc.id,
-                    photo: uData.photo || '',
-                    bloodGroup: uData.bloodGroup || '',
-                    highestStreak: uData.activity?.highestStreak || 0,
-                    isFriend,
-                    isRequestSent,
-                    isRequestReceived
-                  });
-                }
-              });
+            const res = await apiFetch(`/api/users/search?q=${encodeURIComponent(cleanQ)}`);
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+              friendSearchResults = Array.isArray(data.users) ? data.users : [];
+              friendSearchError = null;
             } else {
-              // Firestore REST fallback
-              const fsRes = await fetch('https://firestore.googleapis.com/v1/projects/habbittracker-13150/databases/(default)/documents/users?key=AIzaSyB_HabbitTracker_Universal_Key');
-              if (fsRes.ok) {
-                const fsData = await fsRes.json();
-                if (Array.isArray(fsData.documents)) {
-                  fsData.documents.forEach(doc => {
-                    const fields = doc.fields || {};
-                    const uname = (fields.username?.stringValue || doc.name.split('/').pop() || '').toLowerCase();
-                    const fullName = fields.fullName?.stringValue || uname;
-                    const email = fields.email?.stringValue || '';
-                    const photo = fields.photo?.stringValue || '';
-                    const bloodGroup = fields.bloodGroup?.stringValue || '';
-
-                    const matchUname = uname.includes(cleanQ);
-                    const matchFull = fullName.toLowerCase().includes(cleanQ);
-                    const matchEmail = email.toLowerCase().includes(cleanQ);
-
-                    if (matchUname || matchFull || matchEmail) {
-                      if (uname === myUname) {
-                        if (!seen.has(uname)) {
-                          seen.add(uname);
-                          foundUsers.unshift({ username: uname, fullName, photo, isSelf: true });
-                        }
-                        return;
-                      }
-                      if (seen.has(uname)) return;
-                      seen.add(uname);
-                      const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uname);
-                      const isRequestSent = cachedOutgoingRequests.has(uname);
-                      foundUsers.push({
-                        username: uname,
-                        fullName,
-                        photo,
-                        bloodGroup,
-                        isFriend,
-                        isRequestSent,
-                        isRequestReceived: false
-                      });
-                    }
-                  });
-                }
-              }
-            }
-          } catch (fsErr) {
-            console.warn('Firestore direct search note:', fsErr);
-          }
-
-          // 3. Search via Backend API
-          try {
-            const token = getAuthToken();
-            const headers = { 'Content-Type': 'application/json' };
-            if (token) headers['Authorization'] = `Bearer ${token}`;
-            const res = await fetch(`${API_BASE}/api/friends/search?q=${encodeURIComponent(cleanQ)}`, { headers });
-            if (res.ok) {
-              const data = await res.json();
-              if (Array.isArray(data.users)) {
-                data.users.forEach(u => {
-                  const uKey = (u.username || '').toLowerCase();
-                  if (uKey === myUname) {
-                    if (!seen.has(uKey)) {
-                      seen.add(uKey);
-                      foundUsers.unshift({ ...u, isSelf: true });
-                    }
-                    return;
-                  }
-                  if (!seen.has(uKey)) {
-                    seen.add(uKey);
-                    foundUsers.push(u);
-                  }
-                });
-              }
+              friendSearchResults = [];
+              friendSearchError = data.error || 'Failed to search users. Please try again.';
             }
           } catch (err) {
-            console.warn('Backend API search note:', err);
-          }
-
-          friendSearchResults = foundUsers;
-          isSearchingFriends = false;
-          updateInlineSearchResults();
-          renderFindFriendsResults();
-          const modalInput = document.getElementById('friend-search-input');
-          if (modalInput && document.activeElement === modalInput) {
-            modalInput.focus();
+            friendSearchResults = [];
+            friendSearchError = 'Could not reach server. Please check your connection.';
+          } finally {
+            isSearchingFriends = false;
+            updateInlineSearchResults();
+            renderFindFriendsResults();
+            const modalInput = document.getElementById('friend-search-input');
+            if (modalInput && document.activeElement === modalInput) {
+              modalInput.focus();
+            }
           }
         }
 
-        async function addFriendAction(targetUsername) {
+        async function handleAddFriend(btn, targetUsername) {
           if (!currentUser) {
             showToast('Please sign in or create an account to add friends.');
             closeFindFriendsModal();
@@ -12412,20 +12419,18 @@
           const normTarget = (targetUsername || '').trim();
           if (!normTarget) return;
 
-          // Optimistically mark request sent
-          cachedOutgoingRequests.add(normTarget.toLowerCase());
-          const targetInResults = friendSearchResults.find(u => (u.username || '').toLowerCase() === normTarget.toLowerCase());
-          if (targetInResults) targetInResults.isRequestSent = true;
-          renderFindFriendsResults();
-          updateInlineSearchResults();
+          if (SYSTEM_ACCOUNT_SET.has(normTarget.toLowerCase())) {
+            showToast('ℹ️ Community guides and bot accounts cannot accept friend requests.', 'info');
+            return;
+          }
 
-          // NOTE: Direct Firestore write to friendRequests removed.
-          // friendRequests is a private field stored in /_private and is written
-          // exclusively by the backend API (POST /api/friends/add) via Admin SDK.
-          // The rules now deny any client write to this field.
+          let originalHtml = '';
+          if (btn) {
+            btn.disabled = true;
+            originalHtml = btn.innerHTML;
+            btn.innerHTML = '<span>⏳ Sending...</span>';
+          }
 
-
-          // Call Backend API
           try {
             const res = await apiFetch('/api/friends/add', {
               method: 'POST',
@@ -12433,87 +12438,162 @@
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
-              showToast(`📩 ${data.message || 'Friend request sent!'}`);
+              cachedOutgoingRequests.add(normTarget.toLowerCase());
+              showToast(`📩 ${data.message || `Friend request sent to @${normTarget}!`}`);
             } else {
-              showToast(`📩 Friend request sent to @${normTarget}!`);
+              showToast(`❌ ${data.error || 'Failed to send friend request.'}`);
             }
           } catch (err) {
-            showToast(`📩 Friend request sent to @${normTarget}!`);
+            showToast('❌ Network error while sending friend request.');
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              if (originalHtml) btn.innerHTML = originalHtml;
+            }
+            await loadSocialData(true);
+            updateFriendsBadge();
+            if (friendSearchQuery && friendSearchQuery.length >= 2) {
+              await executeFriendSearch(friendSearchQuery, true);
+            }
+            renderFindFriendsResults();
+            updateInlineSearchResults();
+            if (activeTab === 'account' || activeTab === 'friends') {
+              render();
+            }
+          }
+        }
+
+        async function handleAcceptRequest(btn, targetUsername) {
+          const normTarget = (targetUsername || '').trim();
+          if (!currentUser || !normTarget) return;
+
+          let originalHtml = '';
+          if (btn) {
+            btn.disabled = true;
+            originalHtml = btn.innerHTML;
+            btn.innerHTML = '<span>⏳ Accepting...</span>';
           }
 
-          await loadFriendsList();
-          renderFindFriendsResults();
-          updateInlineSearchResults();
-        }
-
-        async function cancelFriendRequestAction(targetUsername) {
-          const normTarget = (targetUsername || '').trim();
-          if (!normTarget) return;
-
-          cachedOutgoingRequests.delete(normTarget.toLowerCase());
-          const targetInResults = friendSearchResults.find(u => (u.username || '').toLowerCase() === normTarget.toLowerCase());
-          if (targetInResults) targetInResults.isRequestSent = false;
-          renderFindFriendsResults();
-          updateInlineSearchResults();
-
-          // NOTE: Direct Firestore write to friendRequests removed.
-          // friendRequests is a private field written only by backend API (POST /api/friends/cancel).
-
-
-          try {
-            await apiFetch('/api/friends/cancel', {
-              method: 'POST',
-              body: JSON.stringify({ friendUsername: normTarget })
-            });
-          } catch (err) {}
-
-          showToast(`🗑️ Friend request cancelled.`);
-          await loadFriendsList();
-          renderFindFriendsResults();
-          updateInlineSearchResults();
-        }
-
-        async function acceptFriendAction(targetUsername) {
-          const token = getAuthToken();
-          if (!currentUser || !token) return;
           try {
             const res = await apiFetch('/api/friends/accept', {
               method: 'POST',
-              body: JSON.stringify({ friendUsername: targetUsername })
+              body: JSON.stringify({ friendUsername: normTarget })
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
-              showToast(`🎉 You are now friends with @${targetUsername}!`);
-              await loadFriendsList();
-              render();
+              showToast(`🎉 You are now friends with @${normTarget}!`);
             } else {
               showToast(`❌ ${data.error || 'Failed to accept friend request.'}`);
             }
           } catch (err) {
-            showToast('❌ An error occurred.');
+            showToast('❌ Network error while accepting friend request.');
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              if (originalHtml) btn.innerHTML = originalHtml;
+            }
+            await loadSocialData(true);
+            updateFriendsBadge();
+            if (friendSearchQuery && friendSearchQuery.length >= 2) {
+              await executeFriendSearch(friendSearchQuery, true);
+            }
+            renderFindFriendsResults();
+            updateInlineSearchResults();
+            if (activeTab === 'account' || activeTab === 'friends') {
+              render();
+            }
           }
         }
 
-        async function rejectFriendAction(targetUsername) {
-          const token = getAuthToken();
-          if (!currentUser || !token) return;
+        async function handleRejectRequest(btn, targetUsername) {
+          const normTarget = (targetUsername || '').trim();
+          if (!currentUser || !normTarget) return;
+
+          let originalHtml = '';
+          if (btn) {
+            btn.disabled = true;
+            originalHtml = btn.innerHTML;
+            btn.innerHTML = '<span>⏳ Rejecting...</span>';
+          }
+
           try {
             const res = await apiFetch('/api/friends/reject', {
               method: 'POST',
-              body: JSON.stringify({ friendUsername: targetUsername })
+              body: JSON.stringify({ friendUsername: normTarget })
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
               showToast(`🗑️ Friend request rejected.`);
-              await loadFriendsList();
-              render();
             } else {
               showToast(`❌ ${data.error || 'Failed to reject friend request.'}`);
             }
           } catch (err) {
-            showToast('❌ An error occurred.');
+            showToast('❌ Network error while rejecting friend request.');
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              if (originalHtml) btn.innerHTML = originalHtml;
+            }
+            await loadSocialData(true);
+            updateFriendsBadge();
+            if (friendSearchQuery && friendSearchQuery.length >= 2) {
+              await executeFriendSearch(friendSearchQuery, true);
+            }
+            renderFindFriendsResults();
+            updateInlineSearchResults();
+            if (activeTab === 'account' || activeTab === 'friends') {
+              render();
+            }
           }
         }
+
+        async function handleCancelRequest(btn, targetUsername) {
+          const normTarget = (targetUsername || '').trim();
+          if (!currentUser || !normTarget) return;
+
+          let originalHtml = '';
+          if (btn) {
+            btn.disabled = true;
+            originalHtml = btn.innerHTML;
+            btn.innerHTML = '<span>⏳ Cancelling...</span>';
+          }
+
+          try {
+            const res = await apiFetch('/api/friends/cancel', {
+              method: 'POST',
+              body: JSON.stringify({ friendUsername: normTarget })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+              cachedOutgoingRequests.delete(normTarget.toLowerCase());
+              showToast(`🗑️ Friend request cancelled.`);
+            } else {
+              showToast(`❌ ${data.error || 'Failed to cancel friend request.'}`);
+            }
+          } catch (err) {
+            showToast('❌ Network error while cancelling friend request.');
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              if (originalHtml) btn.innerHTML = originalHtml;
+            }
+            await loadSocialData(true);
+            updateFriendsBadge();
+            if (friendSearchQuery && friendSearchQuery.length >= 2) {
+              await executeFriendSearch(friendSearchQuery, true);
+            }
+            renderFindFriendsResults();
+            updateInlineSearchResults();
+            if (activeTab === 'account' || activeTab === 'friends') {
+              render();
+            }
+          }
+        }
+
+        function addFriendAction(targetUsername) { return handleAddFriend(null, targetUsername); }
+        function cancelFriendRequestAction(targetUsername) { return handleCancelRequest(null, targetUsername); }
+        function acceptFriendAction(targetUsername) { return handleAcceptRequest(null, targetUsername); }
+        function rejectFriendAction(targetUsername) { return handleRejectRequest(null, targetUsername); }
 
         async function removeFriendAction(targetUsername) {
           if (!confirm(`Are you sure you want to remove @${targetUsername} from your friends?`)) return;
@@ -12540,6 +12620,11 @@
         }
 
         async function sendNudgeAction(friendUsername, emoji, friendUid) {
+          const hasValidUid = !!(friendUid && String(friendUid).trim() && String(friendUid).toLowerCase() !== (friendUsername || '').toLowerCase() && String(friendUid) !== 'null' && String(friendUid) !== 'undefined');
+          if (!hasValidUid) {
+            showToast("This friend hasn't opened the app yet", 'info');
+            return;
+          }
           const reactionEmoji = emoji || '🔥';
           showToast(`You nudged @${friendUsername}! ${reactionEmoji}`);
 
@@ -12613,6 +12698,7 @@
             <h2 class="stitle" style="margin:0;display:flex;align-items:center;gap:8px;font-size:18px;">
               <span>👥 Friends &amp; Habit Partners</span>
               <span style="font-size:12px;color:var(--muted);font-weight:700;">(${cachedFriends.length})</span>
+              <span id="section-friends-incoming-badge" style="${cachedFriendRequests && cachedFriendRequests.length > 0 ? '' : 'display:none;'}background:var(--ember);color:#fff;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:800;">${cachedFriendRequests ? cachedFriendRequests.length : 0} incoming</span>
               <button onclick="openPrivacyInfoModal()" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;" title="Privacy Info">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
               </button>
@@ -12684,7 +12770,7 @@
             </div>
             <div class="friends-grid">
               ${cachedFriendRequests.map(req => `
-                <div class="friend-card">
+                <div class="friend-card" style="border-color:rgba(255,90,54,0.3);background:rgba(255,90,54,0.03);">
                   <div class="friend-card-header">
                     <div class="friend-avatar">
                       ${req.photo ? `<img src="${req.photo}" alt="${esc(req.username)}" />` : (req.username || 'U').charAt(0).toUpperCase()}
@@ -12696,8 +12782,8 @@
                   </div>
                   <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Wants to be your habit partner.</div>
                   <div style="display:flex;gap:8px;justify-content:flex-end;">
-                    <button class="btn btn-secondary" style="padding:6px 12px;font-size:13px;" onclick="rejectFriendAction('${esc(req.username)}')">Reject</button>
-                    <button class="btn btn-primary" style="padding:6px 12px;font-size:13px;background:var(--ember);" onclick="acceptFriendAction('${esc(req.username)}')">Accept</button>
+                    <button class="btn btn-secondary" style="padding:6px 12px;font-size:13px;" onclick="handleRejectRequest(this, '${esc(req.username)}')">Reject</button>
+                    <button class="btn btn-primary" style="padding:6px 12px;font-size:13px;background:var(--ember);" onclick="handleAcceptRequest(this, '${esc(req.username)}')">Accept</button>
                   </div>
                 </div>
               `).join('')}
@@ -12736,13 +12822,11 @@
         }
 
         function renderUserSearchCard(user) {
-          const isAlreadyFriend = user.isFriend || cachedFriends.some(f => f.username.toLowerCase() === user.username.toLowerCase());
-          if (isAlreadyFriend) {
-            const friendObj = cachedFriends.find(f => f.username.toLowerCase() === user.username.toLowerCase()) || user;
-            return renderAcceptedFriendCard(friendObj);
-          }
+          const targetUname = (user.username || '').toLowerCase();
+          const myUname = (currentUser || '').toLowerCase();
+          const isSelf = user.isSelf || (targetUname === myUname);
 
-          if (user.isSelf) {
+          if (isSelf) {
             const initial = (user.username || 'U').charAt(0).toUpperCase();
             const avatarHtml = user.photo
               ? `<img src="${user.photo}" alt="${esc(user.username)}" />`
@@ -12767,19 +12851,38 @@
             </div>`;
           }
 
-          const isReqSent = user.isRequestSent || cachedOutgoingRequests.has((user.username || '').toLowerCase());
+          const isAlreadyFriend = user.status === 'friends' || user.isFriend || cachedFriends.some(f => (f.username || '').toLowerCase() === targetUname);
+          if (isAlreadyFriend) {
+            const friendObj = cachedFriends.find(f => (f.username || '').toLowerCase() === targetUname) || user;
+            return renderAcceptedFriendCard(friendObj);
+          }
+
+          const isReqReceived = user.status === 'request_received' || user.isRequestReceived || cachedFriendRequests.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === targetUname);
+          const isReqSent = user.status === 'request_sent' || user.isRequestSent || cachedOutgoingRequests.has(targetUname);
+
           const initial = (user.username || 'U').charAt(0).toUpperCase();
           const avatarHtml = user.photo
             ? `<img src="${user.photo}" alt="${esc(user.username)}" />`
             : initial;
 
+          const isSystem = !!(user.isSystemAccount || user.role === 'system' || SYSTEM_ACCOUNT_SET.has(targetUname));
+
           let actionButtonHtml = '';
-          if (isReqSent) {
-            actionButtonHtml = `<button type="button" class="friend-add-btn" style="background:var(--secondary);color:var(--muted);border:1px solid var(--border);" onclick="cancelFriendRequestAction('${esc(user.username)}')"><span>❌ Cancel Request</span></button>`;
-          } else if (user.isRequestReceived) {
-            actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="acceptFriendAction('${esc(user.username)}')"><span>✅ Accept Request</span></button>`;
+          if (isSystem) {
+            actionButtonHtml = `
+              <div style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:12px;background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:700;">
+                <span>🤖</span> <span>Community Guide</span>
+              </div>`;
+          } else if (isReqReceived) {
+            actionButtonHtml = `
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;" onclick="handleRejectRequest(this, '${esc(user.username)}')">Reject</button>
+                <button type="button" class="friend-add-btn" style="background:var(--ember);color:#fff;padding:6px 12px;" onclick="handleAcceptRequest(this, '${esc(user.username)}')"><span>✅ Accept</span></button>
+              </div>`;
+          } else if (isReqSent) {
+            actionButtonHtml = `<button type="button" class="friend-add-btn" style="background:var(--secondary);color:var(--muted);border:1px solid var(--border);" onclick="handleCancelRequest(this, '${esc(user.username)}')"><span>❌ Cancel Request</span></button>`;
           } else {
-            actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="addFriendAction('${esc(user.username)}')"><span>+ Add Friend</span></button>`;
+            actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="handleAddFriend(this, '${esc(user.username)}')"><span>+ Add Friend</span></button>`;
           }
 
           const streakBadge = user.highestStreak ? `<span style="font-size:11.5px;color:var(--ember);font-weight:700;display:inline-flex;align-items:center;gap:3px;">🔥 ${user.highestStreak}d streak</span>` : '';
@@ -12798,11 +12901,13 @@
 
         <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;">
           <div style="display:flex;align-items:center;gap:6px;">
+            ${isSystem ? `<span>✨</span> <span>Community Partner</span>` : `
             <svg style="width:14px;height:14px;color:var(--muted);" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             </svg>
             <span>Active Partner</span>
+            `}
           </div>
           ${streakBadge}
         </div>
@@ -12860,19 +12965,39 @@
             Send a Nudge:
           </div>
           <div class="friend-nudges-row">
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '🔥', '${esc(friend.uid || '')}')" title="Send Fire Nudge">
+            ${friend.uid && String(friend.uid).toLowerCase() !== (friend.username || '').toLowerCase() && String(friend.uid) !== 'null' ? `
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '🔥', '${esc(friend.uid)}')" title="Send Fire Nudge">
               🔥 Fire
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '👏', '${esc(friend.uid || '')}')" title="Send Clap">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '👏', '${esc(friend.uid)}')" title="Send Clap">
               👏 Clap
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '💪', '${esc(friend.uid || '')}')" title="Send Strength">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '💪', '${esc(friend.uid)}')" title="Send Strength">
               💪 Flex
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '⚡', '${esc(friend.uid || '')}')" title="Send Boost">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '⚡', '${esc(friend.uid)}')" title="Send Boost">
               ⚡ Boost
             </button>
+            ` : `
+            <button class="nudge-btn" disabled style="opacity:0.45;cursor:not-allowed;" title="This friend hasn't opened the app yet">
+              🔥 Fire
+            </button>
+            <button class="nudge-btn" disabled style="opacity:0.45;cursor:not-allowed;" title="This friend hasn't opened the app yet">
+              👏 Clap
+            </button>
+            <button class="nudge-btn" disabled style="opacity:0.45;cursor:not-allowed;" title="This friend hasn't opened the app yet">
+              💪 Flex
+            </button>
+            <button class="nudge-btn" disabled style="opacity:0.45;cursor:not-allowed;" title="This friend hasn't opened the app yet">
+              ⚡ Boost
+            </button>
+            `}
           </div>
+          ${(!friend.uid || String(friend.uid).toLowerCase() === (friend.username || '').toLowerCase() || String(friend.uid) === 'null') ? `
+            <div style="font-size:11.5px;color:var(--muted);margin-top:5px;font-style:italic;" title="This friend hasn't opened the app yet">
+              ℹ️ This friend hasn't opened the app yet
+            </div>
+          ` : ''}
         </div>
 
         <!-- Direct Chat & Snapshot Button -->
@@ -12951,8 +13076,9 @@
             <span style="color:var(--ember);">📊</span>
             <span>Habit Progress</span>
           </button>
-          <button class="data-btn profile-action-btn" onclick="openFindFriendsModal()" title="Find Friends & Partners">
+          <button class="data-btn profile-action-btn" onclick="openFindFriendsModal()" title="Find Friends & Partners" id="profile-friends-entry-btn">
             <span>👥 Friends (${cachedFriends.length})</span>
+            <span id="profile-friends-incoming-badge" style="${cachedFriendRequests && cachedFriendRequests.length > 0 ? '' : 'display:none;'}background:var(--ember);color:#fff;border-radius:10px;padding:1px 6px;font-size:11px;font-weight:800;margin-left:4px;">${cachedFriendRequests ? cachedFriendRequests.length : 0}</span>
           </button>
         </div>
       </div>

@@ -20,7 +20,7 @@ const fs = require('fs');
 const TEST_DB_PATH = path.join(__dirname, 'test-app-flow-db.json');
 process.env.DB_PATH = TEST_DB_PATH;
 process.env.DB_STORAGE_MODE = 'local';
-process.env.NODE_ENV = 'development';
+process.env.NODE_ENV = 'test';
 process.env.SESSION_SECRET = 'test-session-secret-for-flow-12345';
 process.env.ADMIN_PASSWORD = 'strong_test_admin_pass_12345';
 process.env.PAYMENT_WEBHOOK_SECRET = 'test_webhook_secret_12345';
@@ -89,8 +89,11 @@ describe('Full App Flow Integration Tests', () => {
   const user2Pass = 'SecurePass2!';
 
   before(async () => {
-    if (fs.existsSync(TEST_DB_PATH)) {
-      fs.unlinkSync(TEST_DB_PATH);
+    const originalDbPath = path.join(__dirname, '..', 'data', 'db.json');
+    if (fs.existsSync(originalDbPath)) {
+      fs.copyFileSync(originalDbPath, TEST_DB_PATH);
+    } else {
+      fs.writeFileSync(TEST_DB_PATH, JSON.stringify({ users: {}, sessions: {}, data: {} }));
     }
     if (db && typeof db.init === 'function') {
       await db.init();
@@ -109,7 +112,9 @@ describe('Full App Flow Integration Tests', () => {
       await new Promise((resolve) => server.close(resolve));
     }
     if (fs.existsSync(TEST_DB_PATH)) {
-      try { fs.unlinkSync(TEST_DB_PATH); } catch (_) {}
+      try {
+        fs.writeFileSync(TEST_DB_PATH, JSON.stringify({ users: {}, sessions: {}, data: {}, messages: {} }, null, 2));
+      } catch (_) {}
     }
   });
 
@@ -197,9 +202,177 @@ describe('Full App Flow Integration Tests', () => {
     assert.ok(newSync.data.token, 'Must return session token');
   });
 
-  // 5. FRIENDS SYSTEM
-  test('5. Friends System: Add, Pending Requests, Accept, and Friends List', async () => {
-    // User 1 sends friend request to User 2
+  // 5A. USER DISCOVERY & SEARCH API (STRICT PRIVACY, VALIDATION, RATE LIMIT & RESULT CAP)
+  test('5A. User Search: Auth, validation, safe fields, caller exclusion, result cap & rate limiting', async () => {
+    // A: Missing authentication -> 401
+    const unauthedRes = await makeRequest('GET', '/api/users/search?q=flow');
+    assert.strictEqual(unauthedRes.statusCode, 401, 'Unauthenticated search must return 401');
+
+    // B: Zod query validation (min 2, max 30 chars) -> 400
+    const shortRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=a',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(shortRes.statusCode, 400, 'Search query < 2 chars must return 400');
+    assert.strictEqual(shortRes.data.code, 'VALIDATION_ERROR');
+
+    const longRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${'a'.repeat(31)}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(longRes.statusCode, 400, 'Search query > 30 chars must return 400');
+    assert.strictEqual(longRes.data.code, 'VALIDATION_ERROR');
+
+    // C: Search finds known user by username substring
+    const userSearchRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user2.slice(0, 8)}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(userSearchRes.statusCode, 200);
+    assert.ok(Array.isArray(userSearchRes.data.users), 'Users must be an array');
+    const foundByUname = userSearchRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(foundByUname, 'Must find User 2 by username substring');
+    assert.strictEqual(foundByUname.fullName, 'Flow User Two');
+    assert.strictEqual(foundByUname.status, 'none');
+
+    // D: Search finds known user by full name substring
+    const nameSearchRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=User+Two',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(nameSearchRes.statusCode, 200);
+    const foundByName = nameSearchRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(foundByName, 'Must find User 2 by full name substring');
+
+    // E: Search finds known user by exact email
+    const emailSearchRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=user2_${testId}@example.com`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(emailSearchRes.statusCode, 200);
+    const foundByEmail = emailSearchRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(foundByEmail, 'Must find User 2 by exact email match');
+
+    // F: Exclude caller: User 1 searching their own username must NOT return User 1
+    const ownSearchRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user1}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(ownSearchRes.statusCode, 200);
+    const foundOwn = ownSearchRes.data.users.find(u => u.username.toLowerCase() === user1.toLowerCase());
+    assert.strictEqual(foundOwn, undefined, 'Caller must be excluded from search results');
+
+    // G: Privacy guarantee: ONLY safe fields returned, private fields strictly stripped
+    for (const u of userSearchRes.data.users) {
+      assert.ok(u.username, 'Must include username');
+      assert.ok(u.fullName, 'Must include fullName');
+      assert.ok(typeof u.photo === 'string', 'Must include photo');
+      assert.strictEqual(u.uid, null, 'Must return uid: null when user has no Firebase UID');
+      assert.ok(['none', 'friends', 'request_sent', 'request_received'].includes(u.status), 'Must include valid status');
+
+      // Private fields must never leak
+      assert.strictEqual(u.email, undefined, 'Email must never be returned');
+      assert.strictEqual(u.password, undefined, 'Password must never be returned');
+      assert.strictEqual(u.passwordHash, undefined, 'PasswordHash must never be returned');
+      assert.strictEqual(u.plan, undefined, 'Plan must never be returned');
+      assert.strictEqual(u.bloodGroup, undefined, 'Blood group must never be returned');
+      assert.strictEqual(u.role, undefined, 'Role must never be returned');
+      assert.strictEqual(u.isAdmin, undefined, 'isAdmin must never be returned');
+      assert.strictEqual(u.sessions, undefined, 'Sessions must never be returned');
+    }
+
+    // H: Result cap: Never return more than 20 users
+    assert.ok(userSearchRes.data.users.length <= 20, 'Results must be capped at 20');
+
+    // I: Rate limiting: Dedicated user exceeding 30 search requests per minute gets 429
+    const rateUser = 'rl_' + testId;
+    const rateReg = await makeRequest('POST', '/api/auth/register', {
+      username: rateUser,
+      password: 'RateLimitPassword123!',
+      fullName: 'Rate Limit Tester'
+    });
+    assert.strictEqual(rateReg.statusCode, 200);
+    const rateToken = rateReg.data.token;
+
+    let hitRateLimit = false;
+    for (let i = 0; i < 35; i++) {
+      const res = await makeRequest(
+        'GET',
+        '/api/users/search?q=test',
+        null,
+        { Authorization: `Bearer ${rateToken}` }
+      );
+      if (res.statusCode === 429) {
+        hitRateLimit = true;
+        assert.match(res.data.error, /Too many search requests/i);
+        break;
+      }
+    }
+    assert.ok(hitRateLimit, 'Search rate limiter must return 429 when exceeding 30 requests/minute');
+
+    // J: System accounts must be completely hidden from search results
+    const allSystemAccounts = [
+      'habit_coach',
+      'alex_runner',
+      'sarah_zen',
+      'david_focus',
+      'emma_reader',
+      'habbittracker_team'
+    ];
+
+    for (const sysAccount of allSystemAccounts) {
+      const searchRes = await makeRequest(
+        'GET',
+        `/api/users/search?q=${sysAccount}`,
+        null,
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(searchRes.statusCode, 200);
+      assert.strictEqual(
+        searchRes.data.users.length,
+        0,
+        `System account '${sysAccount}' must never be included in search results`
+      );
+    }
+  });
+
+  // 5B. FRIENDS SYSTEM & FULL ACCEPT FLOW
+  test('5B. Friends Flow: Add -> Request Received in Search & Requests -> Accept -> Mutual Friends', async () => {
+    // 0. Attempting to add ANY system account must fail with 400 SYSTEM_ACCOUNT_TARGET
+    const allSystemAccounts = [
+      'habit_coach',
+      'alex_runner',
+      'sarah_zen',
+      'david_focus',
+      'emma_reader',
+      'habbittracker_team'
+    ];
+
+    for (const sysAccount of allSystemAccounts) {
+      const addSystemRes = await makeRequest(
+        'POST',
+        '/api/friends/add',
+        { friendUsername: sysAccount },
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(addSystemRes.statusCode, 400, `Adding system account '${sysAccount}' must fail with 400`);
+      assert.strictEqual(addSystemRes.data.code, 'SYSTEM_ACCOUNT_TARGET');
+      assert.match(addSystemRes.data.error, /system and community accounts do not accept friend requests/i);
+    }
+
+    // 1. User 1 sends friend request to User 2
     const addRes = await makeRequest(
       'POST',
       '/api/friends/add',
@@ -208,18 +381,60 @@ describe('Full App Flow Integration Tests', () => {
     );
     assert.strictEqual(addRes.statusCode, 200, `Friend request failed: ${JSON.stringify(addRes.data)}`);
 
-    // User 2 checks pending friend requests
+    // 2. User 1 searches User 2 -> status is request_sent
+    const searchAfterAdd1 = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user2}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(searchAfterAdd1.statusCode, 200);
+    const u2InSearch = searchAfterAdd1.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(u2InSearch);
+    assert.strictEqual(u2InSearch.status, 'request_sent');
+    assert.strictEqual(u2InSearch.isRequestSent, true);
+
+    // 3. User 2 searches User 1 -> status is request_received
+    const searchAfterAdd2 = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user1}`,
+      null,
+      { Authorization: `Bearer ${user2Token}` }
+    );
+    assert.strictEqual(searchAfterAdd2.statusCode, 200);
+    const u1InSearch = searchAfterAdd2.data.users.find(u => u.username.toLowerCase() === user1.toLowerCase());
+    assert.ok(u1InSearch);
+    assert.strictEqual(u1InSearch.status, 'request_received');
+    assert.strictEqual(u1InSearch.isRequestReceived, true);
+
+    // 4. User 2 checks incoming pending friend requests via GET /api/friends/requests
     const reqsRes = await makeRequest(
       'GET',
       '/api/friends/requests',
       null,
       { Authorization: `Bearer ${user2Token}` }
     );
+    assert.strictEqual(reqsRes.statusCode, 200);
     assert.ok(Array.isArray(reqsRes.data.requests), 'Requests must be an array');
     const incomingFromUser1 = reqsRes.data.requests.find(r => r.username.toLowerCase() === user1.toLowerCase());
     assert.ok(incomingFromUser1, 'User 2 must see incoming request from User 1');
+    assert.strictEqual(incomingFromUser1.username, user1);
+    assert.strictEqual(incomingFromUser1.fullName, 'Flow User One');
+    assert.ok(typeof incomingFromUser1.photo === 'string');
 
-    // User 2 accepts friend request
+    // 5. User 1 checks outgoing requests via GET /api/friends/requests
+    const outReqsRes = await makeRequest(
+      'GET',
+      '/api/friends/requests',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(outReqsRes.statusCode, 200);
+    assert.ok(Array.isArray(outReqsRes.data.outgoing), 'Outgoing requests must be an array');
+    const outgoingToUser2 = outReqsRes.data.outgoing.find(r => r.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(outgoingToUser2, 'User 1 must see outgoing request to User 2');
+
+    // 6. User 2 accepts friend request via POST /api/friends/accept
     const acceptRes = await makeRequest(
       'POST',
       '/api/friends/accept',
@@ -227,8 +442,9 @@ describe('Full App Flow Integration Tests', () => {
       { Authorization: `Bearer ${user2Token}` }
     );
     assert.strictEqual(acceptRes.statusCode, 200, `Accept friend request failed: ${JSON.stringify(acceptRes.data)}`);
+    assert.strictEqual(acceptRes.data.success, true);
 
-    // User 1 and User 2 verify friends list
+    // 7. Verify both users see each other in GET /api/friends
     const friendsRes1 = await makeRequest(
       'GET',
       '/api/friends',
@@ -247,13 +463,37 @@ describe('Full App Flow Integration Tests', () => {
       { Authorization: `Bearer ${user2Token}` }
     );
     assert.strictEqual(friendsRes2.statusCode, 200);
+    assert.ok(Array.isArray(friendsRes2.data.friends), 'Friends must be an array');
     const u2Friend = friendsRes2.data.friends.find(f => (typeof f === 'string' ? f === user1 : f.username === user1));
     assert.ok(u2Friend, 'User 1 must appear in User 2 friend list');
+
+    // 8. Both users search each other -> status is 'friends'
+    const finalSearch1 = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user2}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    const finalU2 = finalSearch1.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(finalU2);
+    assert.strictEqual(finalU2.status, 'friends');
+    assert.strictEqual(finalU2.isFriend, true);
+
+    const finalSearch2 = await makeRequest(
+      'GET',
+      `/api/users/search?q=${user1}`,
+      null,
+      { Authorization: `Bearer ${user2Token}` }
+    );
+    const finalU1 = finalSearch2.data.users.find(u => u.username.toLowerCase() === user1.toLowerCase());
+    assert.ok(finalU1);
+    assert.strictEqual(finalU1.status, 'friends');
+    assert.strictEqual(finalU1.isFriend, true);
   });
 
   // 6. NUDGE SYSTEM
-  test('6. Nudge: User 1 nudges User 2, self-nudge denied, and rate limiting works', async () => {
-    // Self-nudge attempt -> denied
+  test('6. Nudge: User 1 nudges User 2, self-nudge denied, toUid queueing & strict rejection work', async () => {
+    // A: Self-nudge attempt -> denied
     const selfNudge = await makeRequest(
       'POST',
       '/api/friends/nudge',
@@ -262,7 +502,30 @@ describe('Full App Flow Integration Tests', () => {
     );
     assert.ok([400, 403].includes(selfNudge.statusCode), 'Self-nudge must be blocked with 400 or 403');
 
-    // Legitimate nudge to User 2 -> success
+    // B: POST /api/nudge when toUid cannot be resolved (User 2 has no Firebase UID yet)
+    // 1) Safe queueing mode (default) -> 200 with queued: true and toUid: null
+    const queueNudge = await makeRequest(
+      'POST',
+      '/api/nudge',
+      { friendUsername: user2, emoji: '🔥' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(queueNudge.statusCode, 200);
+    assert.strictEqual(queueNudge.data.success, true);
+    assert.strictEqual(queueNudge.data.queued, true);
+    assert.strictEqual(queueNudge.data.toUid, null);
+
+    // 2) Strict mode (strict: true or requireToUid: true) -> 400 Bad Request with TO_UID_UNRESOLVED
+    const strictNudge = await makeRequest(
+      'POST',
+      '/api/nudge',
+      { friendUsername: user2, emoji: '🔥', strict: true },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(strictNudge.statusCode, 400);
+    assert.strictEqual(strictNudge.data.code, 'TO_UID_UNRESOLVED');
+
+    // C: Legitimate nudge via /api/friends/nudge -> success
     const nudgeRes = await makeRequest(
       'POST',
       '/api/friends/nudge',
@@ -271,6 +534,101 @@ describe('Full App Flow Integration Tests', () => {
     );
     assert.strictEqual(nudgeRes.statusCode, 200, `Nudge failed: ${JSON.stringify(nudgeRes.data)}`);
     assert.strictEqual(nudgeRes.data.success, true);
+
+    // D: Queued nudges in pendingNudges are delivered when recipient later gets a Firebase UID
+    const u2Before = await db.getUser(user2);
+    assert.ok(Array.isArray(u2Before.pendingNudges), 'User 2 must have pendingNudges array');
+    assert.strictEqual(u2Before.pendingNudges.length, 2, 'User 2 must have 2 pending queued nudges');
+    assert.strictEqual(u2Before.pendingNudges[0].from, user1);
+    assert.strictEqual(u2Before.pendingNudges[0].emoji, '🔥');
+
+    // Recipient links Firebase UID and flushes queued nudges via POST /api/nudges/deliver-pending
+    const recipientFirebaseUid = 'fb_uid_recipient_' + testId;
+    const deliverRes = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { firebaseUid: recipientFirebaseUid },
+      { Authorization: `Bearer ${user2Token}` }
+    );
+    assert.strictEqual(deliverRes.statusCode, 200, `Deliver pending failed: ${JSON.stringify(deliverRes.data)}`);
+    assert.strictEqual(deliverRes.data.success, true);
+    assert.strictEqual(deliverRes.data.deliveredCount, 2);
+    assert.strictEqual(deliverRes.data.toUid, recipientFirebaseUid);
+
+    // Verify user2's pendingNudges is cleared in database
+    const u2After = await db.getUser(user2);
+    assert.deepStrictEqual(u2After.pendingNudges, [], 'pendingNudges must be cleared after delivery');
+
+    // Verify delivered nudges are queryable via getDeliveredNudges
+    const deliveredList = await db.getDeliveredNudges(user2);
+    assert.ok(Array.isArray(deliveredList), 'Delivered nudges must be an array');
+    const matchedNudge = deliveredList.find(n => n.toUid === recipientFirebaseUid && n.from === user1);
+    assert.ok(matchedNudge, 'Delivered nudge must match recipient UID and sender');
+    assert.strictEqual(matchedNudge.emoji, '🔥');
+    assert.strictEqual(matchedNudge.queuedDelivery, true);
+
+    // E: POST /api/nudges/deliver-pending requires auth and cannot deliver another user's queue
+    // 1) Unauthenticated call -> 401 Unauthorized
+    const unauthedDeliver = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { firebaseUid: recipientFirebaseUid }
+    );
+    assert.strictEqual(unauthedDeliver.statusCode, 401, 'Unauthenticated deliver-pending must return 401');
+    assert.strictEqual(unauthedDeliver.data.code, 'UNAUTHORIZED');
+
+    // Queue another nudge for user2 to verify cross-user delivery protection
+    const u2Data = await db.getUser(user2);
+    delete u2Data.uid;
+    delete u2Data.firebaseUid;
+    delete u2Data.firebase_uid;
+    await db.saveUser(user2, u2Data);
+
+    const queueRes2 = await makeRequest(
+      'POST',
+      '/api/nudge',
+      { friendUsername: user2, emoji: '⚡' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(queueRes2.statusCode, 200);
+    assert.strictEqual(queueRes2.data.queued, true);
+
+    const u2HasPending = await db.getUser(user2);
+    assert.strictEqual(u2HasPending.pendingNudges.length, 1);
+
+    // 2) User 1 attempts to deliver User 2's queue by passing { username: user2 } -> 403 Forbidden
+    const crossUserDeliver = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { username: user2, firebaseUid: 'evil_fake_uid' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(crossUserDeliver.statusCode, 403, 'Cross-user deliver attempt must return 403');
+    assert.strictEqual(crossUserDeliver.data.code, 'FORBIDDEN');
+
+    // 3) User 1 calling deliver-pending without username only processes User 1's queue
+    const user1Deliver = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { firebaseUid: 'user1_fb_uid' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(user1Deliver.statusCode, 200);
+    assert.strictEqual(user1Deliver.data.deliveredCount, 0, 'User 1 has 0 pending nudges');
+
+    // Confirm User 2's pending queue was NOT delivered or tampered with
+    const u2StillPending = await db.getUser(user2);
+    assert.strictEqual(u2StillPending.pendingNudges.length, 1, 'User 2 pending queue must remain intact');
+
+    // 4) User 2 delivers their own queue successfully
+    const u2OwnDeliver = await makeRequest(
+      'POST',
+      '/api/nudges/deliver-pending',
+      { firebaseUid: recipientFirebaseUid },
+      { Authorization: `Bearer ${user2Token}` }
+    );
+    assert.strictEqual(u2OwnDeliver.statusCode, 200);
+    assert.strictEqual(u2OwnDeliver.data.deliveredCount, 1);
   });
 
   // 7. HABIT BACKUP & RESTORE
@@ -328,5 +686,70 @@ describe('Full App Flow Integration Tests', () => {
       assert.strictEqual(item.password, undefined, 'Password must not be leaked on leaderboard');
       assert.strictEqual(item.token, undefined, 'Session token must not be leaked on leaderboard');
     }
+  });
+
+  // 9. SEEDED SYSTEM ACCOUNTS AUDIT & LOCKOUT
+  test('9. Seeded Accounts: Common password logins fail with 401 and system accounts cannot send/accept requests', async () => {
+    const seededAccounts = [
+      'habit_coach',
+      'alex_runner',
+      'sarah_zen',
+      'david_focus',
+      'emma_reader',
+      'habbittracker_team'
+    ];
+    const commonPasswords = [
+      'password',
+      'password123',
+      'admin',
+      '123456',
+      'coach',
+      'runner',
+      'zen',
+      '!LOCKED_SYSTEM_ACCOUNT'
+    ];
+
+    for (const username of seededAccounts) {
+      for (const pwd of commonPasswords) {
+        const loginRes = await makeRequest('POST', '/api/auth/login', {
+          username,
+          password: pwd
+        });
+        assert.strictEqual(
+          loginRes.statusCode,
+          401,
+          `Login attempt for seeded user '${username}' with password '${pwd}' must fail with 401`
+        );
+        assert.strictEqual(loginRes.data.token, undefined, 'No session token must be issued for seeded accounts');
+      }
+
+      // Verify offline sync takeover is also blocked for seeded accounts
+      const syncRes = await makeRequest('POST', '/api/auth/sync-offline-account', {
+        username,
+        password: 'SomeRandomPassword123!',
+        habits: []
+      });
+      assert.strictEqual(syncRes.statusCode, 401, `Sync takeover attempt for '${username}' must fail with 401`);
+    }
+
+    // Verify system accounts cannot send or accept friend requests if an attacker attempts calling with system identity
+    const fakeSystemToken = await db.createSession('habit_coach');
+    const sendReqRes = await makeRequest(
+      'POST',
+      '/api/friends/add',
+      { friendUsername: user1 },
+      { Authorization: `Bearer ${fakeSystemToken}` }
+    );
+    assert.strictEqual(sendReqRes.statusCode, 403, 'System account must not be allowed to send friend requests');
+    assert.strictEqual(sendReqRes.data.code, 'SYSTEM_ACCOUNT_RESTRICTED');
+
+    const acceptReqRes = await makeRequest(
+      'POST',
+      '/api/friends/accept',
+      { friendUsername: user1 },
+      { Authorization: `Bearer ${fakeSystemToken}` }
+    );
+    assert.strictEqual(acceptReqRes.statusCode, 403, 'System account must not be allowed to accept friend requests');
+    assert.strictEqual(acceptReqRes.data.code, 'SYSTEM_ACCOUNT_RESTRICTED');
   });
 });

@@ -15,6 +15,35 @@ const crypto = require('crypto');
  *   (default / unset)          -> Auto-detects: uses Firestore if credentials/emulator exist, else local
  */
 
+function extractSafeFirebaseUid(obj, fallbackUsername = '') {
+  if (!obj) return null;
+  const raw = obj.firebase_uid || obj.firebaseUid || obj.uid || null;
+  if (!raw) return null;
+  const str = String(raw).trim();
+  const uname = String(obj.username || fallbackUsername || '').trim().toLowerCase();
+  if (!str || str.toLowerCase() === uname || str === 'null' || str === 'undefined') {
+    return null;
+  }
+  return str;
+}
+
+const SYSTEM_ACCOUNTS = new Set([
+  'habit_coach',
+  'alex_runner',
+  'sarah_zen',
+  'david_focus',
+  'emma_reader',
+  'habbittracker_team'
+]);
+
+function isSystemAccount(username, userObj = null) {
+  if (!username) return false;
+  const lower = String(username).toLowerCase().trim();
+  if (SYSTEM_ACCOUNTS.has(lower)) return true;
+  if (userObj && (userObj.isSystemAccount || userObj.role === 'system')) return true;
+  return false;
+}
+
 class DatabaseAdapter {
   constructor() {
     this.mode = 'async-local'; // 'firestore' or 'async-local'
@@ -27,6 +56,7 @@ class DatabaseAdapter {
       sessions: new Map(),
       backups: new Map(),
       messages: new Map(),
+      nudges: new Map(),
       data: new Map()
     };
     this.isInitialized = false;
@@ -298,7 +328,7 @@ class DatabaseAdapter {
         'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
         'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt']);
       const PRIVATE_FIELDS = new Set(['password', 'passwordHash', 'friends', 'friendRequests',
-        'role', 'isAdmin', 'sessions']);
+        'role', 'isAdmin', 'sessions', 'pendingNudges']);
 
       const publicData = { username: key };
       const privateData = {};
@@ -557,7 +587,7 @@ class DatabaseAdapter {
           highestStreak: (fObj.activity && fObj.activity.highestStreak) || 0,
           todayCompleted: (fObj.activity && fObj.activity.todayCompleted) || 0,
           todayTotal: (fObj.activity && fObj.activity.todayTotal) || 0,
-          uid: fObj.firebase_uid || fObj.firebaseUid || fObj.uid || '',
+          uid: extractSafeFirebaseUid(fObj, fName),
           isFriend: true
         });
       }
@@ -578,6 +608,10 @@ class DatabaseAdapter {
 
     if (!targetUser) {
       throw new Error(`User '${friendUsername}' was not found.`);
+    }
+
+    if (isSystemAccount(target, targetUser)) {
+      throw new Error(`Cannot send friend request to '${friendUsername}'. System and community accounts do not accept friend requests.`);
     }
 
     currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
@@ -607,11 +641,55 @@ class DatabaseAdapter {
         requests.push({
           username: fObj.username || fName,
           fullName: fObj.fullName || fObj.username || fName,
-          photo: fObj.photo || ''
+          photo: fObj.photo || '',
+          uid: extractSafeFirebaseUid(fObj, fName)
         });
       }
     }
     return requests;
+  }
+
+  async getOutgoingFriendRequests(username) {
+    if (!username) return [];
+    const curr = username.toLowerCase().trim();
+    const outgoing = [];
+
+    if (this.mode === 'firestore') {
+      try {
+        const snap = await this.firestore.collection('_private')
+          .where('friendRequests', 'array-contains', curr)
+          .get();
+        for (const doc of snap.docs) {
+          const targetUname = doc.id;
+          const targetUser = await this.getUser(targetUname);
+          if (targetUser) {
+            outgoing.push({
+              username: targetUser.username || targetUname,
+              fullName: targetUser.fullName || targetUser.username || targetUname,
+              photo: targetUser.photo || '',
+              uid: extractSafeFirebaseUid(targetUser, targetUname)
+            });
+          }
+        }
+      } catch (e) {
+        // Index not available or query fallback
+      }
+      return outgoing;
+    }
+
+    for (const [uname, uObj] of this.memoryCache.users.entries()) {
+      if (uname === curr) continue;
+      const reqs = Array.isArray(uObj.friendRequests) ? uObj.friendRequests : [];
+      if (reqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === curr)) {
+        outgoing.push({
+          username: uObj.username || uname,
+          fullName: uObj.fullName || uObj.username || uname,
+          photo: uObj.photo || '',
+          uid: extractSafeFirebaseUid(uObj, uname)
+        });
+      }
+    }
+    return outgoing;
   }
 
   async acceptFriendRequest(currentUsername, friendUsername) {
@@ -706,6 +784,71 @@ class DatabaseAdapter {
     const currentUser = await this.getUser(curr);
     if (!currentUser || !Array.isArray(currentUser.friends)) return false;
     return currentUser.friends.some(f => f.toLowerCase() === target);
+  }
+
+  async deliverPendingNudges(username, uid) {
+    if (!username || !uid) return 0;
+    const key = username.toLowerCase().trim();
+    const user = await this.getUser(key);
+    if (!user) return 0;
+
+    const pending = Array.isArray(user.pendingNudges) ? [...user.pendingNudges] : [];
+    if (pending.length === 0) return 0;
+
+    const cleanUid = String(uid).trim();
+
+    if (this.mode === 'firestore' && this.firestore) {
+      const batch = this.firestore.batch();
+      for (const nudge of pending) {
+        const nudgeRef = this.firestore.collection('nudges').doc();
+        batch.set(nudgeRef, {
+          from: nudge.from || 'friend',
+          fromUsername: nudge.from || 'friend',
+          to: key,
+          toUid: cleanUid,
+          emoji: nudge.emoji || '🔥',
+          timestamp: nudge.timestamp || new Date().toISOString(),
+          read: false,
+          queuedDelivery: true
+        });
+      }
+      await batch.commit();
+    } else {
+      if (!this.memoryCache.nudges) {
+        this.memoryCache.nudges = new Map();
+      }
+      const existing = this.memoryCache.nudges.get(key) || [];
+      const newDelivered = pending.map(nudge => ({
+        from: nudge.from || 'friend',
+        fromUsername: nudge.from || 'friend',
+        to: key,
+        toUid: cleanUid,
+        emoji: nudge.emoji || '🔥',
+        timestamp: nudge.timestamp || new Date().toISOString(),
+        read: false,
+        queuedDelivery: true
+      }));
+      this.memoryCache.nudges.set(key, [...existing, ...newDelivered]);
+    }
+
+    // Clear pendingNudges and record the linked uid
+    user.pendingNudges = [];
+    user.uid = cleanUid;
+    user.firebaseUid = cleanUid;
+    user.firebase_uid = cleanUid;
+    await this.saveUser(key, user);
+    return pending.length;
+  }
+
+  async getDeliveredNudges(username) {
+    const key = username.toLowerCase().trim();
+    if (this.mode === 'firestore' && this.firestore) {
+      const snap = await this.firestore.collection('nudges').where('to', '==', key).get();
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      return list;
+    }
+    return (this.memoryCache.nudges && this.memoryCache.nudges.get(key)) || [];
   }
 
   async getFriendProfile(currentUsername, targetUsername) {
@@ -849,21 +992,27 @@ class DatabaseAdapter {
     const q = query.toLowerCase().trim();
     const curr = (currentUsername || '').toLowerCase().trim();
     const results = [];
+    const maxResults = Math.min(Math.max(1, limit), 20);
 
     if (this.mode === 'firestore') {
-      const snap = await this.firestore.collection('users')
-        .where('username', '>=', q)
-        .where('username', '<=', q + '\uf8ff')
-        .limit(limit)
-        .get();
-
+      const snap = await this.firestore.collection('users').get();
       snap.forEach(doc => {
-        const u = doc.data();
-        if (u.username.toLowerCase() !== curr) {
+        if (results.length >= maxResults) return;
+        const u = doc.data() || {};
+        const uname = (u.username || doc.id || '').toLowerCase();
+        if (uname === curr) return;
+        if (isSystemAccount(uname, u)) return;
+
+        const matchUsername = uname.includes(q);
+        const matchFullName = u.fullName && u.fullName.toLowerCase().includes(q);
+        const matchEmail = u.email && u.email.toLowerCase().trim() === q;
+
+        if (matchUsername || matchFullName || matchEmail) {
           results.push({
-            username: u.username,
-            fullName: u.fullName || u.username,
-            photo: u.photo || ''
+            username: u.username || doc.id,
+            fullName: u.fullName || u.username || doc.id,
+            photo: u.photo || '',
+            uid: extractSafeFirebaseUid(u, doc.id)
           });
         }
       });
@@ -873,18 +1022,20 @@ class DatabaseAdapter {
     let count = 0;
     for (const [uname, uObj] of this.memoryCache.users.entries()) {
       if (uname === curr) continue;
+      if (isSystemAccount(uname, uObj)) continue;
       const matchUsername = uname.includes(q);
       const matchFullName = uObj.fullName && uObj.fullName.toLowerCase().includes(q);
-      const matchEmail = uObj.email && uObj.email.toLowerCase().includes(q);
+      const matchEmail = uObj.email && uObj.email.toLowerCase().trim() === q;
 
       if (matchUsername || matchFullName || matchEmail) {
         results.push({
           username: uObj.username || uname,
           fullName: uObj.fullName || uObj.username || uname,
-          photo: uObj.photo || ''
+          photo: uObj.photo || '',
+          uid: extractSafeFirebaseUid(uObj, uname)
         });
         count++;
-        if (count >= limit) break;
+        if (count >= maxResults) break;
       }
     }
     return results;

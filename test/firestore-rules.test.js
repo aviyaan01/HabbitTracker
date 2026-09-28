@@ -355,7 +355,7 @@ describe('Firestore Security Rules Unit Tests', () => {
     // password, friends, friendRequests (private) + fullName, plan (public)
     const PRIVATE_FIELDS = new Set([
       'password', 'passwordHash', 'friends', 'friendRequests',
-      'role', 'isAdmin', 'sessions'
+      'role', 'isAdmin', 'sessions', 'pendingNudges'
     ]);
 
     const sampleDbJsonUser = {
@@ -372,6 +372,7 @@ describe('Firestore Security Rules Unit Tests', () => {
       passwordHash: '$2b$12$hashedPasswordValueHere',
       friends: ['alice', 'bob'],
       friendRequests: ['charlie'],
+      pendingNudges: [{ from: 'alice', emoji: '🔥', timestamp: new Date().toISOString() }],
       createdAt: new Date().toISOString()
     };
 
@@ -404,7 +405,7 @@ describe('Firestore Security Rules Unit Tests', () => {
       const privData = privSnap.data();
 
       // Assert /users has NO private keys
-      const forbiddenInPublic = ['password', 'passwordHash', 'friends', 'friendRequests', 'role', 'isAdmin', 'sessions'];
+      const forbiddenInPublic = ['password', 'passwordHash', 'friends', 'friendRequests', 'role', 'isAdmin', 'sessions', 'pendingNudges'];
       for (const key of forbiddenInPublic) {
         assert.ok(!(key in pubData), `/users/migrated_user must NOT contain '${key}' (got: ${JSON.stringify(pubData[key])})`);
       }
@@ -420,10 +421,62 @@ describe('Firestore Security Rules Unit Tests', () => {
       assert.ok('friends' in privData, '/_private must contain friends');
       assert.deepStrictEqual(privData.friends, ['alice', 'bob']);
       assert.deepStrictEqual(privData.friendRequests, ['charlie']);
+      assert.ok('pendingNudges' in privData, '/_private must contain pendingNudges');
+      assert.strictEqual(privData.pendingNudges.length, 1);
     });
 
     // Confirm client CANNOT read /_private even after migration
     const aliceDb = testEnv.authenticatedContext('migrated_uid').firestore();
     await assertFails(aliceDb.collection('_private').doc('migrated_user').get());
+  });
+
+  // ----------------------------------------------------------------
+  // 12. pendingNudges Privacy & Client Write Denial:
+  //     pendingNudges ends up in /_private and never in public /users.
+  //     Client cannot read /_private and cannot inject pendingNudges into /users.
+  // ----------------------------------------------------------------
+  test('12. pendingNudges privacy: stored in /_private, excluded from /users, unreadable and unwritable by clients', async () => {
+    const testUsername = 'privacy_test_user';
+    const testUid = 'privacy_test_uid';
+
+    // Seed user via Admin SDK with public fields and private pendingNudges
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(testUsername).set({
+        username: testUsername,
+        fullName: 'Privacy Tester',
+        plan: 'free',
+        uid: testUid
+      });
+      await ctx.firestore().collection('_private').doc(testUsername).set({
+        pendingNudges: [
+          { from: 'alice', emoji: '🔥', timestamp: new Date().toISOString() }
+        ]
+      });
+    });
+
+    const clientDb = testEnv.authenticatedContext(testUid).firestore();
+    const otherClientDb = testEnv.authenticatedContext('other_attacker_uid').firestore();
+
+    // 1. Client reading their own /users doc receives public data with NO pendingNudges
+    const ownUserDoc = await clientDb.collection('users').doc(testUsername).get();
+    assert.ok(ownUserDoc.exists);
+    assert.strictEqual('pendingNudges' in ownUserDoc.data(), false, 'Public /users doc must never contain pendingNudges');
+
+    // 2. Client cannot read /_private doc (permission denied)
+    await assertFails(clientDb.collection('_private').doc(testUsername).get());
+
+    // 3. Other client cannot read /_private doc either
+    await assertFails(otherClientDb.collection('_private').doc(testUsername).get());
+
+    // 4. Client cannot write or update pendingNudges into public /users doc
+    await assertFails(clientDb.collection('users').doc(testUsername).update({
+      pendingNudges: [{ from: 'hacker', emoji: '💀' }]
+    }));
+
+    await assertFails(clientDb.collection('users').doc('new_user_attempt').set({
+      username: 'new_user_attempt',
+      uid: testUid,
+      pendingNudges: [{ from: 'hacker', emoji: '💀' }]
+    }));
   });
 });

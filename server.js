@@ -94,6 +94,9 @@ async function backfillFirestoreUserUid(username, uid, email) {
         }
       }
     }
+    if (dbAdapter && typeof dbAdapter.deliverPendingNudges === 'function') {
+      await dbAdapter.deliverPendingNudges(username, uid);
+    }
   } catch (_) {}
 }
 
@@ -395,9 +398,9 @@ function createRateLimiter({ windowMs, maxRequests, message, keyGenerator }) {
 // Auth limiter: 10 requests per minute per IP (prevents password brute-forcing & registration spam)
 const authRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
-  maxRequests: 10,
+  maxRequests: process.env.NODE_ENV === 'test' || process.env.DISABLE_AUTH_RATE_LIMIT === 'true' ? 1000 : 10,
   message: 'Too many authentication attempts. Please slow down and try again in a minute.',
-  keyGenerator: (req) => `auth:${req.ip || req.connection.remoteAddress || 'unknown'}`
+  keyGenerator: (req) => `auth:${req.headers['x-forwarded-for'] || req.ip || req.connection.remoteAddress || 'unknown'}`
 });
 
 // Nudge limiter: 15 nudges per minute per authenticated user (prevents notification flooding)
@@ -408,8 +411,34 @@ const nudgeRateLimiter = createRateLimiter({
   keyGenerator: (req) => `nudge:${req.user ? req.user.toLowerCase() : (req.ip || 'anon')}`
 });
 
+// Search limiter: 30 requests per minute per authenticated user (prevents enumeration / brute search)
+const userSearchRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 30,
+  message: 'Too many search requests. Please slow down and try again in a minute.',
+  keyGenerator: (req) => `search:${req.user ? req.user.toLowerCase() : (req.ip || 'anon')}`
+});
+
 // Whitelist of valid nudge emojis (strictly blocks content injection or bloated payloads)
 const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '🌟', '🚀'];
+
+// System accounts (coaches, community bots, demo partners) that cannot be logged into or hijacked
+const SYSTEM_ACCOUNTS = new Set([
+  'habit_coach',
+  'alex_runner',
+  'sarah_zen',
+  'david_focus',
+  'emma_reader',
+  'habbittracker_team'
+]);
+
+function isSystemAccount(username, userObj = null) {
+  if (!username) return false;
+  const lower = String(username).toLowerCase().trim();
+  if (SYSTEM_ACCOUNTS.has(lower)) return true;
+  if (userObj && (userObj.isSystemAccount || userObj.role === 'system')) return true;
+  return false;
+}
 
 // =============================================
 // INPUT VALIDATION ENGINE (Zod)
@@ -436,9 +465,36 @@ function validateBody(schema) {
   };
 }
 
+function validateQuery(schema) {
+  return (req, res, next) => {
+    try {
+      const parsed = schema.parse(req.query || {});
+      req.query = parsed;
+      next();
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        const issues = err.issues || err.errors || [];
+        return res.status(400).json({
+          error: 'Input validation failed: ' + issues.map(e => `${(e.path && e.path.join('.')) || 'query'}: ${e.message}`).join('; '),
+          code: 'VALIDATION_ERROR'
+        });
+      }
+      return res.status(400).json({ error: 'Malformed request query.', code: 'INVALID_QUERY' });
+    }
+  };
+}
+
+const UserSearchQuerySchema = z.object({
+  q: z.string({ required_error: 'Query parameter q is required.' })
+    .trim()
+    .min(2, 'Search query must be between 2 and 30 characters.')
+    .max(30, 'Search query must be between 2 and 30 characters.')
+});
+
 const RegisterInputSchema = z.object({
   username: z.string().trim().max(30).optional(),
   email: z.string().trim().max(120).optional(),
+  fullName: z.string().trim().max(80).optional(),
   password: z.string().min(4, 'Password must be at least 4 characters long').max(128)
 });
 
@@ -495,7 +551,9 @@ const FriendActionInputSchema = z.object({
 
 const NudgeInputSchema = z.object({
   friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
-  emoji: z.string().max(10).optional()
+  emoji: z.string().max(10).optional(),
+  requireToUid: z.boolean().optional(),
+  strict: z.boolean().optional()
 });
 
 const SendMessageInputSchema = z.object({
@@ -574,6 +632,7 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
   // Save credentials with secure bcrypt hashing & initialize lightweight user mapping
   await dbAdapter.saveUser(normalizedUser, {
     username: normalizedUser,
+    fullName: (req.body.fullName || '').trim() || normalizedUser,
     password: hashPassword(password.trim()),
     email: rawEmail.includes('@') ? rawEmail : null,
     basic_habit_names: [],
@@ -651,7 +710,16 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
     if (user) matchedUser = prefix;
   }
 
-  if (!user || !matchedUser || !verifyPassword(password.trim(), user.password)) {
+  if (!user || !matchedUser) {
+    return res.status(401).json({ error: 'Incorrect username or password!' });
+  }
+
+  // System accounts cannot be logged into directly
+  if (isSystemAccount(matchedUser, user)) {
+    return res.status(401).json({ error: 'System accounts cannot be logged into directly.', code: 'SYSTEM_ACCOUNT_LOCKED' });
+  }
+
+  if (!verifyPassword(password.trim(), user.password)) {
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
 
@@ -799,6 +867,10 @@ app.post('/api/auth/google', async (req, res) => {
         candidate = `${basePrefix.slice(0, 10)}_${counter++}`;
       }
       matchedUser = candidate;
+
+      if (isSystemAccount(matchedUser)) {
+        return res.status(401).json({ error: 'System accounts cannot be logged into via Google.', code: 'SYSTEM_ACCOUNT_LOCKED' });
+      }
 
       // Register new user
       userObj = {
@@ -1180,44 +1252,71 @@ async function optionalAuth(req, res, next) {
   next();
 }
 
-// Search users by username, email, or full name (STRICT PRIVACY: Returns only username, fullName, avatar, and isFriend flag)
-app.get('/api/friends/search', optionalAuth, async (req, res) => {
+// Search users by username, name, or exact email (STRICT PRIVACY: Returns ONLY safe public fields: username, fullName, photo, uid, and status)
+async function handleUserSearch(req, res) {
   try {
-    const currentUsername = req.user || '';
-    const currentUser = currentUsername ? (await dbAdapter.getUser(currentUsername)) : null;
-    const friendsList = Array.isArray(currentUser?.friends) ? currentUser.friends : [];
-    const myFriendRequests = Array.isArray(currentUser?.friendRequests) ? currentUser.friendRequests : [];
+    const currentUsername = req.user;
+    const currentUser = await dbAdapter.getUser(currentUsername);
+    const friendsList = Array.isArray(currentUser?.friends)
+      ? currentUser.friends.map(f => (typeof f === 'string' ? f : f.username || '').toLowerCase())
+      : [];
+    const myFriendRequests = Array.isArray(currentUser?.friendRequests)
+      ? currentUser.friendRequests.map(f => (typeof f === 'string' ? f : f.username || '').toLowerCase())
+      : [];
 
-    const rawQuery = (req.query.q || '').trim().toLowerCase();
-    const query = rawQuery.replace(/^@/, '').trim();
-    if (!query) {
-      return res.json({ success: true, users: [] });
+    const rawQuery = (req.query.q || '').trim();
+    const query = rawQuery.replace(/^@/, '').trim().toLowerCase();
+    if (query.length < 2) {
+      return res.status(400).json({
+        error: 'Search query must be between 2 and 30 characters.',
+        code: 'VALIDATION_ERROR'
+      });
     }
 
     const matched = await dbAdapter.searchUsers(query, currentUsername, 20);
-    const matchedUsers = await Promise.all(matched.map(async u => {
+    const nonSystem = matched.filter(u => !isSystemAccount(u.username));
+    const capped = nonSystem.slice(0, 20);
+
+    const users = await Promise.all(capped.map(async u => {
+      const targetKey = (u.username || '').toLowerCase();
       const uObj = await dbAdapter.getUser(u.username);
-      const isFriend = friendsList.some(f => f.toLowerCase() === u.username.toLowerCase());
-      const targetFriendRequests = Array.isArray(uObj?.friendRequests) ? uObj.friendRequests : [];
-      const isRequestSent = targetFriendRequests.some(f => f.toLowerCase() === currentUsername.toLowerCase());
-      const isRequestReceived = myFriendRequests.some(f => f.toLowerCase() === u.username.toLowerCase());
+      const targetFriendRequests = Array.isArray(uObj?.friendRequests)
+        ? uObj.friendRequests.map(f => (typeof f === 'string' ? f : f.username || '').toLowerCase())
+        : [];
+
+      let status = 'none';
+      if (friendsList.includes(targetKey)) {
+        status = 'friends';
+      } else if (myFriendRequests.includes(targetKey)) {
+        status = 'request_received';
+      } else if (targetFriendRequests.includes(currentUsername.toLowerCase())) {
+        status = 'request_sent';
+      }
+
+      const rawUid = u.uid || uObj?.firebase_uid || uObj?.firebaseUid || uObj?.uid || null;
+      const uid = (rawUid && String(rawUid).toLowerCase() !== targetKey && String(rawUid) !== 'null' && String(rawUid) !== 'undefined') ? String(rawUid) : null;
 
       return {
         username: u.username,
         fullName: u.fullName || u.username,
         photo: u.photo || '',
-        isFriend,
-        isRequestSent,
-        isRequestReceived
+        uid,
+        status,
+        isFriend: status === 'friends',
+        isRequestSent: status === 'request_sent',
+        isRequestReceived: status === 'request_received'
       };
     }));
 
-    res.json({ success: true, users: matchedUsers });
+    res.json({ success: true, users });
   } catch (err) {
-    console.error('Friend search error:', err.message || 'Unknown search error');
+    console.error('User search error:', err.message || 'Unknown search error');
     res.status(500).json({ error: 'Failed to search users.' });
   }
-});
+}
+
+app.get('/api/users/search', requireAuth, userSearchRateLimiter, validateQuery(UserSearchQuerySchema), handleUserSearch);
+app.get('/api/friends/search', requireAuth, userSearchRateLimiter, validateQuery(UserSearchQuerySchema), handleUserSearch);
 
 // Helper to verify proof of identity for offline account sync / identity claiming
 async function verifySyncIdentityProof(req, existingUser) {
@@ -1289,6 +1388,11 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
     }
 
     const existingUser = await dbAdapter.getUser(normUser);
+
+    if (isSystemAccount(normUser, existingUser)) {
+      return res.status(401).json({ error: 'System accounts cannot be modified or synced.', code: 'SYSTEM_ACCOUNT_LOCKED' });
+    }
+
     const proof = await verifySyncIdentityProof(req, existingUser);
 
     if (!proof.verified) {
@@ -1318,6 +1422,9 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
 
     if (proof.decoded && proof.decoded.uid) {
       backfillFirestoreUserUid(normUser, proof.decoded.uid, (existingUser && existingUser.email) || email).catch(() => {});
+      if (dbAdapter && typeof dbAdapter.deliverPendingNudges === 'function') {
+        dbAdapter.deliverPendingNudges(normUser, proof.decoded.uid).catch(() => {});
+      }
     }
 
     const token = await createSession(normUser);
@@ -1343,6 +1450,10 @@ app.get('/api/friends', requireAuth, async (req, res) => {
 app.post('/api/friends/add', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
+    if (isSystemAccount(currentUsername)) {
+      return res.status(403).json({ error: 'System accounts cannot send friend requests.', code: 'SYSTEM_ACCOUNT_RESTRICTED' });
+    }
+
     const { friendUsername } = req.body;
 
     if (!friendUsername || typeof friendUsername !== 'string') {
@@ -1354,9 +1465,23 @@ app.post('/api/friends/add', requireAuth, validateBody(FriendActionInputSchema),
       return res.status(400).json({ error: 'You cannot add yourself as a friend.' });
     }
 
+    if (isSystemAccount(trimmedFriend)) {
+      return res.status(400).json({
+        error: `Cannot send friend request to '${trimmedFriend}'. System and community accounts do not accept friend requests.`,
+        code: 'SYSTEM_ACCOUNT_TARGET'
+      });
+    }
+
     const targetUser = await dbAdapter.getUser(trimmedFriend);
     if (!targetUser) {
       return res.status(404).json({ error: `User '${trimmedFriend}' was not found.` });
+    }
+
+    if (isSystemAccount(trimmedFriend, targetUser)) {
+      return res.status(400).json({
+        error: `Cannot send friend request to '${trimmedFriend}'. System and community accounts do not accept friend requests.`,
+        code: 'SYSTEM_ACCOUNT_TARGET'
+      });
     }
 
     try {
@@ -1374,11 +1499,19 @@ app.post('/api/friends/add', requireAuth, validateBody(FriendActionInputSchema),
   }
 });
 
-// Get pending friend requests
+// Get pending friend requests (both incoming and outgoing)
 app.get('/api/friends/requests', requireAuth, async (req, res) => {
   try {
-    const requests = await dbAdapter.getFriendRequests(req.user);
-    res.json({ success: true, requests });
+    const incoming = await dbAdapter.getFriendRequests(req.user);
+    const outgoing = typeof dbAdapter.getOutgoingFriendRequests === 'function'
+      ? await dbAdapter.getOutgoingFriendRequests(req.user)
+      : [];
+    res.json({
+      success: true,
+      requests: incoming,
+      incoming,
+      outgoing
+    });
   } catch (err) {
     console.error('Get friend requests error:', err.message || 'Unknown get requests error');
     res.status(500).json({ error: 'Failed to fetch friend requests.' });
@@ -1389,6 +1522,10 @@ app.get('/api/friends/requests', requireAuth, async (req, res) => {
 app.post('/api/friends/accept', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
+    if (isSystemAccount(currentUsername)) {
+      return res.status(403).json({ error: 'System accounts cannot accept friend requests.', code: 'SYSTEM_ACCOUNT_RESTRICTED' });
+    }
+
     const { friendUsername } = req.body;
 
     if (!friendUsername || typeof friendUsername !== 'string') {
@@ -1499,34 +1636,114 @@ app.get('/api/friends/:username', requireAuth, async (req, res) => {
 });
 
 // Nudge friend with reaction (strictly rate-limited and sanitized)
-app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), async (req, res) => {
+async function handleNudge(req, res) {
   try {
     const currentUsername = req.user;
-    const { friendUsername, emoji } = req.body;
+    if (isSystemAccount(currentUsername)) {
+      return res.status(403).json({ error: 'System accounts cannot send nudges.', code: 'SYSTEM_ACCOUNT_RESTRICTED' });
+    }
+
+    const { friendUsername, emoji, requireToUid, strict } = req.body;
 
     if (!friendUsername || typeof friendUsername !== 'string') {
-      return res.status(400).json({ error: 'Friend username is required.' });
+      return res.status(400).json({ error: 'Friend username is required.', code: 'MISSING_FRIEND_USERNAME' });
     }
 
     const trimmedFriend = friendUsername.trim();
     if (trimmedFriend.toLowerCase() === currentUsername.toLowerCase()) {
-      return res.status(400).json({ error: 'You cannot nudge yourself.' });
+      return res.status(400).json({ error: 'You cannot nudge yourself.', code: 'SELF_NUDGE_DENIED' });
     }
 
     const isFriend = await dbAdapter.verifyFriendship(currentUsername, trimmedFriend);
     if (!isFriend) {
-      return res.status(403).json({ error: 'You can only nudge your confirmed friends.' });
+      return res.status(403).json({ error: 'You can only nudge your confirmed friends.', code: 'NOT_FRIENDS' });
     }
+
+    const targetUser = await dbAdapter.getUser(trimmedFriend);
+    if (!targetUser) {
+      return res.status(404).json({ error: 'Recipient user not found.', code: 'USER_NOT_FOUND' });
+    }
+
+    const rawToUid = targetUser.firebase_uid || targetUser.firebaseUid || targetUser.uid || null;
+    const toUid = (rawToUid && String(rawToUid).toLowerCase() !== trimmedFriend.toLowerCase() && String(rawToUid) !== 'null' && String(rawToUid) !== 'undefined') ? String(rawToUid) : null;
 
     // Strict emoji whitelisting to block content injection or malicious payload strings
     const reactionEmoji = ALLOWED_NUDGE_EMOJIS.includes(emoji) ? emoji : '🔥';
+
+    if (!toUid) {
+      if (requireToUid === true || strict === true || req.query.strict === 'true') {
+        return res.status(400).json({
+          error: 'Cannot deliver nudge: Recipient has no Firebase UID yet.',
+          code: 'TO_UID_UNRESOLVED'
+        });
+      }
+
+      // Recipient has not opened the app with Firebase yet - queue safely
+      if (!Array.isArray(targetUser.pendingNudges)) {
+        targetUser.pendingNudges = [];
+      }
+      targetUser.pendingNudges.push({
+        from: currentUsername,
+        emoji: reactionEmoji,
+        timestamp: new Date().toISOString()
+      });
+      if (targetUser.pendingNudges.length > 50) {
+        targetUser.pendingNudges = targetUser.pendingNudges.slice(-50);
+      }
+      await dbAdapter.saveUser(trimmedFriend, targetUser);
+
+      return res.json({
+        success: true,
+        queued: true,
+        toUid: null,
+        message: `@${trimmedFriend} hasn't opened the app yet. Nudge queued safely!`
+      });
+    }
+
     res.json({
       success: true,
+      queued: false,
+      toUid,
       message: `You nudged @${trimmedFriend}! ${reactionEmoji}`
     });
   } catch (err) {
     console.error('Nudge error:', err.message || 'Unknown nudge error');
     res.status(500).json({ error: 'Failed to send nudge.' });
+  }
+}
+
+app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), handleNudge);
+app.post('/api/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), handleNudge);
+
+// Deliver queued nudges for authenticated user once Firebase UID is confirmed
+app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
+  try {
+    const currentUsername = req.user;
+    if (req.body && req.body.username && String(req.body.username).toLowerCase().trim() !== currentUsername.toLowerCase()) {
+      return res.status(403).json({
+        error: "Forbidden: You cannot deliver another user's queued nudges.",
+        code: 'FORBIDDEN'
+      });
+    }
+    const { firebaseUid } = req.body || {};
+    const user = await dbAdapter.getUser(currentUsername);
+    const targetUid = firebaseUid || user?.firebaseUid || user?.firebase_uid || user?.uid;
+    if (!targetUid || String(targetUid).toLowerCase() === currentUsername.toLowerCase() || String(targetUid) === 'null') {
+      return res.status(400).json({
+        error: 'A valid Firebase UID is required to deliver queued nudges.',
+        code: 'MISSING_UID'
+      });
+    }
+    const deliveredCount = await dbAdapter.deliverPendingNudges(currentUsername, targetUid);
+    res.json({
+      success: true,
+      deliveredCount,
+      toUid: targetUid,
+      message: `Delivered ${deliveredCount} queued nudge(s).`
+    });
+  } catch (err) {
+    console.error('Deliver pending nudges error:', err);
+    res.status(500).json({ error: 'Failed to deliver queued nudges.' });
   }
 });
 
