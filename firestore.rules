@@ -3,56 +3,165 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions for data validation & security
+    // ==========================================================================
+    // HELPER FUNCTIONS
+    // ==========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    // Owner check: doc keyed by username, uid field must match auth.uid
+    function isOwner(userId) {
+      return isAuthenticated() && (
+        request.auth.uid == userId ||
+        (resource != null && resource.data.keys().hasAny(['uid']) && resource.data.uid == request.auth.uid) ||
+        (resource == null && request.resource.data.keys().hasAny(['uid']) && request.resource.data.uid == request.auth.uid)
+      );
+    }
+
     function isValidUsername(name) {
       return name is string && name.size() >= 3 && name.size() <= 30;
     }
 
+    // isSafeString: safe for fields that may be absent on the document.
+    // Always pass request.resource.data.get('field', null) — never .field directly.
     function isSafeString(val, maxLen) {
       return val == null || (val is string && val.size() <= maxLen);
     }
 
-    // ========================================================
-    // USERS COLLECTION
-    // Scoped user profiles for friend search, streak tracking & sync
-    // ========================================================
+    // ────────────────────────────────────────────────────────────────────────
+    // PRIVILEGE-ESCALATION PROTECTION
+    //
+    // Fields the CLIENT is NEVER allowed to write (server-only, Admin SDK only):
+    //   uid, plan, points, friends, friendRequests, passwordHash, password,
+    //   role, isAdmin, sessions, firebaseUid, firebase_uid, email (on update),
+    //   activity (streaks/completion owned by sync endpoint, not raw client write)
+    //
+    // Fields the CLIENT MAY write on its own profile:
+    //   fullName, photo, bloodGroup (profile updates)
+    //   basic_habit_names, habits, habitHistory, activity (via /api/sync only)
+    //
+    // On CREATE the client must provide uid (verified above via isOwner),
+    //   but must NOT send server-only fields.
+    // ────────────────────────────────────────────────────────────────────────
+
+    // Server-only keys that a client must never supply in a CREATE
+    function hasNoPrivilegedCreateKeys() {
+      let privileged = ['plan', 'points', 'friends', 'friendRequests',
+                        'passwordHash', 'password', 'role', 'isAdmin',
+                        'sessions', 'firebaseUid', 'firebase_uid'];
+      return !request.resource.data.keys().hasAny(privileged);
+    }
+
+    // On UPDATE the diff must touch only genuinely client-editable keys
+    function onlyClientEditableKeys() {
+      let allowed = ['fullName', 'photo', 'bloodGroup',
+                     'basic_habit_names', 'habits', 'activity', 'habitHistory',
+                     'updatedAt'];
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
+    }
+
+    // ==========================================================================
+    // USERS COLLECTION — public (client-visible) profile fields only
+    // ==========================================================================
     match /users/{userId} {
-      // Allow reading user profiles for friend discovery & social leaderboards
-      allow read: if true;
 
-      // Allow creating or updating user document with strict schema constraints
-      allow create, update: if isValidUsername(userId)
-        && isSafeString(request.resource.data.fullName, 80)
-        && isSafeString(request.resource.data.email, 120)
-        && isSafeString(request.resource.data.photo, 50000)
-        && isSafeString(request.resource.data.bloodGroup, 10);
+      // Owner reads own profile
+      allow read: if isOwner(userId);
 
-      // Permanent account deletion is strictly processed via authenticated backend API
+      // Owner creates their own profile document.
+      // Doc must carry uid == auth.uid; privileged fields banned.
+      allow create: if isOwner(userId)
+        && (request.auth.uid == userId ||
+            (request.resource.data.keys().hasAny(['uid']) &&
+             request.resource.data.uid == request.auth.uid))
+        && isValidUsername(userId)
+        && isSafeString(request.resource.data.get('fullName', null), 80)
+        && isSafeString(request.resource.data.get('email', null), 120)
+        && isSafeString(request.resource.data.get('photo', null), 500000)
+        && isSafeString(request.resource.data.get('bloodGroup', null), 10)
+        && hasNoPrivilegedCreateKeys();
+
+      // Owner updates ONLY the explicitly whitelisted client fields.
+      // uid is immutable (cannot be changed after create).
+      allow update: if isOwner(userId)
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && isValidUsername(userId)
+        && isSafeString(request.resource.data.get('fullName', null), 80)
+        && isSafeString(request.resource.data.get('photo', null), 500000)
+        && isSafeString(request.resource.data.get('bloodGroup', null), 10)
+        && onlyClientEditableKeys();
+
+      // Client deletion strictly denied (backend Admin SDK only)
       allow delete: if false;
     }
 
-    // ========================================================
-    // NUDGES COLLECTION
-    // Real-time accountability nudges between friends
-    // ========================================================
-    match /nudges/{nudgeId} {
-      // Allow reading nudges so clients can receive real-time incoming pings
-      allow read: if true;
+    // ==========================================================================
+    // _PRIVATE COLLECTION — server-only data (passwords, sessions, friend lists)
+    // Client has ZERO access. Written only via Admin SDK.
+    // ==========================================================================
+    match /_private/{userId} {
+      allow read, write: if false;
+    }
 
-      // Allow sending nudges with strict field, type, and size constraints
-      allow create: if request.resource.data.keys().hasAll(['from', 'to', 'emoji'])
-        && isValidUsername(request.resource.data.from)
-        && isValidUsername(request.resource.data.to)
+    // ==========================================================================
+    // SESSIONS COLLECTION — server-only
+    // Tokens are stored as SHA-256 hashes; clients cannot read them.
+    // ==========================================================================
+    match /sessions/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    // ==========================================================================
+    // BACKUPS COLLECTION — owner read-only, server writes
+    // ==========================================================================
+    match /backups/{userId} {
+      // Only the owner may read their own backup
+      allow read: if isAuthenticated() &&
+        resource != null &&
+        resource.data.keys().hasAny(['uid']) &&
+        resource.data.uid == request.auth.uid;
+
+      // Client may not write backup directly (backend API owns this)
+      allow write: if false;
+    }
+
+    // ==========================================================================
+    // NUDGES COLLECTION
+    // ==========================================================================
+    match /nudges/{nudgeId} {
+      // Only the intended recipient can read their nudge
+      allow read: if isAuthenticated() && (
+        (resource.data.keys().hasAny(['toUid']) && resource.data.toUid == request.auth.uid) ||
+        resource.data.to == request.auth.uid
+      );
+
+      // Only authenticated sender; from == auth.uid; no self-nudge; field types enforced
+      allow create: if isAuthenticated()
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.from != request.resource.data.to
+        && request.resource.data.from != request.resource.data.toUid
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.keys().hasAll(['from', 'to', 'toUid', 'emoji'])
+        && request.resource.data.from is string
+        && request.resource.data.from.size() <= 128
+        && request.resource.data.to is string
+        && request.resource.data.to.size() <= 128
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid.size() <= 128
         && request.resource.data.emoji is string
         && request.resource.data.emoji.size() <= 10;
 
-      // Nudges are immutable once sent (cannot be modified or deleted by clients)
+      // Nudges are immutable once created
       allow update, delete: if false;
     }
 
-    // ========================================================
-    // DEFAULT CATCH-ALL: DENY ACCESS TO ALL OTHER DOCUMENTS
-    // ========================================================
+    // ==========================================================================
+    // DEFAULT CATCH-ALL: DENY EVERYTHING ELSE
+    // ==========================================================================
     match /{document=**} {
       allow read, write: if false;
     }

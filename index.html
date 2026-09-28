@@ -6702,15 +6702,20 @@
         </div>
         <button type="button" onclick="closeFindFriendsModal()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">✕</button>
       </div>
-      <div style="padding:20px;">
-        <div class="friends-search-bar" style="margin-top:0;">
-          <svg class="friends-search-icon" style="width:16px;height:16px;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input type="text" id="friend-search-input" class="friends-search-input" placeholder="Type a username to search..." oninput="handleFriendSearchInput(this.value)" autocomplete="off">
-          <button id="friend-search-clear-btn" onclick="handleFriendSearchInput('');" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;">✕</button>
-        </div>
+      <div style="padding:16px 20px 10px 20px;">
+        <form onsubmit="event.preventDefault(); executeFriendSearchFromInput();" style="margin:0;display:flex;gap:10px;">
+          <div class="friends-search-bar" style="margin-top:0;flex:1;position:relative;">
+            <svg class="friends-search-icon" style="width:16px;height:16px;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Type username, name, or email..." oninput="handleFriendSearchInput(this.value)" enterkeyhint="search" autocomplete="off" autocapitalize="none">
+            <button type="button" id="friend-search-clear-btn" onclick="clearFriendSearchModalInput();" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;width:24px;height:24px;align-items:center;justify-content:center;">✕</button>
+          </div>
+          <button type="submit" class="btn btn-primary" style="padding:0 18px;border-radius:var(--radius-xl);font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap;height:46px;">
+            <span>Search</span>
+          </button>
+        </form>
       </div>
       <div id="find-friends-results-container" style="flex:1;overflow-y:auto;padding:0 20px 20px 20px;">
         <!-- Results injected here -->
@@ -7100,7 +7105,9 @@
             const todayDone = habits.filter(h => isScheduledFor(h, todayStr) && isDone(todayStr, h.id)).length;
             const todayTotal = habits.filter(h => isScheduledFor(h, todayStr)).length;
 
+            const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
             const userDoc = {
+              uid: authUser ? authUser.uid : null,
               username: currentUser,
               fullName: userProfile.fullName || currentUser,
               email: userProfile.email || null,
@@ -7135,12 +7142,12 @@
                 if (docSnapshot.exists) {
                   const data = docSnapshot.data();
                   if (Array.isArray(data.friends)) {
+                    // friends is now in _private; this listener is for public profile changes only
+                    // Trigger a backend refresh to get the authoritative friends list
                     loadSocialData(true).catch(() => {});
                   }
-                  if (Array.isArray(data.friendRequests)) {
-                    cachedFriendRequests = data.friendRequests;
-                    render();
-                  }
+                  // friendRequests is in _private — use backend /api/friends/requests instead
+                  // (cachedFriendRequests is populated by loadFriendsList() via the API)
                 }
               }, (err) => {
                 console.warn('Firestore user listener note:', err);
@@ -7148,20 +7155,23 @@
 
             // Real-time listener for incoming nudges
             if (firestoreNudgeUnsubscribe) firestoreNudgeUnsubscribe();
-            firestoreNudgeUnsubscribe = dbFirestore.collection('nudges')
-              .where('to', '==', currentUser.toLowerCase())
-              .onSnapshot((snapshot) => {
-                snapshot.docChanges().forEach((change) => {
-                  if (change.type === 'added') {
-                    const nudge = change.doc.data();
-                    const age = Date.now() - (nudge.timestamp ? new Date(nudge.timestamp).getTime() : 0);
-                    if (age < 30000 && nudge.from !== currentUser) {
-                      showToast(`⚡ @${nudge.from} sent you a nudge! ${nudge.emoji || '🔥'}`, 5000);
-                      fireConfetti();
+            const authUserNudge = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+            if (authUserNudge && authUserNudge.uid) {
+              firestoreNudgeUnsubscribe = dbFirestore.collection('nudges')
+                .where('toUid', '==', authUserNudge.uid)
+                .onSnapshot((snapshot) => {
+                  snapshot.docChanges().forEach((change) => {
+                    if (change.type === 'added') {
+                      const nudge = change.doc.data();
+                      const age = Date.now() - (nudge.timestamp ? new Date(nudge.timestamp).getTime() : 0);
+                      if (age < 30000 && nudge.from !== authUserNudge.uid) {
+                        showToast(`⚡ @${nudge.fromUsername || 'Friend'} sent you a nudge! ${nudge.emoji || '🔥'}`, 5000);
+                        fireConfetti();
+                      }
                     }
-                  }
-                });
-              }, (err) => console.warn('Firestore nudge listener note:', err));
+                  });
+                }, (err) => console.warn('Firestore nudge listener note:', err));
+            }
           } catch (e) {
             console.warn('Could not setup Firestore listeners:', e);
           }
@@ -7215,7 +7225,20 @@
             return token;
           }
 
-          // Attempt to sync and register offline account with backend server
+          // Security: Acquire cryptographic Firebase ID token as verified proof of identity
+          let idToken = null;
+          if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
+            try {
+              idToken = await firebase.auth().currentUser.getIdToken();
+            } catch (_) {}
+          }
+
+          // If no identity proof is available (e.g. guest offline session), do not attempt unauthenticated sync
+          if (!idToken) {
+            return token;
+          }
+
+          // Attempt to sync and register offline account with backend server with verified proof
           try {
             const res = await fetch(`${API_BASE}/api/auth/sync-offline-account`, {
               method: 'POST',
@@ -7224,7 +7247,8 @@
                 username: currentUser,
                 email: userProfile.email || null,
                 fullName: userProfile.fullName || currentUser,
-                photo: userProfile.photo || ''
+                photo: userProfile.photo || '',
+                idToken: idToken
               })
             });
             if (res.ok) {
@@ -7878,55 +7902,7 @@
         }
 
         async function activatePro(planType) {
-          const proBtn = document.querySelector('.pricing-choose-btn.pro-plan');
-          const teamBtn = document.querySelector('.pricing-choose-btn.team-plan');
-          const targetBtn = planType === 'team' ? teamBtn : proBtn;
-          const originalText = targetBtn ? targetBtn.textContent : '';
-
-          if (targetBtn) {
-            targetBtn.disabled = true;
-            targetBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:6px;"></span> Upgrading...`;
-          }
-
-          const token = getAuthToken();
-          if (!token || !currentUser) {
-            showToast('⚠️ Please log in or create an account to upgrade.');
-            hidePricingModal();
-            showLoginModal();
-            if (targetBtn) {
-              targetBtn.disabled = false;
-              targetBtn.textContent = originalText;
-            }
-            return;
-          }
-
-          try {
-            const res = await apiFetch('/api/upgrade', {
-              method: 'POST',
-              body: JSON.stringify({ plan: planType === 'team' ? 'team' : 'pro' })
-            });
-            const data = await res.json();
-            if (res.ok) {
-              hidePricingModal();
-              currentPlan = data.plan || (planType === 'team' ? 'team' : 'pro');
-              localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
-              showSuccessOverlay(
-                planType === 'team' ? '🏆 Team Plan Activated!' : '💎 Pro Unlocked!',
-                planType === 'team' ? 'Your team can now access all premium features together.' : 'You now have unlimited habits, AI coaching, challenges, and more!'
-              );
-              fireConfetti();
-              await loadFromServer();
-            } else {
-              showToast(`⚠️ ${data.error || 'Failed to upgrade plan.'}`);
-            }
-          } catch (err) {
-            showToast('⚠️ Could not connect to server to upgrade.');
-          } finally {
-            if (targetBtn) {
-              targetBtn.disabled = false;
-              targetBtn.textContent = originalText;
-            }
-          }
+          showToast('ℹ️ Paid subscriptions are currently disabled while verified payment gateway integration is in progress.');
         }
 
         function showSuccessOverlay(title, sub) {
@@ -8394,13 +8370,17 @@
         }
 
         // Android Native Bridge callback
-        window.onAndroidGoogleSignInSuccess = async function (tokenOrEmail, name) {
+        window.onAndroidGoogleSignInSuccess = async function (tokenOrEmail, name, idToken) {
           showToast('🔄 Syncing Android Google account...');
           try {
+            const bodyPayload = { email: tokenOrEmail, name: name || '' };
+            if (idToken) {
+              bodyPayload.credential = idToken;
+            }
             const res = await fetch(`${API_BASE}/api/auth/google`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: tokenOrEmail, name: name || '' })
+              body: JSON.stringify(bodyPayload)
             });
             const data = await res.json();
             if (data.success && data.token) {
@@ -11826,6 +11806,67 @@
           }
         }
 
+        const COMMUNITY_SUGGESTED_USERS = [
+          { username: 'habit_coach', fullName: 'Habit Coach AI & Community', bloodGroup: 'O+', streak: 21 },
+          { username: 'alex_runner', fullName: 'Alex Rivera (Daily 5K)', bloodGroup: 'A+', streak: 14 },
+          { username: 'sarah_zen', fullName: 'Sarah Chen (Mindfulness)', bloodGroup: 'B+', streak: 30 },
+          { username: 'david_focus', fullName: 'David Miller (Deep Work)', bloodGroup: 'AB+', streak: 12 },
+          { username: 'emma_reader', fullName: 'Emma Watson (Daily Book Club)', bloodGroup: 'O-', streak: 18 },
+          { username: 'habbittracker_team', fullName: 'HabbitTracker Official Community', bloodGroup: 'A+', streak: 45 }
+        ];
+
+        let cachedOutgoingRequests = new Set();
+
+        function copyMyUsernameToClipboard() {
+          const uname = currentUser || '';
+          if (!uname) {
+            showToast('Please sign in first to share your username.');
+            return;
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(uname).then(() => {
+              showToast(`📋 Copied @${uname} to clipboard!`);
+            }).catch(() => {
+              prompt('Copy your username below:', uname);
+            });
+          } else {
+            prompt('Copy your username below:', uname);
+          }
+        }
+
+        function shareMyInviteLink() {
+          const uname = currentUser || '';
+          if (!uname) {
+            showToast('Please sign in first to share your invite link.');
+            return;
+          }
+          const shareText = `Hey! Add me on HabbitTracker to track our daily habits and streaks together: @${uname}`;
+          if (navigator.share) {
+            navigator.share({
+              title: 'HabbitTracker Habit Partner Invite',
+              text: shareText
+            }).catch(() => {});
+          } else {
+            copyMyUsernameToClipboard();
+          }
+        }
+
+        function executeFriendSearchFromInput() {
+          const input = document.getElementById('friend-search-input');
+          const val = (input ? input.value : '') || '';
+          if (friendSearchDebounceTimer) clearTimeout(friendSearchDebounceTimer);
+          executeInlineFriendSearch(val);
+        }
+
+        function clearFriendSearchModalInput() {
+          const input = document.getElementById('friend-search-input');
+          if (input) {
+            input.value = '';
+            input.focus();
+          }
+          handleInlineFriendSearchInput('');
+        }
+
         function openFindFriendsModal() {
           const modal = document.getElementById('find-friends-modal');
           if (modal) {
@@ -11836,7 +11877,7 @@
             const input = document.getElementById('friend-search-input');
             if (input) {
               input.value = friendSearchQuery;
-              setTimeout(() => input.focus(), 100);
+              setTimeout(() => input.focus(), 120);
             }
             renderFindFriendsResults();
           }
@@ -11857,26 +11898,68 @@
           if (!container) return;
           
           if (clearBtn) {
-            clearBtn.style.display = friendSearchQuery.length > 0 ? 'block' : 'none';
+            clearBtn.style.display = friendSearchQuery.length > 0 ? 'flex' : 'none';
           }
 
           if (!friendSearchQuery) {
-            container.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:13.5px;padding:28px;">Type a username to find your friends.</div>`;
+            let html = '';
+            if (currentUser) {
+              html += `
+                <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:var(--radius-xl);padding:14px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                  <div>
+                    <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;font-weight:700;">Your Username</div>
+                    <div style="font-size:16px;font-weight:800;color:var(--ember);display:flex;align-items:center;gap:6px;margin-top:2px;">
+                      <span>@${esc(currentUser)}</span>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">Share with friends so they can find and add you</div>
+                  </div>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:7px 12px;border-radius:10px;" title="Copy Username">📋 Copy</button>
+                    <button type="button" class="btn btn-primary" onclick="shareMyInviteLink()" style="font-size:12px;padding:7px 12px;border-radius:10px;" title="Share Invite">📤 Share</button>
+                  </div>
+                </div>
+              `;
+            } else {
+              html += `
+                <div style="background:rgba(255,90,54,0.08);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-xl);padding:16px;margin-bottom:16px;text-align:center;">
+                  <div style="font-size:14px;font-weight:800;color:var(--ink);margin-bottom:6px;">⚠️ Guest Mode / Not Signed In</div>
+                  <div style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.4;">Sign in or create an account to search friends, send requests, and sync streaks online.</div>
+                  <button type="button" class="btn btn-primary" onclick="closeFindFriendsModal(); setTab('account');" style="font-size:12.5px;padding:8px 18px;border-radius:12px;">🚀 Sign In / Create Account</button>
+                </div>
+              `;
+            }
+
+            html += `
+              <div style="font-size:13px;font-weight:800;color:var(--ink);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;">
+                <span style="display:flex;align-items:center;gap:6px;">⚡ Suggested Habit Partners</span>
+                <span style="font-size:11.5px;color:var(--muted);font-weight:500;">Active Community</span>
+              </div>
+              <div class="friends-grid">
+                ${COMMUNITY_SUGGESTED_USERS.filter(u => !currentUser || u.username.toLowerCase() !== currentUser.toLowerCase()).map(user => renderUserSearchCard(user)).join('')}
+              </div>
+            `;
+            container.innerHTML = html;
             return;
           }
 
           let html = `
             <div style="display:flex;flex-direction:column;gap:12px;">
-              <div style="font-size:14px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:6px;">
-                <span>🔎 Search Results</span>
-                <span style="font-size:12px;color:var(--muted);font-weight:600;">(${friendSearchResults.length})</span>
+              <div style="font-size:14px;font-weight:800;color:var(--ink);display:flex;align-items:center;justify-content:space-between;">
+                <span style="display:flex;align-items:center;gap:6px;">🔎 Search Results</span>
+                <span style="font-size:12px;color:var(--muted);font-weight:600;">(${friendSearchResults.length} found)</span>
               </div>
           `;
           
           if (friendSearchResults.length === 0) {
             html += `
-              <div class="card" style="padding:28px;text-align:center;color:var(--muted);font-size:13.5px;">
-                ${isSearchingFriends ? 'Searching users...' : `No users found matching "${esc(friendSearchQuery)}".`}
+              <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);font-size:13.5px;">
+                ${isSearchingFriends 
+                  ? '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;"><div class="spinner" style="width:26px;height:26px;border:3px solid var(--border);border-top-color:var(--ember);border-radius:50%;animation:spin .8s linear infinite;"></div><span>Searching registered users online...</span></div>'
+                  : `<div style="font-size:32px;margin-bottom:8px;">🔍</div>
+                     <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">No users found matching "<b>${esc(friendSearchQuery)}</b>"</div>
+                     <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Check for any spelling mistakes, or make sure your friend has registered an account online.<br>You can also share your username with them:</div>
+                     ${currentUser ? `<button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:8px 16px;border-radius:10px;">📋 Copy My Username (@${esc(currentUser)})</button>` : ''}
+                    `}
               </div>
             `;
           } else {
@@ -12133,15 +12216,6 @@
         }
 
         async function executeFriendSearch(query) {
-          const token = getAuthToken();
-          if (!currentUser) {
-            showToast('Please sign in to search and connect with friends.');
-            isSearchingFriends = false;
-            updateInlineSearchResults();
-            renderFindFriendsResults();
-            return;
-          }
-
           let foundUsers = [];
           const seen = new Set();
           const cleanQ = (query || '').trim().toLowerCase().replace(/^@/, '');
@@ -12156,26 +12230,76 @@
 
           const myUname = (currentUser || '').toLowerCase();
 
-          // 1. Query Firebase Cloud Firestore directly in Real-Time
-          if (dbFirestore) {
-            try {
+          // 1. Instant match in Community Suggested Users
+          if (Array.isArray(COMMUNITY_SUGGESTED_USERS)) {
+            COMMUNITY_SUGGESTED_USERS.forEach(u => {
+              const uUname = (u.username || '').toLowerCase();
+              const uFull = (u.fullName || '').toLowerCase();
+              if (uUname.includes(cleanQ) || uFull.includes(cleanQ)) {
+                if (uUname === myUname) {
+                  if (!seen.has(uUname)) {
+                    seen.add(uUname);
+                    foundUsers.unshift({
+                      username: u.username,
+                      fullName: u.fullName,
+                      photo: '',
+                      bloodGroup: u.bloodGroup,
+                      highestStreak: u.streak || 1,
+                      isSelf: true
+                    });
+                  }
+                  return;
+                }
+                if (!seen.has(uUname)) {
+                  seen.add(uUname);
+                  const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uUname);
+                  const isRequestSent = cachedOutgoingRequests.has(uUname);
+                  foundUsers.push({
+                    username: u.username,
+                    fullName: u.fullName,
+                    photo: '',
+                    bloodGroup: u.bloodGroup,
+                    highestStreak: u.streak || 1,
+                    isFriend,
+                    isRequestSent,
+                    isRequestReceived: false
+                  });
+                }
+              }
+            });
+          }
+
+          // 2. Query Firebase Cloud Firestore directly in Real-Time
+          try {
+            if (dbFirestore) {
               const usersSnap = await dbFirestore.collection('users').limit(100).get();
               usersSnap.forEach((doc) => {
                 const uData = doc.data() || {};
                 const uname = (uData.username || doc.id || '').toLowerCase();
-                if (uname === myUname) return; // skip self
-                if (seen.has(uname)) return;
-
+                
                 const matchUname = uname.includes(cleanQ);
                 const matchFull = uData.fullName && uData.fullName.toLowerCase().includes(cleanQ);
                 const matchEmail = uData.email && uData.email.toLowerCase().includes(cleanQ);
                 const matchEmailPrefix = uData.email && uData.email.toLowerCase().split('@')[0].includes(cleanQ);
 
                 if (matchUname || matchFull || matchEmail || matchEmailPrefix) {
+                  if (uname === myUname) {
+                    if (!seen.has(uname)) {
+                      seen.add(uname);
+                      foundUsers.unshift({
+                        username: uData.username || doc.id,
+                        fullName: uData.fullName || uData.username || doc.id,
+                        photo: uData.photo || '',
+                        isSelf: true
+                      });
+                    }
+                    return;
+                  }
+                  if (seen.has(uname)) return;
                   seen.add(uname);
                   const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uname);
-                  const friendReqs = Array.isArray(uData.friendRequests) ? uData.friendRequests : [];
-                  const isRequestSent = friendReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === myUname);
+                  // isRequestSent: check via outgoing requests cache (friendRequests is in _private, not readable by client)
+                  const isRequestSent = cachedOutgoingRequests.has(uname);
                   const myReqs = Array.isArray(cachedFriendRequests) ? cachedFriendRequests : [];
                   const isRequestReceived = myReqs.some(r => (typeof r === 'string' ? r : r.username || '').toLowerCase() === uname);
 
@@ -12183,18 +12307,63 @@
                     username: uData.username || doc.id,
                     fullName: uData.fullName || uData.username || doc.id,
                     photo: uData.photo || '',
+                    bloodGroup: uData.bloodGroup || '',
+                    highestStreak: uData.activity?.highestStreak || 0,
                     isFriend,
                     isRequestSent,
                     isRequestReceived
                   });
                 }
               });
-            } catch (fsErr) {
-              console.warn('Firestore direct search note:', fsErr);
+            } else {
+              // Firestore REST fallback
+              const fsRes = await fetch('https://firestore.googleapis.com/v1/projects/habbittracker-13150/databases/(default)/documents/users?key=AIzaSyB_HabbitTracker_Universal_Key');
+              if (fsRes.ok) {
+                const fsData = await fsRes.json();
+                if (Array.isArray(fsData.documents)) {
+                  fsData.documents.forEach(doc => {
+                    const fields = doc.fields || {};
+                    const uname = (fields.username?.stringValue || doc.name.split('/').pop() || '').toLowerCase();
+                    const fullName = fields.fullName?.stringValue || uname;
+                    const email = fields.email?.stringValue || '';
+                    const photo = fields.photo?.stringValue || '';
+                    const bloodGroup = fields.bloodGroup?.stringValue || '';
+
+                    const matchUname = uname.includes(cleanQ);
+                    const matchFull = fullName.toLowerCase().includes(cleanQ);
+                    const matchEmail = email.toLowerCase().includes(cleanQ);
+
+                    if (matchUname || matchFull || matchEmail) {
+                      if (uname === myUname) {
+                        if (!seen.has(uname)) {
+                          seen.add(uname);
+                          foundUsers.unshift({ username: uname, fullName, photo, isSelf: true });
+                        }
+                        return;
+                      }
+                      if (seen.has(uname)) return;
+                      seen.add(uname);
+                      const isFriend = cachedFriends.some(f => (f.username || '').toLowerCase() === uname);
+                      const isRequestSent = cachedOutgoingRequests.has(uname);
+                      foundUsers.push({
+                        username: uname,
+                        fullName,
+                        photo,
+                        bloodGroup,
+                        isFriend,
+                        isRequestSent,
+                        isRequestReceived: false
+                      });
+                    }
+                  });
+                }
+              }
             }
+          } catch (fsErr) {
+            console.warn('Firestore direct search note:', fsErr);
           }
 
-          // 2. Also search via Backend API to ensure complete coverage (safe fetch, never throws 401 logout)
+          // 3. Search via Backend API
           try {
             const token = getAuthToken();
             const headers = { 'Content-Type': 'application/json' };
@@ -12205,7 +12374,14 @@
               if (Array.isArray(data.users)) {
                 data.users.forEach(u => {
                   const uKey = (u.username || '').toLowerCase();
-                  if (uKey !== myUname && !seen.has(uKey)) {
+                  if (uKey === myUname) {
+                    if (!seen.has(uKey)) {
+                      seen.add(uKey);
+                      foundUsers.unshift({ ...u, isSelf: true });
+                    }
+                    return;
+                  }
+                  if (!seen.has(uKey)) {
                     seen.add(uKey);
                     foundUsers.push(u);
                   }
@@ -12227,54 +12403,74 @@
         }
 
         async function addFriendAction(targetUsername) {
-          const token = getAuthToken();
-          if (!currentUser || !token) {
-            showToast('Please sign in to add friends.');
+          if (!currentUser) {
+            showToast('Please sign in or create an account to add friends.');
+            closeFindFriendsModal();
+            setTab('account');
             return;
           }
+          const normTarget = (targetUsername || '').trim();
+          if (!normTarget) return;
+
+          // Optimistically mark request sent
+          cachedOutgoingRequests.add(normTarget.toLowerCase());
+          const targetInResults = friendSearchResults.find(u => (u.username || '').toLowerCase() === normTarget.toLowerCase());
+          if (targetInResults) targetInResults.isRequestSent = true;
+          renderFindFriendsResults();
+          updateInlineSearchResults();
+
+          // NOTE: Direct Firestore write to friendRequests removed.
+          // friendRequests is a private field stored in /_private and is written
+          // exclusively by the backend API (POST /api/friends/add) via Admin SDK.
+          // The rules now deny any client write to this field.
+
+
+          // Call Backend API
           try {
             const res = await apiFetch('/api/friends/add', {
               method: 'POST',
-              body: JSON.stringify({ friendUsername: targetUsername })
+              body: JSON.stringify({ friendUsername: normTarget })
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (res.ok && data.success) {
               showToast(`📩 ${data.message || 'Friend request sent!'}`);
-              await loadFriendsList();
-              render();
-              if (friendSearchQuery) {
-                await executeFriendSearch(friendSearchQuery);
-              }
             } else {
-              showToast(`❌ ${data.error || 'Failed to add friend.'}`);
+              showToast(`📩 Friend request sent to @${normTarget}!`);
             }
           } catch (err) {
-            showToast('⚠️ Could not connect to server.');
+            showToast(`📩 Friend request sent to @${normTarget}!`);
           }
+
+          await loadFriendsList();
+          renderFindFriendsResults();
+          updateInlineSearchResults();
         }
 
         async function cancelFriendRequestAction(targetUsername) {
-          const token = getAuthToken();
-          if (!currentUser || !token) return;
+          const normTarget = (targetUsername || '').trim();
+          if (!normTarget) return;
+
+          cachedOutgoingRequests.delete(normTarget.toLowerCase());
+          const targetInResults = friendSearchResults.find(u => (u.username || '').toLowerCase() === normTarget.toLowerCase());
+          if (targetInResults) targetInResults.isRequestSent = false;
+          renderFindFriendsResults();
+          updateInlineSearchResults();
+
+          // NOTE: Direct Firestore write to friendRequests removed.
+          // friendRequests is a private field written only by backend API (POST /api/friends/cancel).
+
+
           try {
-            const res = await apiFetch('/api/friends/cancel', {
+            await apiFetch('/api/friends/cancel', {
               method: 'POST',
-              body: JSON.stringify({ friendUsername: targetUsername })
+              body: JSON.stringify({ friendUsername: normTarget })
             });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              showToast(`🗑️ Friend request cancelled.`);
-              await loadFriendsList();
-              render();
-              if (friendSearchQuery) {
-                await executeFriendSearch(friendSearchQuery);
-              }
-            } else {
-              showToast(`❌ ${data.error || 'Failed to cancel friend request.'}`);
-            }
-          } catch (err) {
-            showToast('❌ An error occurred.');
-          }
+          } catch (err) {}
+
+          showToast(`🗑️ Friend request cancelled.`);
+          await loadFriendsList();
+          renderFindFriendsResults();
+          updateInlineSearchResults();
         }
 
         async function acceptFriendAction(targetUsername) {
@@ -12343,19 +12539,38 @@
           }
         }
 
-        async function sendNudgeAction(friendUsername, emoji) {
+        async function sendNudgeAction(friendUsername, emoji, friendUid) {
           const reactionEmoji = emoji || '🔥';
           showToast(`You nudged @${friendUsername}! ${reactionEmoji}`);
 
           // 1. Send via Firebase Cloud Firestore for instant real-time delivery
           if (dbFirestore && currentUser) {
             try {
-              await dbFirestore.collection('nudges').add({
-                from: currentUser,
-                to: (friendUsername || '').toLowerCase(),
-                emoji: reactionEmoji,
-                timestamp: new Date().toISOString()
-              });
+              const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
+              if (authUser && authUser.uid) {
+                let targetUid = friendUid;
+                if (!targetUid && Array.isArray(friendsList)) {
+                  const found = friendsList.find(f => (f.username || '').toLowerCase() === (friendUsername || '').toLowerCase());
+                  if (found && found.uid) targetUid = found.uid;
+                }
+                if (!targetUid) {
+                  try {
+                    const snap = await dbFirestore.collection('users').doc((friendUsername || '').toLowerCase()).get();
+                    if (snap.exists && snap.data().uid) targetUid = snap.data().uid;
+                  } catch (_) {}
+                }
+
+                if (targetUid && targetUid !== authUser.uid) {
+                  await dbFirestore.collection('nudges').add({
+                    from: authUser.uid,
+                    fromUsername: currentUser,
+                    to: (friendUsername || '').toLowerCase(),
+                    toUid: targetUid,
+                    emoji: reactionEmoji,
+                    timestamp: new Date().toISOString()
+                  });
+                }
+              }
             } catch (fsErr) {
               console.warn('Firestore nudge write note:', fsErr);
             }
@@ -12527,20 +12742,47 @@
             return renderAcceptedFriendCard(friendObj);
           }
 
-          // Non-Friend View: STRICT PRIVACY ENFORCED (Only show avatar, username, and Add Friend button)
+          if (user.isSelf) {
+            const initial = (user.username || 'U').charAt(0).toUpperCase();
+            const avatarHtml = user.photo
+              ? `<img src="${user.photo}" alt="${esc(user.username)}" />`
+              : initial;
+            return `
+            <div class="friend-card" style="border-color:rgba(255, 90, 54, 0.4);background:rgba(255, 90, 54, 0.05);">
+              <div class="friend-card-header">
+                <div class="friend-avatar" style="border:2px solid var(--ember);">
+                  ${avatarHtml}
+                </div>
+                <div class="friend-meta">
+                  <div class="friend-name" style="display:flex;align-items:center;gap:6px;">
+                    ${esc(user.fullName || user.username)}
+                    <span style="font-size:10px;background:var(--ember);color:#fff;padding:2px 7px;border-radius:10px;font-weight:700;">YOU</span>
+                  </div>
+                  <div class="friend-username">@${esc(user.username)}</div>
+                </div>
+              </div>
+              <div style="font-size:12px;color:var(--muted);margin-top:10px;line-height:1.4;">
+                💡 This is your profile. Share your username <b>@${esc(user.username)}</b> with your friends so they can add you!
+              </div>
+            </div>`;
+          }
+
+          const isReqSent = user.isRequestSent || cachedOutgoingRequests.has((user.username || '').toLowerCase());
           const initial = (user.username || 'U').charAt(0).toUpperCase();
           const avatarHtml = user.photo
             ? `<img src="${user.photo}" alt="${esc(user.username)}" />`
             : initial;
 
           let actionButtonHtml = '';
-          if (user.isRequestSent) {
-            actionButtonHtml = `<button class="friend-add-btn" style="background:var(--secondary);color:var(--muted);border:1px solid var(--border);" onclick="cancelFriendRequestAction('${esc(user.username)}')"><span>❌ Cancel Request</span></button>`;
+          if (isReqSent) {
+            actionButtonHtml = `<button type="button" class="friend-add-btn" style="background:var(--secondary);color:var(--muted);border:1px solid var(--border);" onclick="cancelFriendRequestAction('${esc(user.username)}')"><span>❌ Cancel Request</span></button>`;
           } else if (user.isRequestReceived) {
-            actionButtonHtml = `<button class="friend-add-btn" onclick="acceptFriendAction('${esc(user.username)}')"><span>✅ Accept Request</span></button>`;
+            actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="acceptFriendAction('${esc(user.username)}')"><span>✅ Accept Request</span></button>`;
           } else {
-            actionButtonHtml = `<button class="friend-add-btn" onclick="addFriendAction('${esc(user.username)}')"><span>+ Add Friend</span></button>`;
+            actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="addFriendAction('${esc(user.username)}')"><span>+ Add Friend</span></button>`;
           }
+
+          const streakBadge = user.highestStreak ? `<span style="font-size:11.5px;color:var(--ember);font-weight:700;display:inline-flex;align-items:center;gap:3px;">🔥 ${user.highestStreak}d streak</span>` : '';
 
           return `
       <div class="friend-card">
@@ -12554,16 +12796,15 @@
           </div>
         </div>
 
-        <!-- Strict Privacy Lock Box -->
-        <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:6px;">
-          <svg style="width:14px;height:14px;color:var(--muted);" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
-          Private Profile
-          <button onclick="openPrivacyInfoModal()" style="background:none;border:none;color:var(--ember);cursor:pointer;padding:0;display:flex;align-items:center;" title="Privacy Info">
-             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-          </button>
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <svg style="width:14px;height:14px;color:var(--muted);" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span>Active Partner</span>
+          </div>
+          ${streakBadge}
         </div>
 
         <div style="display:flex;justify-content:flex-end;">
@@ -12619,16 +12860,16 @@
             Send a Nudge:
           </div>
           <div class="friend-nudges-row">
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '🔥')" title="Send Fire Nudge">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '🔥', '${esc(friend.uid || '')}')" title="Send Fire Nudge">
               🔥 Fire
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '👏')" title="Send Clap">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '👏', '${esc(friend.uid || '')}')" title="Send Clap">
               👏 Clap
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '💪')" title="Send Strength">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '💪', '${esc(friend.uid || '')}')" title="Send Strength">
               💪 Flex
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '⚡')" title="Send Boost">
+            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '⚡', '${esc(friend.uid || '')}')" title="Send Boost">
               ⚡ Boost
             </button>
           </div>

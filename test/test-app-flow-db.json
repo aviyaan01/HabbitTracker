@@ -1,0 +1,102 @@
+{
+  "users": {
+    "flow_u1_342376": {
+      "username": "flow_u1_342376",
+      "password": "$2b$12$q4UOMy4KP1C1ClyYLrYqXOAYO.m.NYA3oVocGP7kuBMQM.TVuj0Xu",
+      "email": "user1_342376@example.com",
+      "basic_habit_names": [
+        "Drink Water",
+        "Exercise"
+      ],
+      "plan": "free",
+      "createdAt": "2026-09-28T14:55:42.889Z",
+      "friends": [
+        "flow_u2_342376"
+      ],
+      "cloudBackup": {
+        "version": "2.0",
+        "app": "HabbitTracker",
+        "exportedAt": "2026-09-28T14:55:45.245Z",
+        "username": "flow_u1_342376",
+        "habits": [
+          {
+            "id": "h1",
+            "name": "Drink Water",
+            "category": "Health",
+            "streak": 12,
+            "completedDates": [
+              "2026-09-27",
+              "2026-09-28"
+            ]
+          },
+          {
+            "id": "h2",
+            "name": "Exercise",
+            "category": "Fitness",
+            "streak": 4,
+            "completedDates": [
+              "2026-09-28"
+            ]
+          }
+        ],
+        "completions": {},
+        "dailyTasks": {},
+        "weeklyMeta": {},
+        "habitHistory": {},
+        "activeChallenges": []
+      }
+    },
+    "flow_u2_342376": {
+      "username": "flow_u2_342376",
+      "password": "$2b$12$.tY8FojRrVr0xnXBImW8FOUnX7VWY24SxsIiADLTAJ6NjpsqCzMOe",
+      "email": "user2_342376@example.com",
+      "basic_habit_names": [],
+      "plan": "free",
+      "createdAt": "2026-09-28T14:55:43.319Z",
+      "friendRequests": [],
+      "friends": [
+        "flow_u1_342376"
+      ]
+    },
+    "offline_user_4623": {
+      "username": "offline_user_4623",
+      "email": null,
+      "fullName": "offline_user_4623",
+      "photo": "",
+      "basic_habit_names": [],
+      "plan": "free",
+      "createdAt": "2026-09-28T14:55:44.624Z",
+      "firebaseUid": null,
+      "password": "$2b$12$os9FdYVIsyUWbGPV9bpBMetjiPHE5gepefbiFqJuETWwtXNaeZCVi"
+    }
+  },
+  "sessions": {
+    "bcd10bbcc79f0771c647083bf74bd493c4f95fb299efb6c32f8035e62ff9d9ab": {
+      "username": "flow_u1_342376",
+      "createdAt": "2026-09-28T14:55:42.891Z",
+      "expiresAt": "2026-09-29T14:55:42.891Z"
+    },
+    "f0fdc9451557210909d100121ad3cbe2b39b222f1b9eefe081178293040936ea": {
+      "username": "flow_u2_342376",
+      "createdAt": "2026-09-28T14:55:43.319Z",
+      "expiresAt": "2026-09-29T14:55:43.319Z"
+    },
+    "6a5e8579a805b0d0dcdb575e0f6f08ea7cb3ad8aa9bb6b99551f0bf2c49286a0": {
+      "username": "flow_u1_342376",
+      "createdAt": "2026-09-28T14:55:43.760Z",
+      "expiresAt": "2026-09-29T14:55:43.760Z"
+    },
+    "21a38f6c6085a9110c06bf380e2e8ea52ee319273be60fd48920bb70ff3ca06b": {
+      "username": "flow_u1_342376",
+      "createdAt": "2026-09-28T14:55:44.621Z",
+      "expiresAt": "2026-09-29T14:55:44.621Z"
+    },
+    "742868ee24239f64f5fe3295a049df89f3e0652c1314cb225d533c82de119edb": {
+      "username": "offline_user_4623",
+      "createdAt": "2026-09-28T14:55:45.192Z",
+      "expiresAt": "2026-09-29T14:55:45.192Z"
+    }
+  },
+  "data": {},
+  "messages": {}
+}

@@ -98,13 +98,13 @@ class MainActivity : ComponentActivity() {
                 val displayName = googleIdToken.displayName ?: email.substringBefore("@")
                 val idToken = googleIdToken.idToken
 
+                val safeEmail = org.json.JSONObject.quote(email)
+                val safeDisplayName = org.json.JSONObject.quote(displayName)
+                val safeIdToken = org.json.JSONObject.quote(idToken)
+
                 runOnUiThread {
                     webView.evaluateJavascript(
-                        """
-                        if (typeof window.onAndroidGoogleSignInSuccess === 'function') {
-                            window.onAndroidGoogleSignInSuccess('$email', '$displayName', '$idToken');
-                        }
-                        """.trimIndent(),
+                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeDisplayName, $safeIdToken); }",
                         null
                     )
                 }
@@ -134,8 +134,10 @@ class MainActivity : ComponentActivity() {
                 val email = input.text.toString().trim()
                 if (email.isNotEmpty() && email.contains("@")) {
                     val name = email.substringBefore("@")
+                    val safeEmail = org.json.JSONObject.quote(email)
+                    val safeName = org.json.JSONObject.quote(name)
                     webView.evaluateJavascript(
-                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess('$email', '$name'); }",
+                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeName); }",
                         null
                     )
                 }

@@ -6,6 +6,43 @@ const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
+// Initialize Firebase Admin SDK for cryptographic token verification & Admin services
+let firebaseAdminAuth = null;
+try {
+  const { initializeApp, getApps, cert } = require('firebase-admin/app');
+  const { getAuth } = require('firebase-admin/auth');
+
+  if (getApps().length > 0) {
+    firebaseAdminAuth = getAuth(getApps()[0]);
+  } else {
+    const projectId = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150';
+    const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    const appOptions = { projectId };
+
+    if (serviceAccountKey) {
+      const trimmed = serviceAccountKey.trim();
+      if (trimmed.startsWith('{')) {
+        appOptions.credential = cert(JSON.parse(trimmed));
+      } else {
+        const candidates = [
+          trimmed,
+          path.resolve(process.cwd(), trimmed),
+          path.resolve(__dirname, trimmed)
+        ];
+        const keyFile = candidates.find(f => fs.existsSync(f));
+        if (keyFile) {
+          appOptions.credential = cert(JSON.parse(fs.readFileSync(keyFile, 'utf8')));
+        }
+      }
+    }
+
+    const fbApp = initializeApp(appOptions);
+    firebaseAdminAuth = getAuth(fbApp);
+  }
+} catch (err) {
+  console.warn('⚠️ Warning: Firebase Admin Auth failed to initialize:', err.message);
+}
+
 const app = express();
 app.disable('x-powered-by'); // Prevent Express stack fingerprinting
 
@@ -33,24 +70,194 @@ function verifyPassword(plainPassword, storedPassword) {
   return storedPassword === plainPassword;
 }
 
-if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
-  console.warn('⚠️ WARNING: SESSION_SECRET is not set in environment. Using ephemeral random secret.');
+// Automatic UID Backfill for legacy Firestore user profiles
+async function backfillFirestoreUserUid(username, uid, email) {
+  if (!username || !uid) return;
+  const hasCreds = process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+    process.env.K_SERVICE ||
+    process.env.FIRESTORE_EMULATOR_HOST;
+  if (!hasCreds) return; // Do not attempt remote Firestore operations without credentials or emulator
+
+  try {
+    const { getApps } = require('firebase-admin/app');
+    const { getFirestore } = require('firebase-admin/firestore');
+    if (getApps().length > 0) {
+      const fsDb = getFirestore(getApps()[0]);
+      const userDocRef = fsDb.collection('users').doc(username.toLowerCase());
+      const docSnap = await userDocRef.get();
+      if (docSnap.exists) {
+        const data = docSnap.data() || {};
+        if (!data.uid || data.uid !== uid) {
+          await userDocRef.set({ uid: uid }, { merge: true });
+          console.log(`[Firestore Migration] Backfilled uid ${uid} for user ${username}`);
+        }
+      }
+    }
+  } catch (_) {}
 }
 
-// CORS: Allow Vercel frontend + localhost (dev)
-// Set CORS_ORIGIN env var on Render to your exact Vercel URL for production tightening
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? (process.env.CORS_ORIGIN === '*' ? true : process.env.CORS_ORIGIN.split(',').map(o => o.trim()))
-  : true; // default: allow all (permissive for initial launch)
+// Production Secrets Validation & Hygiene
+const KNOWN_DEFAULTS = new Set([
+  'secret', 'secret123', 'admin', 'admin123', 'password', 'password123',
+  '12345678', '1234567890', 'changeme', 'default', 'root', 'test1234',
+  'supersecret', 'secretpassword'
+]);
 
-app.use(cors({
-  origin: allowedOrigins,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token']
+function validateSecretsConfig(options = {}) {
+  const exitOnError = options.exitOnError !== false;
+  const isProd = process.env.NODE_ENV === 'production';
+  const errors = [];
+
+  const checkSecret = (name, val, minLen = 16) => {
+    if (!val || typeof val !== 'string' || !val.trim()) {
+      return `${name} is missing.`;
+    }
+    const clean = val.trim();
+    if (KNOWN_DEFAULTS.has(clean.toLowerCase())) {
+      return `${name} is set to an insecure default value ("${clean}"). A strong unique secret is required.`;
+    }
+    if (clean.length < minLen) {
+      return `${name} must be at least ${minLen} characters long (current length: ${clean.length}).`;
+    }
+    return null;
+  };
+
+  const adminPassErr = checkSecret('ADMIN_PASSWORD', process.env.ADMIN_PASSWORD, 16);
+  const sessionSecretErr = checkSecret('SESSION_SECRET', process.env.SESSION_SECRET, 16);
+  const paymentSecretErr = checkSecret('PAYMENT_WEBHOOK_SECRET', process.env.PAYMENT_WEBHOOK_SECRET, 16);
+
+  if (adminPassErr) errors.push(adminPassErr);
+  if (sessionSecretErr) errors.push(sessionSecretErr);
+  if (paymentSecretErr) errors.push(paymentSecretErr);
+
+  if (isProd) {
+    if (errors.length > 0) {
+      console.error('\n=============================================================');
+      console.error('🛑 FATAL SECURITY CONFIGURATION ERROR (PRODUCTION MODE):');
+      errors.forEach(err => console.error(`  - ${err}`));
+      console.error('The server refuses to start in production with unsafe secrets.');
+      console.error('Please configure strong secrets (>= 16 characters) in your environment.');
+      console.error('=============================================================\n');
+      if (exitOnError) {
+        process.exit(1);
+      }
+    }
+  } else {
+    if (errors.length > 0) {
+      console.warn('\n⚠️ [SECURITY NOTICE - DEVELOPMENT MODE]:');
+      errors.forEach(err => console.warn(`  - ${err}`));
+      console.warn('In production (NODE_ENV=production), the server will refuse to start until these are fixed.\n');
+    }
+  }
+  return errors;
+}
+validateSecretsConfig();
+
+// =============================================
+// HTTP SECURITY HEADERS & CORS HARDENING
+// =============================================
+const helmet = require('helmet');
+
+// Apply Helmet Security Headers
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        "'unsafe-eval'",
+        "https://www.gstatic.com",
+        "https://accounts.google.com",
+        "https://apis.google.com",
+        "https://cdn.jsdelivr.net"
+      ],
+      styleSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        "https://fonts.googleapis.com",
+        "https://fonts.gstatic.com"
+      ],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+      imgSrc: ["'self'", "data:", "blob:", "https:", "http:"],
+      connectSrc: [
+        "'self'",
+        "https://firestore.googleapis.com",
+        "https://identitytoolkit.googleapis.com",
+        "https://securetoken.googleapis.com",
+        "https://generativelanguage.googleapis.com",
+        "https://accounts.google.com",
+        "https://*.googleapis.com"
+      ],
+      frameSrc: ["'self'", "https://accounts.google.com"],
+      objectSrc: ["'none'"],
+      upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
+    }
+  },
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: { policy: "cross-origin" }
 }));
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+// CORS Configuration: Read allowlist from environment, default to DENY in production
+const rawCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
+const isProduction = process.env.NODE_ENV === 'production';
+
+let corsOptions;
+
+if (isProduction) {
+  if (!rawCorsOrigin || rawCorsOrigin === '*') {
+    console.warn('⚠️ [CORS CONFIG]: In production, CORS_ORIGIN is missing or set to "*". Defaulting cross-origin requests to DENY.');
+    corsOptions = {
+      origin: false, // Strict DENY for cross-origin browser requests in production
+      credentials: true
+    };
+  } else {
+    const allowedList = rawCorsOrigin.split(',').map(o => o.trim().toLowerCase()).filter(Boolean);
+    corsOptions = {
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true); // Allow non-browser / mobile app requests
+        if (allowedList.includes(origin.toLowerCase())) {
+          return callback(null, true);
+        }
+        return callback(new Error(`CORS policy violation: Origin ${origin} not permitted.`));
+      },
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token', 'x-webhook-signature', 'stripe-signature']
+    };
+  }
+} else {
+  // Development mode: Allow localhost / 127.0.0.1 and configured origins
+  corsOptions = {
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (rawCorsOrigin && rawCorsOrigin !== '*') {
+        const allowedList = rawCorsOrigin.split(',').map(o => o.trim().toLowerCase()).filter(Boolean);
+        if (allowedList.includes(origin.toLowerCase())) return callback(null, true);
+      }
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, true); // Permissive fallback in local development
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token', 'x-webhook-signature', 'stripe-signature']
+  };
+}
+
+app.use(cors(corsOptions));
+
+// Body parsers with safe size limits (2MB limit prevents payload-based memory exhaustion)
+// Capture raw body buffer for cryptographic webhook signature verification
+app.use(express.json({
+  limit: '2mb',
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // Static files serving
 app.use(express.static(__dirname));
@@ -205,11 +412,124 @@ const nudgeRateLimiter = createRateLimiter({
 const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '🌟', '🚀'];
 
 // =============================================
+// INPUT VALIDATION ENGINE (Zod)
+// Strictly enforces types, formats and lengths across all POST/PUT endpoints
+// =============================================
+const { z } = require('zod');
+
+function validateBody(schema) {
+  return (req, res, next) => {
+    try {
+      const parsed = schema.parse(req.body || {});
+      req.body = parsed;
+      next();
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        const issues = err.issues || err.errors || [];
+        return res.status(400).json({
+          error: 'Input validation failed: ' + issues.map(e => `${(e.path && e.path.join('.')) || 'body'}: ${e.message}`).join('; '),
+          code: 'VALIDATION_ERROR'
+        });
+      }
+      return res.status(400).json({ error: 'Malformed request payload.', code: 'INVALID_PAYLOAD' });
+    }
+  };
+}
+
+const RegisterInputSchema = z.object({
+  username: z.string().trim().max(30).optional(),
+  email: z.string().trim().max(120).optional(),
+  password: z.string().min(4, 'Password must be at least 4 characters long').max(128)
+});
+
+const LoginInputSchema = z.object({
+  username: z.string().trim().max(120).optional(),
+  email: z.string().trim().max(120).optional(),
+  password: z.string().min(1, 'Password is required').max(128)
+});
+
+const ProfileUpdateInputSchema = z.object({
+  fullName: z.string().trim().max(80).optional(),
+  username: z.string().trim().min(3).max(30).optional(),
+  email: z.string().trim().max(120).optional().nullable(),
+  bloodGroup: z.string().trim().max(10).optional(),
+  photo: z.string().max(500000).optional(),
+  currentPassword: z.string().optional(),
+  newPassword: z.string().min(4).max(128).optional()
+}).passthrough();
+
+const SyncInputSchema = z.object({
+  basic_habit_names: z.array(z.string().max(100)).max(100).optional(),
+  habits: z.array(z.any()).max(100).optional(),
+  activity: z.object({
+    highestStreak: z.number().or(z.string()).optional(),
+    todayCompleted: z.number().or(z.string()).optional(),
+    todayTotal: z.number().or(z.string()).optional()
+  }).optional(),
+  data: z.any().optional()
+}).passthrough();
+
+const BackupInputSchema = z.object({
+  habits: z.array(z.any()).max(500).optional(),
+  completions: z.record(z.any()).optional(),
+  dailyTasks: z.record(z.any()).optional(),
+  weeklyMeta: z.record(z.any()).optional(),
+  habitHistory: z.record(z.any()).optional(),
+  activeChallenges: z.array(z.any()).optional(),
+  activity: z.record(z.any()).optional(),
+  exportedAt: z.string().optional()
+}).passthrough();
+
+const SyncOfflineAccountSchema = z.object({
+  username: z.string().trim().min(3).max(30),
+  email: z.string().trim().max(120).optional(),
+  fullName: z.string().trim().max(80).optional(),
+  photo: z.string().max(500000).optional(),
+  password: z.string().max(128).optional(),
+  idToken: z.string().optional()
+}).passthrough();
+
+const FriendActionInputSchema = z.object({
+  friendUsername: z.string().trim().min(1, 'Friend username is required').max(30)
+});
+
+const NudgeInputSchema = z.object({
+  friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
+  emoji: z.string().max(10).optional()
+});
+
+const SendMessageInputSchema = z.object({
+  friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
+  text: z.string().max(2000).optional(),
+  habitSnapshot: z.object({
+    completed: z.number().or(z.string()).optional(),
+    total: z.number().or(z.string()).optional(),
+    streak: z.number().or(z.string()).optional(),
+    date: z.string().optional()
+  }).optional()
+});
+
+const AICoachInputSchema = z.object({
+  prompt: z.string().trim().min(1, 'Prompt is required').max(2000),
+  streak: z.number().int().nonnegative().optional(),
+  completionRate: z.number().min(0).max(100).optional(),
+  habits: z.array(z.any()).max(100).optional()
+});
+
+const ChallengeStartInputSchema = z.object({
+  challengeId: z.string().trim().min(1, 'challengeId is required').max(50)
+});
+
+const AdminLoginInputSchema = z.object({
+  password: z.string().min(1, 'Password is required').max(256)
+});
+
+// =============================================
 // AUTH API
 // =============================================
 
 // User registration
-app.post('/api/auth/register', authRateLimiter, async (req, res) => {
+app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema), async (req, res) => {
   const rawEmail = (req.body.email || '').trim().toLowerCase();
   let rawUsername = (req.body.username || '').trim();
   const { password } = req.body;
@@ -310,7 +630,7 @@ app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
 });
 
 // User login (Asynchronous & O(1) Lookups)
-app.post('/api/auth/login', authRateLimiter, async (req, res) => {
+app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), async (req, res) => {
   const rawIdentifier = (req.body.username || req.body.email || '').trim().toLowerCase();
   const { password } = req.body;
   if (!rawIdentifier || !password) {
@@ -342,6 +662,10 @@ app.post('/api/auth/login', authRateLimiter, async (req, res) => {
   }
 
   const token = await createSession(matchedUser);
+
+  if (user.firebase_uid || user.firebaseUid) {
+    backfillFirestoreUserUid(matchedUser, user.firebase_uid || user.firebaseUid, user.email).catch(() => {});
+  }
 
   res.json({
     success: true,
@@ -457,46 +781,27 @@ app.post('/api/auth/google', async (req, res) => {
         name = (payload.name || payload.given_name || '').trim();
         googleSub = payload.sub || '';
       } catch (err) {
-        if (rawEmail && rawEmail.includes('@')) {
-          email = rawEmail.trim().toLowerCase();
-          name = (rawName || '').trim();
-        } else {
-          return res.status(400).json({ error: 'Failed to verify Google access token.' });
-        }
+        return res.status(401).json({ error: 'Failed to verify Google access token: ' + (err.message || 'Verification error') });
       }
-    } else if (rawEmail && rawEmail.includes('@')) {
-      // Fallback for native bridges or explicit trusted clients
-      email = rawEmail.trim().toLowerCase();
-      name = (rawName || '').trim();
     } else {
-      return res.status(400).json({ error: 'A valid credential or access_token is required.' });
+      return res.status(400).json({ error: 'A valid cryptographic Google credential (ID token) or access_token is required.' });
     }
 
-    const db = readDB();
-    if (!db.users) db.users = {};
-    if (!db.data) db.data = {};
-
-    // Check if user already exists with this email or username
-    let matchedUser = null;
-    for (const [uname, uData] of Object.entries(db.users)) {
-      if (uData.email && uData.email.toLowerCase() === email) {
-        matchedUser = uname;
-        break;
-      }
-    }
+    let userObj = await dbAdapter.getUserByEmail(email);
+    let matchedUser = userObj ? (userObj.username || userObj.fullName) : null;
 
     // If not found, create new username from email prefix
     if (!matchedUser) {
       const basePrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'user';
       let candidate = basePrefix;
       let counter = 1;
-      while (db.users[candidate]) {
+      while (await dbAdapter.getUser(candidate)) {
         candidate = `${basePrefix.slice(0, 10)}_${counter++}`;
       }
       matchedUser = candidate;
 
       // Register new user
-      db.users[matchedUser] = {
+      userObj = {
         username: matchedUser,
         email,
         basic_habit_names: [],
@@ -507,11 +812,14 @@ app.post('/api/auth/google', async (req, res) => {
         createdAt: new Date().toISOString()
       };
 
-      writeDB(db);
+      await dbAdapter.saveUser(matchedUser, userObj);
     }
 
     const token = await createSession(matchedUser);
-    const userObj = db.users[matchedUser] || {};
+
+    if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
+      backfillFirestoreUserUid(matchedUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
+    }
 
     res.json({
       success: true,
@@ -530,16 +838,15 @@ app.post('/api/auth/google', async (req, res) => {
 // =============================================
 // USER PROFILE API
 // =============================================
-app.get('/api/user/profile', requireAuth, (req, res) => {
-  const db = readDB();
+app.get('/api/user/profile', requireAuth, async (req, res) => {
   const username = req.user;
-  const user = db.users[username];
+  const user = await dbAdapter.getUser(username);
 
   if (!user) {
     return res.status(404).json({ error: 'User not found!' });
   }
 
-  const userData = db.data[username] || {};
+  const userData = (await dbAdapter.getUserData(username)) || {};
   const weeklyMeta = userData.weeklyMeta || {};
 
   res.json({
@@ -550,15 +857,14 @@ app.get('/api/user/profile', requireAuth, (req, res) => {
     bloodGroup: user.bloodGroup || '',
     photo: user.photo || '',
     isGoogleAuth: Boolean(user.authProvider === 'google'),
-    plan: userData.plan || 'free'
+    plan: user.plan || userData.plan || 'free'
   });
 });
 
-app.put('/api/user/profile', requireAuth, (req, res) => {
+app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
-    const user = db.users[currentUsername];
+    let user = await dbAdapter.getUser(currentUsername);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found!' });
@@ -588,32 +894,20 @@ app.put('/api/user/profile', requireAuth, (req, res) => {
           });
         }
         // Check uniqueness
-        if (db.users[trimmedUser] || db.users[normalizedNewUser]) {
+        const taken = await dbAdapter.getUser(normalizedNewUser);
+        if (taken) {
           return res.status(400).json({ error: 'This username is already taken. Please choose another.' });
         }
 
-        // Migrate user record
-        db.users[trimmedUser] = { ...user };
-        delete db.users[currentUsername];
-
-        // Migrate user data
-        if (db.data[currentUsername]) {
-          db.data[trimmedUser] = db.data[currentUsername];
-          delete db.data[currentUsername];
-        } else {
-          db.data[trimmedUser] = { habits: [], completions: {}, dailyTasks: {}, weeklyMeta: {}, plan: 'free' };
-        }
-
-        // Update active session to new username
-        if (req.token && db.sessions && db.sessions[req.token]) {
-          db.sessions[req.token].username = trimmedUser;
+        await dbAdapter.changeUsername(currentUsername, trimmedUser);
+        if (req.token) {
+          await dbAdapter.updateSessionUsername(req.token, trimmedUser);
         }
 
         effectiveUsername = trimmedUser;
+        user = await dbAdapter.getUser(effectiveUsername);
       }
     }
-
-    const targetUser = db.users[effectiveUsername];
 
     // 2. Handle Email update
     if (newEmailRaw !== undefined) {
@@ -622,34 +916,33 @@ app.put('/api/user/profile', requireAuth, (req, res) => {
         if (!emailTrim.includes('@') || !emailTrim.includes('.')) {
           return res.status(400).json({ error: 'Please enter a valid email address.' });
         }
-        // Check if another user already has this email
-        for (const [uName, uObj] of Object.entries(db.users)) {
-          if (uName !== effectiveUsername && uObj.email && uObj.email.toLowerCase() === emailTrim) {
-            return res.status(400).json({ error: 'An account with this email already exists!' });
-          }
+        const existingEmailUser = await dbAdapter.getUserByEmail(emailTrim);
+        if (existingEmailUser && existingEmailUser.username.toLowerCase() !== effectiveUsername.toLowerCase()) {
+          return res.status(400).json({ error: 'An account with this email already exists!' });
         }
-        targetUser.email = emailTrim;
+        user.email = emailTrim;
       } else {
-        targetUser.email = null;
+        user.email = null;
       }
     }
 
     // 3. Handle Full Name
     if (fullName !== undefined) {
-      targetUser.fullName = (fullName || '').trim();
-      if (!db.data[effectiveUsername]) db.data[effectiveUsername] = {};
-      if (!db.data[effectiveUsername].weeklyMeta) db.data[effectiveUsername].weeklyMeta = {};
-      db.data[effectiveUsername].weeklyMeta.profileName = targetUser.fullName || effectiveUsername;
+      user.fullName = (fullName || '').trim();
+      const uData = (await dbAdapter.getUserData(effectiveUsername)) || {};
+      if (!uData.weeklyMeta) uData.weeklyMeta = {};
+      uData.weeklyMeta.profileName = user.fullName || effectiveUsername;
+      await dbAdapter.saveUserData(effectiveUsername, uData);
     }
 
     // 4. Handle Blood Group
     if (bloodGroup !== undefined) {
-      targetUser.bloodGroup = (bloodGroup || '').trim();
+      user.bloodGroup = (bloodGroup || '').trim();
     }
 
-    // 5. Handle Photo (Base64 or image URL)
+    // 5. Handle Photo
     if (photo !== undefined) {
-      targetUser.photo = (photo || '').trim();
+      user.photo = (photo || '').trim();
     }
 
     // 6. Handle Password Update
@@ -658,27 +951,27 @@ app.put('/api/user/profile', requireAuth, (req, res) => {
         return res.status(400).json({ error: 'New password must be at least 4 characters long.' });
       }
 
-      // If user has an existing password (not a pure passwordless Google account)
-      if (targetUser.password) {
-        if (!currentPassword || !verifyPassword(currentPassword.trim(), targetUser.password)) {
+      if (user.password) {
+        if (!currentPassword || !verifyPassword(currentPassword.trim(), user.password)) {
           return res.status(400).json({ error: 'Current password does not match!' });
         }
       }
 
-      targetUser.password = hashPassword(newPassword.trim());
+      user.password = hashPassword(newPassword.trim());
     }
 
-    writeDB(db);
+    await dbAdapter.saveUser(effectiveUsername, user);
 
     res.json({
       success: true,
       message: 'Profile updated successfully!',
       user: {
         username: effectiveUsername,
-        email: targetUser.email || '',
-        fullName: targetUser.fullName || '',
-        bloodGroup: targetUser.bloodGroup || '',
-        photo: targetUser.photo || ''
+        email: user.email || '',
+        fullName: user.fullName || '',
+        bloodGroup: user.bloodGroup || '',
+        photo: user.photo || '',
+        plan: user.plan || 'free'
       }
     });
   } catch (err) {
@@ -726,7 +1019,7 @@ app.get('/api/sync', requireAuth, async (req, res) => {
 });
 
 // Save lightweight basic habit names (No completions, streaks, or history stored on server)
-app.post('/api/sync', requireAuth, async (req, res) => {
+app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, res) => {
   const username = req.user;
   const user = await dbAdapter.getUser(username);
 
@@ -780,7 +1073,7 @@ app.post('/api/sync', requireAuth, async (req, res) => {
 // =============================================
 
 // Save full habit tracker cloud backup directly to user account (Zero OAuth, 100% Reliable)
-app.post('/api/backup', requireAuth, async (req, res) => {
+app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req, res) => {
   try {
     const username = req.user;
     const user = await dbAdapter.getUser(username);
@@ -888,12 +1181,12 @@ async function optionalAuth(req, res, next) {
 }
 
 // Search users by username, email, or full name (STRICT PRIVACY: Returns only username, fullName, avatar, and isFriend flag)
-app.get('/api/friends/search', optionalAuth, (req, res) => {
+app.get('/api/friends/search', optionalAuth, async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user || '';
-    const currentUser = currentUsername ? (db.users[currentUsername] || {}) : {};
-    const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
+    const currentUser = currentUsername ? (await dbAdapter.getUser(currentUsername)) : null;
+    const friendsList = Array.isArray(currentUser?.friends) ? currentUser.friends : [];
+    const myFriendRequests = Array.isArray(currentUser?.friendRequests) ? currentUser.friendRequests : [];
 
     const rawQuery = (req.query.q || '').trim().toLowerCase();
     const query = rawQuery.replace(/^@/, '').trim();
@@ -901,41 +1194,23 @@ app.get('/api/friends/search', optionalAuth, (req, res) => {
       return res.json({ success: true, users: [] });
     }
 
-    const matchedUsers = [];
-    const seenUsernames = new Set();
+    const matched = await dbAdapter.searchUsers(query, currentUsername, 20);
+    const matchedUsers = await Promise.all(matched.map(async u => {
+      const uObj = await dbAdapter.getUser(u.username);
+      const isFriend = friendsList.some(f => f.toLowerCase() === u.username.toLowerCase());
+      const targetFriendRequests = Array.isArray(uObj?.friendRequests) ? uObj.friendRequests : [];
+      const isRequestSent = targetFriendRequests.some(f => f.toLowerCase() === currentUsername.toLowerCase());
+      const isRequestReceived = myFriendRequests.some(f => f.toLowerCase() === u.username.toLowerCase());
 
-    for (const [uname, uObj] of Object.entries(db.users || {})) {
-      const targetUname = (uObj.username || uname).toLowerCase();
-      if (targetUname === currentUsername.toLowerCase() || uname.toLowerCase() === currentUsername.toLowerCase()) {
-        continue; // skip self
-      }
-      if (seenUsernames.has(targetUname)) continue;
-
-      const matchUsername = uname.toLowerCase().includes(query);
-      const matchObjUsername = uObj.username && uObj.username.toLowerCase().includes(query);
-      const matchFullName = uObj.fullName && uObj.fullName.toLowerCase().includes(query);
-      const matchEmail = uObj.email && uObj.email.toLowerCase().includes(query);
-      const matchEmailPrefix = uObj.email && uObj.email.toLowerCase().split('@')[0].includes(query);
-
-      if (matchUsername || matchObjUsername || matchFullName || matchEmail || matchEmailPrefix) {
-        seenUsernames.add(targetUname);
-        const isFriend = friendsList.some(f => f.toLowerCase() === uname.toLowerCase() || f.toLowerCase() === targetUname);
-        const targetFriendRequests = Array.isArray(uObj.friendRequests) ? uObj.friendRequests : [];
-        const isRequestSent = targetFriendRequests.some(f => f.toLowerCase() === currentUsername.toLowerCase());
-        const myFriendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-        const isRequestReceived = myFriendRequests.some(f => f.toLowerCase() === uname.toLowerCase() || f.toLowerCase() === targetUname);
-
-        // STRICT PRIVACY: NEVER expose habits, streaks, completion ratios, or blood groups in search results!
-        matchedUsers.push({
-          username: uObj.username || uname,
-          fullName: uObj.fullName || uObj.username || uname,
-          photo: uObj.photo || '',
-          isFriend,
-          isRequestSent,
-          isRequestReceived
-        });
-      }
-    }
+      return {
+        username: u.username,
+        fullName: u.fullName || u.username,
+        photo: u.photo || '',
+        isFriend,
+        isRequestSent,
+        isRequestReceived
+      };
+    }));
 
     res.json({ success: true, users: matchedUsers });
   } catch (err) {
@@ -944,29 +1219,107 @@ app.get('/api/friends/search', optionalAuth, (req, res) => {
   }
 });
 
-// Sync/Register an account that was previously created offline
-app.post('/api/auth/sync-offline-account', async (req, res) => {
+// Helper to verify proof of identity for offline account sync / identity claiming
+async function verifySyncIdentityProof(req, existingUser) {
+  const { password, idToken } = req.body || {};
+
+  // 1. Check existing active session token
+  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
+  let sessionToken = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    sessionToken = authHeader.substring(7).trim();
+  } else if (authHeader) {
+    sessionToken = authHeader.trim();
+  }
+  if (sessionToken && existingUser) {
+    const session = await dbAdapter.getSession(sessionToken);
+    if (session && session.username.toLowerCase() === existingUser.username.toLowerCase() && new Date(session.expiresAt) >= new Date()) {
+      return { verified: true, method: 'session', user: session.username };
+    }
+  }
+
+  // 2. Check Firebase ID Token (cryptographically verified via Admin SDK)
+  if (idToken && typeof idToken === 'string' && firebaseAdminAuth) {
+    try {
+      const decoded = await firebaseAdminAuth.verifyIdToken(idToken);
+      if (decoded && decoded.uid) {
+        if (existingUser) {
+          const emailMatch = decoded.email && existingUser.email && (decoded.email.toLowerCase() === existingUser.email.toLowerCase());
+          const uidMatch = existingUser.firebaseUid && (existingUser.firebaseUid === decoded.uid);
+          if (!emailMatch && !uidMatch) {
+            return { verified: false, error: 'Firebase identity proof does not match existing account credentials.' };
+          }
+        }
+        return { verified: true, method: 'firebase', decoded };
+      }
+    } catch (fbErr) {
+      return { verified: false, error: 'Invalid or expired Firebase ID token: ' + (fbErr.message || 'Verification failed') };
+    }
+  }
+
+  // 3. Check password
+  if (password && typeof password === 'string') {
+    if (existingUser) {
+      if (verifyPassword(password.trim(), existingUser.password)) {
+        return { verified: true, method: 'password' };
+      }
+      return { verified: false, error: 'Incorrect account password.' };
+    } else {
+      if (password.trim().length >= 4) {
+        return { verified: true, method: 'password' };
+      }
+      return { verified: false, error: 'Password must be at least 4 characters long.' };
+    }
+  }
+
+  return { verified: false, error: 'Proof of identity required (valid Firebase ID token or account password).' };
+}
+
+// Sync/Register an account that was previously created offline with strictly verified identity
+app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOfflineAccountSchema), async (req, res) => {
   try {
-    const { username, email, fullName, photo } = req.body || {};
-    if (!username) {
+    const { username, email, fullName, photo, password } = req.body || {};
+    if (!username || typeof username !== 'string') {
       return res.status(400).json({ error: 'Username is required.' });
     }
-    const db = readDB();
-    if (!db.users) db.users = {};
     const normUser = username.trim().toLowerCase();
+    const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+    if (!usernameRegex.test(normUser)) {
+      return res.status(400).json({ error: 'Username must be 3-20 alphanumeric characters or underscores.' });
+    }
 
-    if (!db.users[normUser]) {
-      db.users[normUser] = {
+    const existingUser = await dbAdapter.getUser(normUser);
+    const proof = await verifySyncIdentityProof(req, existingUser);
+
+    if (!proof.verified) {
+      return res.status(401).json({ error: proof.error || 'Authentication proof required.' });
+    }
+
+    if (!existingUser) {
+      // Create new account with verified identity
+      const rawEmail = (proof.decoded && proof.decoded.email) || (email ? email.trim().toLowerCase() : null);
+      const newUser = {
         username: normUser,
-        email: email ? email.trim().toLowerCase() : null,
-        fullName: fullName || normUser,
-        photo: photo || '',
+        email: rawEmail,
+        fullName: fullName || (proof.decoded && proof.decoded.name) || normUser,
+        photo: photo || (proof.decoded && proof.decoded.picture) || '',
         basic_habit_names: [],
         plan: 'free',
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        firebaseUid: (proof.decoded && proof.decoded.uid) || null,
+        password: password ? hashPassword(password.trim()) : null
       };
-      writeDB(db);
+      await dbAdapter.saveUser(normUser, newUser);
+    } else if (proof.decoded && proof.decoded.uid && !existingUser.firebaseUid) {
+      // Safely link verified Firebase UID to existing user
+      existingUser.firebaseUid = proof.decoded.uid;
+      await dbAdapter.saveUser(normUser, existingUser);
     }
+
+    if (proof.decoded && proof.decoded.uid) {
+      backfillFirestoreUserUid(normUser, proof.decoded.uid, (existingUser && existingUser.email) || email).catch(() => {});
+    }
+
     const token = await createSession(normUser);
     res.json({ success: true, username: normUser, token });
   } catch (err) {
@@ -976,31 +1329,9 @@ app.post('/api/auth/sync-offline-account', async (req, res) => {
 });
 
 // Get user's confirmed friends list with detailed activity
-app.get('/api/friends', requireAuth, (req, res) => {
+app.get('/api/friends', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
-    const currentUsername = req.user;
-    const currentUser = db.users[currentUsername] || {};
-    const friendUsernames = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-
-    const friends = [];
-    for (const fName of friendUsernames) {
-      const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === fName.toLowerCase());
-      if (targetKey && db.users[targetKey]) {
-        const fObj = db.users[targetKey];
-        friends.push({
-          username: targetKey,
-          fullName: fObj.fullName || targetKey,
-          photo: fObj.photo || '',
-          bloodGroup: fObj.bloodGroup || 'Not specified',
-          highestStreak: (fObj.activity && fObj.activity.highestStreak) || 0,
-          todayCompleted: (fObj.activity && fObj.activity.todayCompleted) || 0,
-          todayTotal: (fObj.activity && fObj.activity.todayTotal) || 0,
-          isFriend: true
-        });
-      }
-    }
-
+    const friends = await dbAdapter.getFriends(req.user);
     res.json({ success: true, friends });
   } catch (err) {
     console.error('Get friends error:', err.message || 'Unknown get friends error');
@@ -1009,9 +1340,8 @@ app.get('/api/friends', requireAuth, (req, res) => {
 });
 
 // Send a Friend Request
-app.post('/api/friends/add', requireAuth, (req, res) => {
+app.post('/api/friends/add', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername } = req.body;
 
@@ -1024,30 +1354,20 @@ app.post('/api/friends/add', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'You cannot add yourself as a friend.' });
     }
 
-    const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === trimmedFriend.toLowerCase());
-    if (!targetKey || !db.users[targetKey]) {
+    const targetUser = await dbAdapter.getUser(trimmedFriend);
+    if (!targetUser) {
       return res.status(404).json({ error: `User '${trimmedFriend}' was not found.` });
     }
 
-    const currentUser = db.users[currentUsername];
-    const targetUser = db.users[targetKey];
-
-    currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    if (currentUser.friends.some(f => f.toLowerCase() === targetKey.toLowerCase())) {
-      return res.status(400).json({ error: 'You are already friends with this user.' });
+    try {
+      const addedTo = await dbAdapter.sendFriendRequest(currentUsername, trimmedFriend);
+      res.json({
+        success: true,
+        message: `Friend request sent to @${addedTo}!`
+      });
+    } catch (opErr) {
+      return res.status(400).json({ error: opErr.message });
     }
-
-    targetUser.friendRequests = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
-    
-    if (!targetUser.friendRequests.some(f => f.toLowerCase() === currentUsername.toLowerCase())) {
-      targetUser.friendRequests.push(currentUsername);
-      writeDB(db);
-    }
-
-    res.json({
-      success: true,
-      message: `Friend request sent to @${targetKey}!`
-    });
   } catch (err) {
     console.error('Send friend request error:', err.message || 'Unknown add friend error');
     res.status(500).json({ error: 'Failed to send friend request.' });
@@ -1055,26 +1375,9 @@ app.post('/api/friends/add', requireAuth, (req, res) => {
 });
 
 // Get pending friend requests
-app.get('/api/friends/requests', requireAuth, (req, res) => {
+app.get('/api/friends/requests', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
-    const currentUsername = req.user;
-    const currentUser = db.users[currentUsername] || {};
-    const requestsList = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-
-    const requests = [];
-    for (const fName of requestsList) {
-      const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === fName.toLowerCase());
-      if (targetKey && db.users[targetKey]) {
-        const fObj = db.users[targetKey];
-        requests.push({
-          username: targetKey,
-          fullName: fObj.fullName || targetKey,
-          photo: fObj.photo || ''
-        });
-      }
-    }
-
+    const requests = await dbAdapter.getFriendRequests(req.user);
     res.json({ success: true, requests });
   } catch (err) {
     console.error('Get friend requests error:', err.message || 'Unknown get requests error');
@@ -1083,9 +1386,8 @@ app.get('/api/friends/requests', requireAuth, (req, res) => {
 });
 
 // Accept a friend request
-app.post('/api/friends/accept', requireAuth, (req, res) => {
+app.post('/api/friends/accept', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername } = req.body;
 
@@ -1094,39 +1396,17 @@ app.post('/api/friends/accept', requireAuth, (req, res) => {
     }
 
     const trimmedFriend = friendUsername.trim();
-    const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === trimmedFriend.toLowerCase());
-    if (!targetKey || !db.users[targetKey]) {
+    const targetUser = await dbAdapter.getUser(trimmedFriend);
+    if (!targetUser) {
       return res.status(404).json({ error: `User '${trimmedFriend}' was not found.` });
     }
 
-    const currentUser = db.users[currentUsername];
-    const targetUser = db.users[targetKey];
-
-    currentUser.friendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-    
-    // Check if request exists
-    const requestIndex = currentUser.friendRequests.findIndex(f => f.toLowerCase() === targetKey.toLowerCase());
-    if (requestIndex === -1) {
-      return res.status(400).json({ error: 'No pending friend request from this user.' });
+    try {
+      const acceptedTarget = await dbAdapter.acceptFriendRequest(currentUsername, trimmedFriend);
+      res.json({ success: true, message: `You are now friends with @${acceptedTarget}!` });
+    } catch (opErr) {
+      return res.status(400).json({ error: opErr.message });
     }
-
-    // Remove request
-    currentUser.friendRequests.splice(requestIndex, 1);
-
-    // Add to friends
-    currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    targetUser.friends = Array.isArray(targetUser.friends) ? targetUser.friends : [];
-
-    if (!currentUser.friends.some(f => f.toLowerCase() === targetKey.toLowerCase())) {
-      currentUser.friends.push(targetKey);
-    }
-    if (!targetUser.friends.some(f => f.toLowerCase() === currentUsername.toLowerCase())) {
-      targetUser.friends.push(currentUsername);
-    }
-
-    writeDB(db);
-
-    res.json({ success: true, message: `You are now friends with @${targetKey}!` });
   } catch (err) {
     console.error('Accept friend error:', err.message || 'Unknown accept friend error');
     res.status(500).json({ error: 'Failed to accept friend request.' });
@@ -1134,9 +1414,8 @@ app.post('/api/friends/accept', requireAuth, (req, res) => {
 });
 
 // Reject a friend request
-app.post('/api/friends/reject', requireAuth, (req, res) => {
+app.post('/api/friends/reject', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername } = req.body;
 
@@ -1144,16 +1423,7 @@ app.post('/api/friends/reject', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'Friend username is required.' });
     }
 
-    const currentUser = db.users[currentUsername];
-    currentUser.friendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-    
-    // Remove request
-    const requestIndex = currentUser.friendRequests.findIndex(f => f.toLowerCase() === friendUsername.trim().toLowerCase());
-    if (requestIndex !== -1) {
-      currentUser.friendRequests.splice(requestIndex, 1);
-      writeDB(db);
-    }
-
+    await dbAdapter.rejectFriendRequest(currentUsername, friendUsername.trim());
     res.json({ success: true, message: 'Friend request rejected.' });
   } catch (err) {
     console.error('Reject friend error:', err.message || 'Unknown reject friend error');
@@ -1162,9 +1432,8 @@ app.post('/api/friends/reject', requireAuth, (req, res) => {
 });
 
 // Cancel a sent friend request
-app.post('/api/friends/cancel', requireAuth, (req, res) => {
+app.post('/api/friends/cancel', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername } = req.body;
 
@@ -1173,21 +1442,12 @@ app.post('/api/friends/cancel', requireAuth, (req, res) => {
     }
 
     const trimmedFriend = friendUsername.trim();
-    const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === trimmedFriend.toLowerCase());
-    if (!targetKey || !db.users[targetKey]) {
+    const targetUser = await dbAdapter.getUser(trimmedFriend);
+    if (!targetUser) {
       return res.status(404).json({ error: `User '${trimmedFriend}' was not found.` });
     }
 
-    const targetUser = db.users[targetKey];
-    targetUser.friendRequests = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
-    
-    // Check if request exists
-    const requestIndex = targetUser.friendRequests.findIndex(f => f.toLowerCase() === currentUsername.toLowerCase());
-    if (requestIndex !== -1) {
-      targetUser.friendRequests.splice(requestIndex, 1);
-      writeDB(db);
-    }
-
+    await dbAdapter.cancelFriendRequest(currentUsername, trimmedFriend);
     res.json({ success: true, message: 'Friend request cancelled.' });
   } catch (err) {
     console.error('Cancel friend request error:', err.message || 'Unknown cancel friend error');
@@ -1196,9 +1456,8 @@ app.post('/api/friends/cancel', requireAuth, (req, res) => {
 });
 
 // Remove a friend
-app.post('/api/friends/remove', requireAuth, (req, res) => {
+app.post('/api/friends/remove', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername } = req.body;
 
@@ -1206,18 +1465,8 @@ app.post('/api/friends/remove', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'Friend username is required.' });
     }
 
-    const currentUser = db.users[currentUsername];
-    if (currentUser && Array.isArray(currentUser.friends)) {
-      currentUser.friends = currentUser.friends.filter(f => f.toLowerCase() !== friendUsername.toLowerCase());
-    }
-
-    const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === friendUsername.toLowerCase());
-    if (targetKey && db.users[targetKey] && Array.isArray(db.users[targetKey].friends)) {
-      db.users[targetKey].friends = db.users[targetKey].friends.filter(f => f.toLowerCase() !== currentUsername.toLowerCase());
-    }
-
-    writeDB(db);
-    res.json({ success: true, message: `Removed @${friendUsername} from friends.` });
+    await dbAdapter.removeFriend(currentUsername, friendUsername.trim());
+    res.json({ success: true, message: `Removed @${friendUsername.trim()} from friends.` });
   } catch (err) {
     console.error('Remove friend error:', err.message || 'Unknown remove friend error');
     res.status(500).json({ error: 'Failed to remove friend.' });
@@ -1225,41 +1474,24 @@ app.post('/api/friends/remove', requireAuth, (req, res) => {
 });
 
 // Fetch friend's profile (STRICT PRIVACY ENFORCEMENT: Only accessible if confirmed friends)
-app.get('/api/friends/:username', requireAuth, (req, res) => {
+app.get('/api/friends/:username', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const targetQueryUsername = req.params.username;
 
-    const targetKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === targetQueryUsername.toLowerCase());
-    if (!targetKey || !db.users[targetKey]) {
+    const profile = await dbAdapter.getFriendProfile(currentUsername, targetQueryUsername);
+    if (!profile) {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    const currentUser = db.users[currentUsername] || {};
-    const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    const isFriend = friendsList.some(f => f.toLowerCase() === targetKey.toLowerCase()) || targetKey.toLowerCase() === currentUsername.toLowerCase();
-
-    // STRICT PRIVACY GATE
-    if (!isFriend) {
+    if (!profile.isFriend) {
       return res.status(403).json({
         error: 'Strict Privacy: You must be friends with this user to view their habit streaks, activity stats, or blood group.',
         isFriend: false
       });
     }
 
-    const targetUser = db.users[targetKey];
-    res.json({
-      success: true,
-      isFriend: true,
-      username: targetKey,
-      fullName: targetUser.fullName || targetKey,
-      photo: targetUser.photo || '',
-      bloodGroup: targetUser.bloodGroup || 'Not specified',
-      highestStreak: (targetUser.activity && targetUser.activity.highestStreak) || 0,
-      todayCompleted: (targetUser.activity && targetUser.activity.todayCompleted) || 0,
-      todayTotal: (targetUser.activity && targetUser.activity.todayTotal) || 0
-    });
+    res.json(profile);
   } catch (err) {
     console.error('Fetch friend profile error:', err.message || 'Unknown fetch profile error');
     res.status(500).json({ error: 'Failed to fetch friend profile.' });
@@ -1267,9 +1499,8 @@ app.get('/api/friends/:username', requireAuth, (req, res) => {
 });
 
 // Nudge friend with reaction (strictly rate-limited and sanitized)
-app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, (req, res) => {
+app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername, emoji } = req.body;
 
@@ -1278,10 +1509,11 @@ app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, (req, res) => {
     }
 
     const trimmedFriend = friendUsername.trim();
-    const currentUser = db.users[currentUsername] || {};
-    const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    const isFriend = friendsList.some(f => f.toLowerCase() === trimmedFriend.toLowerCase());
+    if (trimmedFriend.toLowerCase() === currentUsername.toLowerCase()) {
+      return res.status(400).json({ error: 'You cannot nudge yourself.' });
+    }
 
+    const isFriend = await dbAdapter.verifyFriendship(currentUsername, trimmedFriend);
     if (!isFriend) {
       return res.status(403).json({ error: 'You can only nudge your confirmed friends.' });
     }
@@ -1303,9 +1535,8 @@ app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, (req, res) => {
 // =============================================
 
 // Fetch conversation thread between authenticated user and a confirmed friend
-app.get('/api/messages/:friendUsername', requireAuth, (req, res) => {
+app.get('/api/messages/:friendUsername', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const friendUsername = req.params.friendUsername;
 
@@ -1313,32 +1544,24 @@ app.get('/api/messages/:friendUsername', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'Friend username is required.' });
     }
 
-    const currentUser = db.users[currentUsername] || {};
-    const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    const isFriend = friendsList.some(f => f.toLowerCase() === friendUsername.toLowerCase()) || currentUsername.toLowerCase() === friendUsername.toLowerCase();
-
-    if (!isFriend) {
-      return res.status(403).json({ error: 'You can only message confirmed friends.' });
-    }
-
-    const pairKey = [currentUsername.toLowerCase(), friendUsername.toLowerCase()].sort().join(':');
-    const thread = (db.messages && db.messages[pairKey]) || [];
-
+    const messages = await dbAdapter.getMessages(currentUsername, friendUsername);
     res.json({
       success: true,
       friendUsername,
-      messages: thread
+      messages
     });
   } catch (err) {
+    if (err.message && err.message.includes('confirmed friends')) {
+      return res.status(403).json({ error: err.message });
+    }
     console.error('Fetch messages error:', err.message || 'Unknown fetch messages error');
     res.status(500).json({ error: 'Failed to retrieve messages.' });
   }
 });
 
 // Send a direct message or progress snapshot to a confirmed friend
-app.post('/api/messages', requireAuth, (req, res) => {
+app.post('/api/messages', requireAuth, validateBody(SendMessageInputSchema), async (req, res) => {
   try {
-    const db = readDB();
     const currentUsername = req.user;
     const { friendUsername, text, habitSnapshot } = req.body;
 
@@ -1346,49 +1569,20 @@ app.post('/api/messages', requireAuth, (req, res) => {
       return res.status(400).json({ error: 'Friend username is required.' });
     }
 
-    const currentUser = db.users[currentUsername] || {};
-    const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    const isFriend = friendsList.some(f => f.toLowerCase() === friendUsername.toLowerCase());
-
-    if (!isFriend) {
-      return res.status(403).json({ error: 'You can only message confirmed friends.' });
-    }
-
     const rawText = (text || '').trim().slice(0, 500);
     if (!rawText && !habitSnapshot) {
       return res.status(400).json({ error: 'Message cannot be empty.' });
     }
 
-    const pairKey = [currentUsername.toLowerCase(), friendUsername.toLowerCase()].sort().join(':');
-    if (!db.messages) db.messages = {};
-    if (!db.messages[pairKey]) db.messages[pairKey] = [];
-
-    const newMsg = {
-      id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
-      from: currentUsername,
-      to: friendUsername,
-      text: rawText,
-      habitSnapshot: habitSnapshot ? {
-        completed: Number(habitSnapshot.completed) || 0,
-        total: Number(habitSnapshot.total) || 0,
-        streak: Number(habitSnapshot.streak) || 0,
-        date: habitSnapshot.date || new Date().toISOString().split('T')[0]
-      } : null,
-      timestamp: new Date().toISOString()
-    };
-
-    db.messages[pairKey].push(newMsg);
-    // Limit thread to latest 100 messages
-    if (db.messages[pairKey].length > 100) {
-      db.messages[pairKey] = db.messages[pairKey].slice(-100);
+    try {
+      const message = await dbAdapter.sendMessage(currentUsername, friendUsername, { text: rawText, habitSnapshot });
+      res.json({
+        success: true,
+        message
+      });
+    } catch (opErr) {
+      return res.status(403).json({ error: opErr.message });
     }
-
-    writeDB(db);
-
-    res.json({
-      success: true,
-      message: newMsg
-    });
   } catch (err) {
     console.error('Send message error:', err.message || 'Unknown send message error');
     res.status(500).json({ error: 'Failed to send message.' });
@@ -1398,51 +1592,13 @@ app.post('/api/messages', requireAuth, (req, res) => {
 // =============================================
 // FRIENDS LEADERBOARD API (Phase Y)
 // =============================================
-app.get('/api/leaderboard', requireAuth, (req, res) => {
+app.get('/api/leaderboard', requireAuth, async (req, res) => {
   try {
-    const db = readDB();
-    const currentUsername = req.user;
-    const currentUser = db.users[currentUsername] || {};
-    const friendsList = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-
-    const cohortUsernames = [currentUsername, ...friendsList];
-    const uniqueCohort = [...new Set(cohortUsernames.map(u => u.toLowerCase()))];
-
-    const entries = uniqueCohort.map(uLower => {
-      const uKey = Object.keys(db.users || {}).find(k => k.toLowerCase() === uLower) || uLower;
-      const uObj = db.users[uKey] || {};
-      const activity = uObj.activity || {};
-      const streak = Number(activity.highestStreak) || 0;
-      const completed = Number(activity.todayCompleted) || 0;
-      const total = Number(activity.todayTotal) || 0;
-      const compRate = total > 0 ? Math.round((completed / total) * 100) : 0;
-      const score = (compRate * 10) + (streak * 5) + (completed * 2);
-
-      return {
-        username: uKey,
-        fullName: uObj.fullName || uKey,
-        photo: uObj.photo || '',
-        highestStreak: streak,
-        todayCompleted: completed,
-        todayTotal: total,
-        completionRate: compRate,
-        score,
-        isCurrentUser: uKey.toLowerCase() === currentUsername.toLowerCase()
-      };
-    });
-
-    entries.sort((a, b) => b.score - a.score || b.highestStreak - a.highestStreak);
-
-    const ranked = entries.map((item, idx) => ({
-      ...item,
-      rank: idx + 1,
-      badge: idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : '🎖️'))
-    }));
-
+    const result = await dbAdapter.getLeaderboard(req.user);
     res.json({
       success: true,
-      leaderboard: ranked,
-      totalParticipants: ranked.length
+      leaderboard: result.leaderboard,
+      totalParticipants: result.totalParticipants
     });
   } catch (err) {
     console.error('Leaderboard error:', err.message || 'Unknown leaderboard error');
@@ -1474,7 +1630,7 @@ function generateBehavioralCoachResponse(prompt, habits = [], streak = 0, comple
   return `💡 **HabbitTracker AI Habit Coaching**\n\nBuilding lasting routines is a science of identity change and tiny gains:\n\n• **Make it Obvious:** Ensure every habit you track in ${habitsListStr} has a clear time and location cue.\n• **Friction Inversion:** Reduce the friction for good habits (such as shoes ready for running, books on the nightstand) and increase friction for distractions.\n• **Reward Savoring:** When you tap the checkmark in HabbitTracker, allow yourself 5 seconds to genuinely savor the satisfaction. That dopamine burst encodes the habit loop in your basal ganglia.\n\nYou have an active streak of **${streak} days**. What is one tiny habit you can complete in the next 10 minutes?`;
 }
 
-app.post('/api/ai/coach', requireAuth, async (req, res) => {
+app.post('/api/ai/coach', requireAuth, validateBody(AICoachInputSchema), async (req, res) => {
   try {
     const { prompt, habits = [], streak = 0, completionRate = 0 } = req.body;
     const userPrompt = (prompt || '').trim();
@@ -1535,20 +1691,68 @@ const PLAN_CATALOG = {
   team: { id: 'team', title: 'Team Tier', priceCents: 2999, currency: 'USD' } // $29.99
 };
 
-const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET || SESSION_SECRET;
+const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
 
-function verifyWebhookSignature(payloadString, signatureHeader, secret) {
-  if (!signatureHeader || !secret) return false;
+// In-memory idempotency cache for processed webhook event IDs
+const processedWebhookEvents = new Set();
+
+function verifyWebhookSignature(rawBodyBuffer, signatureHeader, secret, timestampHeader) {
+  if (!rawBodyBuffer || !signatureHeader || !secret) return { valid: false, reason: 'missing_parameters' };
   try {
-    const hmac = crypto.createHmac('sha256', secret);
-    hmac.update(payloadString);
-    const expectedSig = hmac.digest('hex');
-    const expectedBuf = Buffer.from(expectedSig, 'utf8');
-    const actualBuf = Buffer.from(signatureHeader.trim(), 'utf8');
-    if (expectedBuf.length !== actualBuf.length) return false;
-    return crypto.timingSafeEqual(expectedBuf, actualBuf);
-  } catch (_) {
-    return false;
+    let signatureToCompare = signatureHeader.trim();
+    let expectedSig;
+
+    // Check if Stripe signature format (t=123...,v1=hex...)
+    if (signatureHeader.includes('t=') && signatureHeader.includes('v1=')) {
+      const parts = signatureHeader.split(',').reduce((acc, part) => {
+        const [k, v] = part.split('=');
+        if (k && v) acc[k.trim()] = v.trim();
+        return acc;
+      }, {});
+
+      const sigTimestamp = parts.t;
+      signatureToCompare = parts.v1;
+
+      // Replay attack protection: verify timestamp within 300 seconds (5 minutes)
+      const tsSeconds = parseInt(sigTimestamp, 10);
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      if (isNaN(tsSeconds) || Math.abs(nowSeconds - tsSeconds) > 300) {
+        return { valid: false, reason: 'timestamp_expired' };
+      }
+
+      // Stripe signs: `${timestamp}.${rawBody}`
+      const signedPayload = Buffer.concat([
+        Buffer.from(`${sigTimestamp}.`, 'utf8'),
+        Buffer.isBuffer(rawBodyBuffer) ? rawBodyBuffer : Buffer.from(rawBodyBuffer, 'utf8')
+      ]);
+      const hmac = crypto.createHmac('sha256', secret);
+      hmac.update(signedPayload);
+      expectedSig = hmac.digest('hex');
+    } else {
+      // Direct raw body HMAC verification with optional timestamp header
+      if (timestampHeader) {
+        const ts = parseInt(timestampHeader, 10);
+        const now = Date.now();
+        const tsNormalized = ts < 10000000000 ? ts * 1000 : ts;
+        if (isNaN(tsNormalized) || Math.abs(now - tsNormalized) > 300 * 1000) {
+          return { valid: false, reason: 'timestamp_expired' };
+        }
+      }
+
+      const hmac = crypto.createHmac('sha256', secret);
+      hmac.update(Buffer.isBuffer(rawBodyBuffer) ? rawBodyBuffer : Buffer.from(rawBodyBuffer, 'utf8'));
+      expectedSig = hmac.digest('hex');
+    }
+
+    const expectedBuf = Buffer.from(expectedSig.toLowerCase(), 'utf8');
+    const actualBuf = Buffer.from(signatureToCompare.toLowerCase(), 'utf8');
+    if (expectedBuf.length !== actualBuf.length) {
+      return { valid: false, reason: 'signature_mismatch' };
+    }
+    const matches = crypto.timingSafeEqual(expectedBuf, actualBuf);
+    return { valid: matches, reason: matches ? null : 'signature_mismatch' };
+  } catch (err) {
+    return { valid: false, reason: 'verification_error', error: err.message };
   }
 }
 
@@ -1608,24 +1812,54 @@ app.post('/api/payments/create-order', requireAuth, (req, res) => {
 });
 
 // Secure Payment Webhook Endpoint
-// Enforces cryptographic signature verification to prevent spoofed activations
-app.post('/api/payments/webhook', (req, res) => {
+// Verifies HMAC signature strictly against raw HTTP body, defends against replay attacks, and enforces idempotency
+app.post('/api/payments/webhook', async (req, res) => {
   const signature = req.headers['x-webhook-signature'] || req.headers['stripe-signature'];
+  const timestampHeader = req.headers['x-webhook-timestamp'];
+
   if (!signature) {
     return res.status(400).json({ error: 'Missing webhook signature header.', code: 'MISSING_SIGNATURE' });
   }
 
-  const rawPayload = JSON.stringify(req.body);
-  const isValid = verifyWebhookSignature(rawPayload, signature, PAYMENT_WEBHOOK_SECRET);
-  if (!isValid) {
+  // Strictly use RAW request body buffer to prevent serialization discrepancies
+  const rawPayload = req.rawBody || Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET;
+
+  if (!secret) {
+    return res.status(500).json({ error: 'Payment webhook secret is not configured on server.', code: 'CONFIG_ERROR' });
+  }
+
+  const verification = verifyWebhookSignature(rawPayload, signature, secret, timestampHeader);
+  if (!verification.valid) {
+    if (verification.reason === 'timestamp_expired') {
+      return res.status(400).json({ error: 'Webhook timestamp expired or invalid (replay attack prevention).', code: 'TIMESTAMP_EXPIRED' });
+    }
     return res.status(400).json({ error: 'Cryptographic webhook signature verification failed.', code: 'INVALID_SIGNATURE' });
   }
 
-  const event = req.body || {};
-  const { eventType, data } = event;
+  let event;
+  try {
+    event = (typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body))
+      ? req.body
+      : JSON.parse(rawPayload.toString('utf8'));
+  } catch (e) {
+    return res.status(400).json({ error: 'Malformed JSON webhook payload.', code: 'INVALID_JSON' });
+  }
+
+  const { eventType, data, id: eventId } = event || {};
+
+  // Idempotency: Reject duplicate activations of already-processed event IDs
+  const deduplicationId = eventId || (data && (data.orderId || data.transactionId)) || crypto.createHash('sha256').update(rawPayload).digest('hex');
+  if (processedWebhookEvents.has(deduplicationId)) {
+    return res.status(200).json({
+      success: true,
+      message: 'Event already processed (idempotent response).',
+      eventId: deduplicationId
+    });
+  }
 
   if (eventType === 'payment.succeeded' || eventType === 'checkout.session.completed') {
-    const username = data && data.username;
+    const username = (data && data.username) ? String(data.username).trim().toLowerCase() : null;
     const planId = data && data.planId;
     const challengeId = data && data.challengeId;
 
@@ -1633,60 +1867,42 @@ app.post('/api/payments/webhook', (req, res) => {
       return res.status(400).json({ error: 'Missing username in payment event data.' });
     }
 
-    const db = readDB();
-    if (!db.users[username]) {
+    const user = await dbAdapter.getUser(username);
+    if (!user) {
       return res.status(404).json({ error: 'User does not exist.' });
     }
 
-    if (!db.data[username]) db.data[username] = {};
-
     if (planId && PLAN_CATALOG[planId]) {
-      db.data[username].plan = planId;
+      user.plan = planId;
     }
 
     if (challengeId) {
-      if (!db.data[username].activeChallenges) db.data[username].activeChallenges = [];
-      if (!db.data[username].activeChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
-        db.data[username].activeChallenges.push({ id: challengeId, startedAt: Date.now() });
+      if (!user.activeChallenges) user.activeChallenges = [];
+      if (!user.activeChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
+        user.activeChallenges.push({ id: challengeId, startedAt: Date.now() });
       }
     }
 
-    writeDB(db);
-    return res.json({ success: true, message: 'Payment verified and entitlement activated.' });
-  }
+    await dbAdapter.saveUser(username, user);
+    processedWebhookEvents.add(deduplicationId);
 
-  res.json({ received: true });
-});
-
-// UPGRADE API (Guarded against unauthorized free activations in production)
-app.post('/api/upgrade', requireAuth, (req, res) => {
-  const { plan } = req.body;
-  if (!plan || !['free', 'pro', 'team'].includes(plan)) {
-    return res.status(400).json({ error: 'Valid plan (pro or team) is required!' });
-  }
-
-  // In production, block direct unverified free upgrades to paid tiers
-  if (process.env.NODE_ENV === 'production' && plan !== 'free') {
-    return res.status(402).json({
-      error: 'Direct upgrades are disabled in production. Please complete checkout via payment gateway.',
-      code: 'PAYMENT_REQUIRED'
+    return res.json({
+      success: true,
+      message: 'Payment verified and entitlement activated.',
+      eventId: deduplicationId
     });
   }
 
-  const db = readDB();
-  const username = req.user;
+  processedWebhookEvents.add(deduplicationId);
+  res.json({ received: true, eventId: deduplicationId });
+});
 
-  if (db.users && db.users[username]) {
-    db.users[username].plan = plan;
-  }
-  if (!db.data) db.data = {};
-  if (!db.data[username]) {
-    db.data[username] = {};
-  }
-  db.data[username].plan = plan;
-  writeDB(db);
-
-  res.json({ success: true, plan, message: `Successfully upgraded to ${plan} plan!` });
+// UPGRADE API: Disabled until production payment gateway checkout is integrated
+app.post('/api/upgrade', requireAuth, (req, res) => {
+  return res.status(403).json({
+    error: 'Paid subscriptions are currently disabled. Real payment gateway integration (e.g. Stripe, SSLCommerz, or bKash) is in progress.',
+    code: 'GATEWAY_NOT_CONFIGURED'
+  });
 });
 
 // =============================================
@@ -1705,16 +1921,16 @@ app.get('/api/challenges', (req, res) => {
   res.json({ challenges: CHALLENGE_PACKS });
 });
 
-app.post('/api/challenges/start', requireAuth, (req, res) => {
+app.post('/api/challenges/start', requireAuth, validateBody(ChallengeStartInputSchema), async (req, res) => {
   const { challengeId } = req.body;
   if (!challengeId) {
     return res.status(400).json({ error: 'challengeId is required!' });
   }
 
-  const db = readDB();
   const username = req.user;
-  const userData = db.data[username] || {};
-  const userPlan = userData.plan || 'free';
+  const userData = (await dbAdapter.getUserData(username)) || {};
+  const user = await dbAdapter.getUser(username);
+  const userPlan = user?.plan || userData.plan || 'free';
 
   const pack = CHALLENGE_PACKS.find(p => p.id === challengeId);
   if (!pack) {
@@ -1735,8 +1951,7 @@ app.post('/api/challenges/start', requireAuth, (req, res) => {
     userData.activeChallenges.push({ id: challengeId, startedAt: Date.now() });
   }
 
-  db.data[username] = userData;
-  writeDB(db);
+  await dbAdapter.saveUserData(username, userData);
 
   res.json({
     success: true,
@@ -1749,53 +1964,129 @@ app.post('/api/challenges/start', requireAuth, (req, res) => {
 // =============================================
 // USER PLAN API
 // =============================================
-app.get('/api/plan', requireAuth, (req, res) => {
-  const db = readDB();
+app.get('/api/plan', requireAuth, async (req, res) => {
   const username = req.user;
+  const user = await dbAdapter.getUser(username);
+  const userData = await dbAdapter.getUserData(username);
 
-  if (!db.data[username]) {
-    return res.status(404).json({ error: 'User data not found!' });
+  if (!user && !userData) {
+    return res.status(404).json({ error: 'User not found!' });
   }
 
-  res.json({ plan: db.data[username].plan || 'free' });
+  res.json({ plan: user?.plan || userData?.plan || 'free' });
 });
 
 // =============================================
-// ADMIN DASHBOARD API
+// ADMIN DASHBOARD API & SECURITY
 // =============================================
-app.post('/api/admin/login', authRateLimiter, (req, res) => {
-  const { password } = req.body;
+
+// Constant-time string comparison to prevent timing side-channel attacks
+function timingSafeCompare(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB) && a.length === b.length;
+}
+
+// Server-side active admin sessions with TTL expiry
+const activeAdminSessions = new Map(); // tokenHashHex -> { createdAt, expiresAt }
+
+function cleanupExpiredAdminSessions() {
+  const now = Date.now();
+  for (const [hash, session] of activeAdminSessions.entries()) {
+    if (session.expiresAt <= now) {
+      activeAdminSessions.delete(hash);
+    }
+  }
+}
+setInterval(cleanupExpiredAdminSessions, 15 * 60 * 1000).unref();
+
+// Middleware: Require verified admin session
+function requireAdmin(req, res, next) {
+  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
+  let token = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.substring(7).trim();
+  } else if (authHeader) {
+    token = authHeader.trim();
+  }
+
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: Admin authentication token is required.' });
+  }
+
+  cleanupExpiredAdminSessions();
+
+  const tokenBuffer = crypto.createHash('sha256').update(token).digest();
+  let matchedSession = null;
+
+  for (const [storedHashHex, session] of activeAdminSessions.entries()) {
+    const storedHashBuf = Buffer.from(storedHashHex, 'hex');
+    if (storedHashBuf.length === tokenBuffer.length && crypto.timingSafeEqual(storedHashBuf, tokenBuffer)) {
+      if (session.expiresAt > Date.now()) {
+        matchedSession = session;
+        break;
+      }
+    }
+  }
+
+  if (!matchedSession) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid or expired admin session token.' });
+  }
+
+  req.isAdmin = true;
+  next();
+}
+
+// Admin login: Constant-time password check & cryptographically random token generation
+app.post('/api/admin/login', authRateLimiter, validateBody(AdminLoginInputSchema), (req, res) => {
+  const { password } = req.body || {};
   const adminPassword = process.env.ADMIN_PASSWORD;
 
   if (!adminPassword) {
     return res.status(500).json({ error: 'Admin dashboard is not configured.' });
   }
 
-  if (password === adminPassword) {
-    // Issue a simple admin token (for simplicity, using a static or derived token)
-    // In production, this should be a robust JWT or session, but since it's a simple dashboard:
-    const adminToken = crypto.createHash('sha256').update(adminPassword + SESSION_SECRET).digest('hex');
-    res.json({ success: true, token: adminToken });
-  } else {
-    res.status(401).json({ error: 'Incorrect admin password.' });
+  if (!password || !timingSafeCompare(password, adminPassword)) {
+    return res.status(401).json({ error: 'Incorrect admin password.' });
   }
+
+  // Issue a cryptographically random expiring session token
+  const randomToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(randomToken).digest('hex');
+  const sessionDurationMs = (parseInt(process.env.ADMIN_SESSION_EXPIRY_HOURS, 10) || 4) * 60 * 60 * 1000;
+  const expiresAt = Date.now() + sessionDurationMs;
+
+  activeAdminSessions.set(tokenHash, {
+    createdAt: Date.now(),
+    expiresAt
+  });
+
+  res.json({
+    success: true,
+    token: randomToken,
+    expiresAt: new Date(expiresAt).toISOString()
+  });
 });
 
-app.get('/api/admin/stats', async (req, res) => {
-  const token = req.headers['authorization'] || req.headers['x-auth-token'];
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  
-  if (!adminPassword) {
-    return res.status(500).json({ error: 'Admin dashboard is not configured.' });
+// Admin logout: Revoke session token immediately
+app.post('/api/admin/logout', requireAdmin, (req, res) => {
+  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
+  let token = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.substring(7).trim();
+  } else if (authHeader) {
+    token = authHeader.trim();
   }
-
-  const expectedToken = crypto.createHash('sha256').update(adminPassword + SESSION_SECRET).digest('hex');
-  const providedToken = token ? token.replace('Bearer ', '').trim() : '';
-
-  if (providedToken !== expectedToken) {
-    return res.status(401).json({ error: 'Unauthorized admin access.' });
+  if (token) {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    activeAdminSessions.delete(tokenHash);
   }
+  res.json({ success: true, message: 'Admin logged out successfully.' });
+});
 
+// Admin stats: Protected with requireAdmin middleware
+app.get('/api/admin/stats', requireAdmin, async (req, res) => {
   const users = await dbAdapter.getAllUsersForAdmin();
 
   res.json({
@@ -1829,6 +2120,7 @@ app.use((err, req, res, next) => {
 });
 
 // Export app for Vercel Serverless Function & testing
+app.validateSecretsConfig = validateSecretsConfig;
 module.exports = app;
 
 if (require.main === module) {

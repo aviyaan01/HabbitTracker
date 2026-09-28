@@ -399,7 +399,9 @@
   async function syncUserToFirestore(username, email, fullName, photo = '') {
     if (!dbFirestore || !username) return;
     try {
+      const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
       await dbFirestore.collection('users').doc(username.toLowerCase()).set({
+        uid: authUser ? authUser.uid : null,
         username: username,
         email: email || null,
         fullName: fullName || username,
@@ -1079,13 +1081,17 @@
   }
 
   // Global listener for Android Native Bridge
-  window.onAndroidGoogleSignInSuccess = async function(tokenOrEmail, name) {
+  window.onAndroidGoogleSignInSuccess = async function(tokenOrEmail, name, idToken) {
     showToast('🔄 Syncing Android Google account...');
     try {
+      const bodyPayload = { email: tokenOrEmail, name: name || '' };
+      if (idToken) {
+        bodyPayload.credential = idToken;
+      }
       const res = await fetch(`${API_BASE}/api/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: tokenOrEmail, name: name || '' })
+        body: JSON.stringify(bodyPayload)
       });
       const data = await res.json();
       if (data.success && data.token) {

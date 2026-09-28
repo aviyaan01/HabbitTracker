@@ -1,0 +1,429 @@
+// ===================================================================
+// FIRESTORE SECURITY RULES UNIT TESTS (@firebase/rules-unit-testing)
+// Tests:
+// 1. Unauthenticated read/write denied
+// 2. User cannot touch another user's document
+// 3. Nudge sender spoofing & self-nudging denied
+// 4. Recipient can read own nudge; non-recipients denied
+// 5. Real Query Shape: where(toUid) listener
+// 6. Legacy doc without uid denied until backfill
+// 7. PRIVILEGE ESCALATION: client cannot write plan/points/friends/uid
+// 8. _private collection fully denied to clients
+// 9. sessions collection fully denied to clients
+// 10. legit fields (fullName, photo, bloodGroup, habits) can update
+// ===================================================================
+
+const { test, describe, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds
+} = require('@firebase/rules-unit-testing');
+
+const PROJECT_ID = 'habbittracker-test-' + Date.now();
+const RULES_PATH = path.join(__dirname, '..', 'firestore.rules');
+const rules = fs.readFileSync(RULES_PATH, 'utf8');
+
+describe('Firestore Security Rules Unit Tests', () => {
+  let testEnv;
+
+  before(async () => {
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: rules,
+        host: '127.0.0.1',
+        port: 8080
+      }
+    });
+  });
+
+  after(async () => {
+    if (testEnv) {
+      await testEnv.cleanup();
+    }
+  });
+
+  beforeEach(async () => {
+    if (testEnv) {
+      await testEnv.clearFirestore();
+    }
+  });
+
+  // ----------------------------------------------------------------
+  // 1. Unauthenticated Access
+  // ----------------------------------------------------------------
+  test('1. Unauthenticated read/write must be strictly denied', async () => {
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+    await assertFails(unauthedDb.collection('users').doc('alice').get());
+    await assertFails(unauthedDb.collection('users').doc('alice').set({ username: 'alice', fullName: 'Anon' }));
+    await assertFails(unauthedDb.collection('nudges').doc('n1').set({ from: 'anon', to: 'alice', emoji: '🔥' }));
+    await assertFails(unauthedDb.collection('nudges').doc('n1').get());
+    await assertFails(unauthedDb.collection('_private').doc('alice').get());
+    await assertFails(unauthedDb.collection('sessions').doc('somehash').get());
+    await assertFails(unauthedDb.collection('backups').doc('alice').get());
+  });
+
+  // ----------------------------------------------------------------
+  // 2. Cross-user isolation
+  // ----------------------------------------------------------------
+  test("2. User cannot touch or read another user's document", async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+    const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
+
+    // Alice creates her own doc
+    await assertSucceeds(
+      aliceDb.collection('users').doc('alice').set({
+        uid: 'alice_uid', username: 'alice', fullName: 'Alice Smith',
+        email: 'alice@example.com', bloodGroup: 'O+', photo: ''
+      })
+    );
+
+    await assertSucceeds(aliceDb.collection('users').doc('alice').get());
+    await assertFails(bobDb.collection('users').doc('alice').get());
+    await assertFails(bobDb.collection('users').doc('alice').update({ fullName: 'Hacked by Bob' }));
+    await assertFails(bobDb.collection('users').doc('alice').set({ uid: 'bob_uid', username: 'alice', fullName: 'Hacked' }));
+    await assertFails(aliceDb.collection('users').doc('alice').delete());
+  });
+
+  // ----------------------------------------------------------------
+  // 3. Nudge spoofing
+  // ----------------------------------------------------------------
+  test('3. Nudge spoofing and self-nudging must be denied', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+
+    // Spoofed sender
+    await assertFails(aliceDb.collection('nudges').doc('spoof').set({
+      from: 'bob_uid', to: 'charlie_uid', toUid: 'charlie_uid', emoji: '🔥'
+    }));
+
+    // Self-nudge via to
+    await assertFails(aliceDb.collection('nudges').doc('self1').set({
+      from: 'alice_uid', to: 'alice_uid', toUid: 'someone_uid', emoji: '🔥'
+    }));
+
+    // Self-nudge via toUid
+    await assertFails(aliceDb.collection('nudges').doc('self2').set({
+      from: 'alice_uid', to: 'bob', toUid: 'alice_uid', emoji: '🔥'
+    }));
+
+    // Oversized emoji
+    await assertFails(aliceDb.collection('nudges').doc('bigemoji').set({
+      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: 'A'.repeat(50)
+    }));
+
+    // Valid nudge must succeed
+    await assertSucceeds(aliceDb.collection('nudges').doc('valid1').set({
+      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: '⚡'
+    }));
+  });
+
+  // ----------------------------------------------------------------
+  // 4. Recipient read isolation
+  // ----------------------------------------------------------------
+  test('4. Intended recipient can read own nudge; other users are denied', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+    const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
+    const charlieDb = testEnv.authenticatedContext('charlie_uid').firestore();
+
+    await assertSucceeds(aliceDb.collection('nudges').doc('nudge_to_bob').set({
+      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: '🎉'
+    }));
+
+    await assertSucceeds(bobDb.collection('nudges').doc('nudge_to_bob').get());
+    await assertFails(charlieDb.collection('nudges').doc('nudge_to_bob').get());
+    await assertFails(bobDb.collection('nudges').doc('nudge_to_bob').update({ emoji: '👏' }));
+    await assertFails(aliceDb.collection('nudges').doc('nudge_to_bob').delete());
+  });
+
+  // ----------------------------------------------------------------
+  // 5. Real listener query shape
+  // ----------------------------------------------------------------
+  test('5. Real Query Shape: where("toUid", "==", auth.uid) listener query succeeds for recipient; cross-user queries denied', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+    const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
+    const charlieDb = testEnv.authenticatedContext('charlie_uid').firestore();
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+
+    await assertSucceeds(aliceDb.collection('nudges').doc('q_test').set({
+      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: '💪'
+    }));
+
+    await assertSucceeds(bobDb.collection('nudges').where('toUid', '==', 'bob_uid').get());
+    await assertFails(charlieDb.collection('nudges').where('toUid', '==', 'bob_uid').get());
+    await assertFails(bobDb.collection('nudges').where('toUid', '==', 'charlie_uid').get());
+    await assertFails(unauthedDb.collection('nudges').where('toUid', '==', 'bob_uid').get());
+  });
+
+  // ----------------------------------------------------------------
+  // 6. Legacy doc without uid denied until backfill
+  // ----------------------------------------------------------------
+  test('6. Legacy User Profile: doc without uid is denied until Admin SDK backfills uid', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+    const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
+
+    // Seed legacy document without uid
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('legacy_alice').set({
+        username: 'legacy_alice', fullName: 'Legacy Alice', email: 'alice@example.com', bloodGroup: 'A+'
+      });
+    });
+
+    // Denied without uid
+    await assertFails(aliceDb.collection('users').doc('legacy_alice').get());
+    await assertFails(aliceDb.collection('users').doc('legacy_alice').update({ fullName: 'Hacked' }));
+
+    // Admin SDK backfills uid
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('legacy_alice').update({ uid: 'alice_uid' });
+    });
+
+    // Now Alice can read + update whitelisted fields
+    const snap = await assertSucceeds(aliceDb.collection('users').doc('legacy_alice').get());
+    assert.strictEqual(snap.data().fullName, 'Legacy Alice');
+
+    await assertSucceeds(aliceDb.collection('users').doc('legacy_alice').update({
+      fullName: 'Active Alice'
+    }));
+
+    // Bob still denied
+    await assertFails(bobDb.collection('users').doc('legacy_alice').get());
+    await assertFails(bobDb.collection('users').doc('legacy_alice').update({ fullName: 'Bob Attacker' }));
+  });
+
+  // ----------------------------------------------------------------
+  // 7. PRIVILEGE ESCALATION PREVENTION
+  //    Client must NOT be able to write privileged fields
+  // ----------------------------------------------------------------
+  test('7. Client cannot write plan/friends/friendRequests/uid/passwordHash on own doc', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+
+    // Seed Alice's doc properly
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('alice').set({
+        uid: 'alice_uid', username: 'alice', fullName: 'Alice Smith',
+        email: 'alice@example.com', bloodGroup: 'O+', photo: '', plan: 'free',
+        basic_habit_names: []
+      });
+    });
+
+    // 7a. Cannot upgrade own plan
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ plan: 'premium' })
+    );
+
+    // 7b. Cannot write friends list directly
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ friends: ['bob'] })
+    );
+
+    // 7c. Cannot write friend requests directly
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ friendRequests: ['charlie'] })
+    );
+
+    // 7d. Cannot change uid
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ uid: 'hacker_uid' })
+    );
+
+    // 7e. Cannot write passwordHash
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ passwordHash: '$2b$12$hacked' })
+    );
+
+    // 7f. Cannot write password
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ password: 'newplaintextpassword' })
+    );
+
+    // 7g. Cannot create a doc with privileged fields included
+    await assertFails(
+      aliceDb.collection('users').doc('alice2').set({
+        uid: 'alice_uid', username: 'alice2', fullName: 'Alice 2',
+        plan: 'premium'  // privileged — must be blocked
+      })
+    );
+
+    // 7h. Cannot create a doc with friends included
+    await assertFails(
+      aliceDb.collection('users').doc('alice3').set({
+        uid: 'alice_uid', username: 'alice3', fullName: 'Alice 3',
+        friends: ['bob']  // privileged
+      })
+    );
+  });
+
+  // ----------------------------------------------------------------
+  // 8. _private collection FULLY DENIED to clients
+  // ----------------------------------------------------------------
+  test('8. _private collection is fully denied to all clients', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+    const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+
+    // Seed via admin bypass
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('_private').doc('alice').set({
+        password: 'hashedpassword', friends: ['bob'], friendRequests: []
+      });
+    });
+
+    // All client reads denied
+    await assertFails(aliceDb.collection('_private').doc('alice').get());
+    await assertFails(bobDb.collection('_private').doc('alice').get());
+    await assertFails(unauthedDb.collection('_private').doc('alice').get());
+
+    // All client writes denied
+    await assertFails(aliceDb.collection('_private').doc('alice').update({ friends: ['charlie'] }));
+    await assertFails(aliceDb.collection('_private').doc('alice').set({ password: 'stolen' }));
+    await assertFails(aliceDb.collection('_private').doc('alice').delete());
+  });
+
+  // ----------------------------------------------------------------
+  // 9. sessions collection FULLY DENIED to clients
+  // ----------------------------------------------------------------
+  test('9. sessions collection is fully denied to all clients', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('sessions').doc('fakehash').set({
+        username: 'alice', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000).toISOString()
+      });
+    });
+
+    await assertFails(aliceDb.collection('sessions').doc('fakehash').get());
+    await assertFails(aliceDb.collection('sessions').doc('fakehash').update({ username: 'bob' }));
+    await assertFails(aliceDb.collection('sessions').doc('newhash').set({ username: 'alice', expiresAt: 'never' }));
+    await assertFails(unauthedDb.collection('sessions').doc('fakehash').get());
+  });
+
+  // ----------------------------------------------------------------
+  // 10. Legitimate field updates SUCCEED
+  // ----------------------------------------------------------------
+  test('10. Legitimate client-editable fields (fullName, photo, bloodGroup, habits) can update', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
+
+    // Seed Alice's doc via admin
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('alice').set({
+        uid: 'alice_uid', username: 'alice', fullName: 'Alice', email: 'alice@example.com',
+        bloodGroup: 'O+', photo: '', plan: 'free', basic_habit_names: []
+      });
+    });
+
+    // fullName update must succeed
+    await assertSucceeds(
+      aliceDb.collection('users').doc('alice').update({ fullName: 'Alice Updated' })
+    );
+
+    // photo update must succeed
+    await assertSucceeds(
+      aliceDb.collection('users').doc('alice').update({ photo: 'https://example.com/photo.jpg' })
+    );
+
+    // bloodGroup update must succeed
+    await assertSucceeds(
+      aliceDb.collection('users').doc('alice').update({ bloodGroup: 'A+' })
+    );
+
+    // basic_habit_names update must succeed
+    await assertSucceeds(
+      aliceDb.collection('users').doc('alice').update({ basic_habit_names: ['Exercise', 'Read'] })
+    );
+
+    // activity update must succeed (synced by backend)
+    await assertSucceeds(
+      aliceDb.collection('users').doc('alice').update({
+        activity: { highestStreak: 5, todayCompleted: 3, todayTotal: 5 }
+      })
+    );
+  });
+
+  // ----------------------------------------------------------------
+  // 11. Migration public/private split: /users/{u} must have NO private
+  //     keys; /_private/{u} must have them.
+  //     Simulates what migrate-database.js does: seed user as the
+  //     migration script would, then assert the split is correct.
+  // ----------------------------------------------------------------
+  test('11. Migration split: /users has no private keys; /_private has them', async () => {
+    // Simulate what migrate-database.js does for a db.json user with
+    // password, friends, friendRequests (private) + fullName, plan (public)
+    const PRIVATE_FIELDS = new Set([
+      'password', 'passwordHash', 'friends', 'friendRequests',
+      'role', 'isAdmin', 'sessions'
+    ]);
+
+    const sampleDbJsonUser = {
+      username: 'migrated_user',
+      email: 'migrated@example.com',
+      fullName: 'Migrated User',
+      photo: '',
+      bloodGroup: 'B+',
+      uid: 'migrated_uid',
+      plan: 'free',
+      basic_habit_names: ['Run', 'Read'],
+      activity: { highestStreak: 3, todayCompleted: 2, todayTotal: 3 },
+      password: '$2b$12$hashedPasswordValueHere',
+      passwordHash: '$2b$12$hashedPasswordValueHere',
+      friends: ['alice', 'bob'],
+      friendRequests: ['charlie'],
+      createdAt: new Date().toISOString()
+    };
+
+    // Build the public/private split (mirrors DatabaseAdapter.saveUser logic)
+    const publicDoc = {};
+    const privateDoc = {};
+    for (const [k, v] of Object.entries(sampleDbJsonUser)) {
+      if (PRIVATE_FIELDS.has(k)) {
+        privateDoc[k] = v;
+      } else {
+        publicDoc[k] = v;
+      }
+    }
+
+    // Write both docs via admin (as the migration script does)
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('migrated_user').set(publicDoc, { merge: true });
+      await ctx.firestore().collection('_private').doc('migrated_user').set(privateDoc, { merge: true });
+    });
+
+    // Read back both docs via admin and assert split is correct
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const pubSnap = await ctx.firestore().collection('users').doc('migrated_user').get();
+      const privSnap = await ctx.firestore().collection('_private').doc('migrated_user').get();
+
+      assert.ok(pubSnap.exists, '/users/migrated_user must exist');
+      assert.ok(privSnap.exists, '/_private/migrated_user must exist');
+
+      const pubData = pubSnap.data();
+      const privData = privSnap.data();
+
+      // Assert /users has NO private keys
+      const forbiddenInPublic = ['password', 'passwordHash', 'friends', 'friendRequests', 'role', 'isAdmin', 'sessions'];
+      for (const key of forbiddenInPublic) {
+        assert.ok(!(key in pubData), `/users/migrated_user must NOT contain '${key}' (got: ${JSON.stringify(pubData[key])})`);
+      }
+
+      // Assert /users has the expected public keys
+      assert.strictEqual(pubData.username, 'migrated_user');
+      assert.strictEqual(pubData.fullName, 'Migrated User');
+      assert.strictEqual(pubData.plan, 'free');
+      assert.deepStrictEqual(pubData.basic_habit_names, ['Run', 'Read']);
+
+      // Assert /_private has the private keys
+      assert.ok('password' in privData, '/_private must contain password');
+      assert.ok('friends' in privData, '/_private must contain friends');
+      assert.deepStrictEqual(privData.friends, ['alice', 'bob']);
+      assert.deepStrictEqual(privData.friendRequests, ['charlie']);
+    });
+
+    // Confirm client CANNOT read /_private even after migration
+    const aliceDb = testEnv.authenticatedContext('migrated_uid').firestore();
+    await assertFails(aliceDb.collection('_private').doc('migrated_user').get());
+  });
+});

@@ -4,20 +4,24 @@ const path = require('path');
 const crypto = require('crypto');
 
 /**
- * High-Performance Asynchronous Database Adapter
- * P0 & P1 Scalability Engine:
- * 1. Supports Google Cloud Firestore natively via firebase-admin.
- * 2. Provides an asynchronous, non-blocking fallback engine with in-memory caching
- *    and atomic temp-file writes for zero-downtime local development.
- * 3. Eliminates fs.readFileSync and fs.writeFileSync in all hot request paths.
- * 4. Replaces O(N) linear array scans with O(1) indexed hash lookups.
+ * Unified Database Adapter for HabbitTracker
+ * 
+ * Production Single Source of Truth: Google Cloud Firestore (via Firebase Admin SDK)
+ * Local-Development Adapter: Non-blocking asynchronous in-memory engine with atomic db.json persistence
+ * 
+ * Configured via environment variable:
+ *   DB_STORAGE_MODE=firestore  -> Enforces Cloud Firestore
+ *   DB_STORAGE_MODE=local      -> Enforces Local JSON file (data/db.json)
+ *   (default / unset)          -> Auto-detects: uses Firestore if credentials/emulator exist, else local
  */
 
 class DatabaseAdapter {
   constructor() {
     this.mode = 'async-local'; // 'firestore' or 'async-local'
     this.firestore = null;
-    this.dataPath = path.join(__dirname, '..', 'data', 'db.json');
+    this.dataPath = process.env.DB_PATH
+      ? path.resolve(__dirname, '..', process.env.DB_PATH)
+      : path.join(__dirname, '..', 'data', 'db.json');
     this.memoryCache = {
       users: new Map(),
       sessions: new Map(),
@@ -32,39 +36,64 @@ class DatabaseAdapter {
   async init() {
     if (this.isInitialized) return;
 
-    // Check if Cloud Firestore credentials or environment are available
+    const storageMode = (process.env.DB_STORAGE_MODE || '').toLowerCase().trim();
     const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS;
     const projectId = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150';
+    const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
 
-    if (serviceAccountKey || process.env.K_SERVICE || process.env.FIREBASE_CONFIG) {
+    const shouldAttemptFirestore = storageMode === 'firestore' || (
+      storageMode !== 'local' && (serviceAccountKey || emulatorHost || process.env.K_SERVICE || process.env.FIREBASE_CONFIG)
+    );
+
+    if (shouldAttemptFirestore) {
       try {
-        const { initializeApp, cert } = require('firebase-admin/app');
+        const { initializeApp, getApps, cert } = require('firebase-admin/app');
         const { getFirestore } = require('firebase-admin/firestore');
 
-        let appOptions = { projectId };
-        if (serviceAccountKey) {
-          if (serviceAccountKey.trim().startsWith('{')) {
-            appOptions.credential = cert(JSON.parse(serviceAccountKey));
-          } else if (fs.existsSync(serviceAccountKey)) {
-            appOptions.credential = cert(require(path.resolve(serviceAccountKey)));
+        let app;
+        const existingApps = getApps();
+        const found = existingApps.find(a => a.name === 'HabbitTrackerBackend');
+        if (found) {
+          app = found;
+        } else {
+          let appOptions = { projectId };
+          if (serviceAccountKey) {
+            const trimmed = serviceAccountKey.trim();
+            if (trimmed.startsWith('{')) {
+              appOptions.credential = cert(JSON.parse(trimmed));
+            } else {
+              const candidates = [
+                trimmed,
+                path.resolve(process.cwd(), trimmed),
+                path.resolve(__dirname, '..', trimmed),
+                path.resolve(__dirname, trimmed)
+              ];
+              const keyFile = candidates.find(f => fs.existsSync(f));
+              if (keyFile) {
+                appOptions.credential = cert(JSON.parse(fs.readFileSync(keyFile, 'utf8')));
+              }
+            }
           }
+          app = initializeApp(appOptions, 'HabbitTrackerBackend');
         }
 
-        const app = initializeApp(appOptions, 'HabbitTrackerBackend');
         this.firestore = getFirestore(app);
         this.mode = 'firestore';
-        console.log(`🔥 [Database] Connected to Cloud Firestore (Project: ${projectId})`);
+        console.log(`🔥 [Database] Connected to Cloud Firestore as Single Source of Truth (Project: ${projectId}${emulatorHost ? `, Emulator: ${emulatorHost}` : ''})`);
         this.isInitialized = true;
         return;
       } catch (err) {
-        console.warn(`⚠️ [Database] Firestore initialization note: ${err.message}. Falling back to Asynchronous Storage.`);
+        if (storageMode === 'firestore') {
+          throw new Error(`Cloud Firestore required (DB_STORAGE_MODE=firestore) but initialization failed: ${err.message}`);
+        }
+        console.warn(`⚠️ [Database] Firestore initialization note: ${err.message}. Falling back to Asynchronous Storage Adapter.`);
       }
     }
 
-    // Initialize Asynchronous Storage Engine with In-Memory Index
+    // Initialize Local Asynchronous Storage Engine with In-Memory Index (Local dev fallback)
     await this.initAsyncStorage();
     this.mode = 'async-local';
-    console.log(`⚡ [Database] Initialized High-Performance Asynchronous Storage Engine (Zero Blocking I/O)`);
+    console.log(`⚡ [Database] Initialized Local Asynchronous Storage Adapter (db.json fallback, Zero Blocking I/O)`);
     this.isInitialized = true;
   }
 
@@ -98,43 +127,74 @@ class DatabaseAdapter {
         }
       }
     } catch (err) {
-      // File doesn't exist yet or is empty; initialize blank
       await this.persistAsync();
     }
   }
 
-  // Non-blocking atomic persistence (writes to temporary file, then renames atomically)
+  // Non-blocking atomic persistence for local-dev adapter
   async persistAsync() {
     if (this.mode === 'firestore') return; // Firestore handles its own distributed persistence
 
-    this.writeQueue = this.writeQueue.then(async () => {
-      try {
-        const usersObj = {};
-        for (const [k, v] of this.memoryCache.users.entries()) usersObj[k] = v;
+    this.writeQueue = this.writeQueue
+      .catch((queueErr) => {
+        console.error('⚠️ [Database] Previous write task warning:', queueErr ? queueErr.message : 'Unknown');
+      })
+      .then(async () => {
+        let tempPath = null;
+        try {
+          const usersObj = {};
+          for (const [k, v] of this.memoryCache.users.entries()) usersObj[k] = v;
 
-        const sessionsObj = {};
-        for (const [k, v] of this.memoryCache.sessions.entries()) sessionsObj[k] = v;
+          const sessionsObj = {};
+          for (const [k, v] of this.memoryCache.sessions.entries()) sessionsObj[k] = v;
 
-        const dataObj = {};
-        for (const [k, v] of this.memoryCache.data.entries()) dataObj[k] = v;
+          const dataObj = {};
+          for (const [k, v] of this.memoryCache.data.entries()) dataObj[k] = v;
 
-        const messagesObj = {};
-        for (const [k, v] of this.memoryCache.messages.entries()) messagesObj[k] = v;
+          const messagesObj = {};
+          for (const [k, v] of this.memoryCache.messages.entries()) messagesObj[k] = v;
 
-        const payload = JSON.stringify({
-          users: usersObj,
-          sessions: sessionsObj,
-          data: dataObj,
-          messages: messagesObj
-        }, null, 2);
+          const payload = JSON.stringify({
+            users: usersObj,
+            sessions: sessionsObj,
+            data: dataObj,
+            messages: messagesObj
+          }, null, 2);
 
-        const tempPath = `${this.dataPath}.${Date.now()}.${Math.random().toString(36).substring(2, 8)}.tmp`;
-        await fsPromises.writeFile(tempPath, payload, 'utf8');
-        await fsPromises.rename(tempPath, this.dataPath);
-      } catch (err) {
-        console.error('⚠️ [Database] Asynchronous write error:', err.message);
-      }
-    });
+          const dir = path.dirname(this.dataPath);
+          await fsPromises.mkdir(dir, { recursive: true });
+          tempPath = path.join(dir, `.tmp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.json`);
+          await fsPromises.writeFile(tempPath, payload, 'utf8');
+
+          let attempts = 0;
+          while (attempts < 5) {
+            try {
+              await fsPromises.rename(tempPath, this.dataPath);
+              tempPath = null;
+              break;
+            } catch (renameErr) {
+              attempts++;
+              if (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY') {
+                await new Promise(res => setTimeout(res, attempts * 40));
+                if (attempts >= 5) {
+                  await fsPromises.copyFile(tempPath, this.dataPath);
+                  await fsPromises.unlink(tempPath).catch(() => {});
+                  tempPath = null;
+                  break;
+                }
+              } else {
+                throw renameErr;
+              }
+            }
+          }
+        } catch (err) {
+          console.error('⚠️ [Database] Asynchronous atomic write error:', err.message);
+        } finally {
+          if (tempPath) {
+            await fsPromises.unlink(tempPath).catch(() => {});
+          }
+        }
+      });
 
     return this.writeQueue;
   }
@@ -186,15 +246,20 @@ class DatabaseAdapter {
   }
 
   // ==========================================
-  // USER OPERATIONS (O(1) Indexed Lookups)
+  // USER OPERATIONS
   // ==========================================
   async getUser(username) {
     if (!username) return null;
     const key = username.toLowerCase().trim();
 
     if (this.mode === 'firestore') {
-      const snap = await this.firestore.collection('users').doc(key).get();
-      return snap.exists ? snap.data() : null;
+      const [pubSnap, privSnap] = await Promise.all([
+        this.firestore.collection('users').doc(key).get(),
+        this.firestore.collection('_private').doc(key).get()
+      ]);
+      if (!pubSnap.exists) return null;
+      // Merge private data for backend use — never returned to clients directly
+      return { ...pubSnap.data(), ...(privSnap.exists ? privSnap.data() : {}) };
     }
 
     return this.memoryCache.users.get(key) || null;
@@ -226,16 +291,67 @@ class DatabaseAdapter {
   async saveUser(username, userData) {
     if (!username) return false;
     const key = username.toLowerCase().trim();
-    const cleanData = { ...userData, username: key };
 
     if (this.mode === 'firestore') {
-      await this.firestore.collection('users').doc(key).set(cleanData, { merge: true });
+      // Split into public doc (client-visible) and _private doc (server-only)
+      const PUBLIC_FIELDS = new Set(['username', 'email', 'fullName', 'photo', 'bloodGroup',
+        'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
+        'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt']);
+      const PRIVATE_FIELDS = new Set(['password', 'passwordHash', 'friends', 'friendRequests',
+        'role', 'isAdmin', 'sessions']);
+
+      const publicData = { username: key };
+      const privateData = {};
+      for (const [k, v] of Object.entries(userData)) {
+        if (PRIVATE_FIELDS.has(k)) {
+          privateData[k] = v;
+        } else if (PUBLIC_FIELDS.has(k) || !PRIVATE_FIELDS.has(k)) {
+          publicData[k] = v;
+        }
+      }
+      // Remove private fields from the public doc defensively
+      for (const f of PRIVATE_FIELDS) delete publicData[f];
+
+      const batch = this.firestore.batch();
+      batch.set(this.firestore.collection('users').doc(key), publicData, { merge: true });
+      if (Object.keys(privateData).length > 0) {
+        batch.set(this.firestore.collection('_private').doc(key), privateData, { merge: true });
+      }
+      await batch.commit();
       return true;
     }
 
     const existing = this.memoryCache.users.get(key) || {};
-    this.memoryCache.users.set(key, { ...existing, ...cleanData });
-    this.persistAsync(); // Non-blocking background flush
+    this.memoryCache.users.set(key, { ...existing, ...userData, username: key });
+    this.persistAsync();
+    return true;
+  }
+
+  async changeUsername(oldUsername, newUsername) {
+    if (!oldUsername || !newUsername) return false;
+    const oldKey = oldUsername.toLowerCase().trim();
+    const newKey = newUsername.toLowerCase().trim();
+
+    const user = await this.getUser(oldKey);
+    if (!user) return false;
+
+    user.username = newKey;
+    await this.saveUser(newKey, user);
+
+    // Migrate backup if present
+    const backup = await this.getBackup(oldKey);
+    if (backup) {
+      await this.saveBackup(newKey, { ...backup, username: newKey });
+    }
+
+    // Migrate user data
+    const userData = await this.getUserData(oldKey);
+    if (userData) {
+      await this.saveUserData(newKey, userData);
+    }
+
+    // Delete old user documents
+    await this.deleteUser(oldKey);
     return true;
   }
 
@@ -246,8 +362,20 @@ class DatabaseAdapter {
     if (this.mode === 'firestore') {
       const batch = this.firestore.batch();
       batch.delete(this.firestore.collection('users').doc(key));
+      batch.delete(this.firestore.collection('_private').doc(key));
       batch.delete(this.firestore.collection('backups').doc(key));
+      batch.delete(this.firestore.collection('userData').doc(key));
       await batch.commit();
+
+      // Delete active sessions for this user (keyed by tokenHash)
+      const sessSnap = await this.firestore.collection('sessions')
+        .where('username', '==', key)
+        .get();
+      if (!sessSnap.empty) {
+        const sessBatch = this.firestore.batch();
+        sessSnap.forEach(doc => sessBatch.delete(doc.ref));
+        await sessBatch.commit();
+      }
       return true;
     }
 
@@ -255,17 +383,18 @@ class DatabaseAdapter {
     this.memoryCache.data.delete(key);
     this.memoryCache.backups.delete(key);
 
-    // Delete sessions for this user
     for (const [tok, sess] of this.memoryCache.sessions.entries()) {
       if (sess.username && sess.username.toLowerCase() === key) {
         this.memoryCache.sessions.delete(tok);
       }
     }
 
-    // Clean up friend references
     for (const u of this.memoryCache.users.values()) {
       if (Array.isArray(u.friends)) {
         u.friends = u.friends.filter(f => f.toLowerCase() !== key);
+      }
+      if (Array.isArray(u.friendRequests)) {
+        u.friendRequests = u.friendRequests.filter(f => f.toLowerCase() !== key);
       }
     }
 
@@ -274,8 +403,13 @@ class DatabaseAdapter {
   }
 
   // ==========================================
-  // SESSION OPERATIONS (O(1) Token Lookups)
+  // SESSION OPERATIONS
   // ==========================================
+  // Hash a plaintext session token for safe at-rest storage
+  _hashToken(token) {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
   async createSession(username, expiryHours = 24) {
     const token = crypto.randomBytes(32).toString('hex');
     const sessionData = {
@@ -285,8 +419,10 @@ class DatabaseAdapter {
     };
 
     if (this.mode === 'firestore') {
-      await this.firestore.collection('sessions').doc(token).set(sessionData);
-      return token;
+      // Store keyed by SHA-256 hash of the token — raw token never touches Firestore
+      const tokenHash = this._hashToken(token);
+      await this.firestore.collection('sessions').doc(tokenHash).set(sessionData);
+      return token; // Return plaintext to caller (stored in client cookie/header only)
     }
 
     this.memoryCache.sessions.set(token, sessionData);
@@ -298,7 +434,8 @@ class DatabaseAdapter {
     if (!token) return null;
 
     if (this.mode === 'firestore') {
-      const snap = await this.firestore.collection('sessions').doc(token).get();
+      const tokenHash = this._hashToken(token);
+      const snap = await this.firestore.collection('sessions').doc(tokenHash).get();
       return snap.exists ? snap.data() : null;
     }
 
@@ -309,12 +446,31 @@ class DatabaseAdapter {
     if (!token) return;
 
     if (this.mode === 'firestore') {
-      await this.firestore.collection('sessions').doc(token).delete();
+      const tokenHash = this._hashToken(token);
+      await this.firestore.collection('sessions').doc(tokenHash).delete();
       return;
     }
 
     this.memoryCache.sessions.delete(token);
     this.persistAsync();
+  }
+
+  async updateSessionUsername(token, newUsername) {
+    if (!token || !newUsername) return;
+    const cleanUser = newUsername.toLowerCase().trim();
+
+    if (this.mode === 'firestore') {
+      const tokenHash = this._hashToken(token);
+      await this.firestore.collection('sessions').doc(tokenHash).set({ username: cleanUser }, { merge: true });
+      return;
+    }
+
+    const sess = this.memoryCache.sessions.get(token);
+    if (sess) {
+      sess.username = cleanUser;
+      this.memoryCache.sessions.set(token, sess);
+      this.persistAsync();
+    }
   }
 
   // ==========================================
@@ -342,7 +498,9 @@ class DatabaseAdapter {
 
     if (this.mode === 'firestore') {
       const snap = await this.firestore.collection('backups').doc(key).get();
-      return snap.exists ? snap.data() : null;
+      if (snap.exists) return snap.data();
+      const userSnap = await this.firestore.collection('users').doc(key).get();
+      return userSnap.exists ? (userSnap.data().cloudBackup || null) : null;
     }
 
     const user = this.memoryCache.users.get(key);
@@ -350,7 +508,342 @@ class DatabaseAdapter {
   }
 
   // ==========================================
-  // SOCIAL & SEARCH OPERATIONS
+  // USER DATA & CHALLENGES
+  // ==========================================
+  async getUserData(username) {
+    const key = username.toLowerCase().trim();
+
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('userData').doc(key).get();
+      if (snap.exists) return snap.data();
+      const user = await this.getUser(key);
+      return { plan: user?.plan || 'free', activeChallenges: [] };
+    }
+
+    return this.memoryCache.data.get(key) || { plan: 'free', activeChallenges: [] };
+  }
+
+  async saveUserData(username, data) {
+    const key = username.toLowerCase().trim();
+
+    if (this.mode === 'firestore') {
+      await this.firestore.collection('userData').doc(key).set(data, { merge: true });
+      return true;
+    }
+
+    this.memoryCache.data.set(key, data);
+    this.persistAsync();
+    return true;
+  }
+
+  // ==========================================
+  // SOCIAL & FRIENDS OPERATIONS
+  // ==========================================
+  async getFriends(username) {
+    const user = await this.getUser(username);
+    if (!user) return [];
+
+    const friendUsernames = Array.isArray(user.friends) ? user.friends : [];
+    const friends = [];
+
+    for (const fName of friendUsernames) {
+      const fObj = await this.getUser(fName);
+      if (fObj) {
+        friends.push({
+          username: fObj.username || fName,
+          fullName: fObj.fullName || fObj.username || fName,
+          photo: fObj.photo || '',
+          bloodGroup: fObj.bloodGroup || 'Not specified',
+          highestStreak: (fObj.activity && fObj.activity.highestStreak) || 0,
+          todayCompleted: (fObj.activity && fObj.activity.todayCompleted) || 0,
+          todayTotal: (fObj.activity && fObj.activity.todayTotal) || 0,
+          uid: fObj.firebase_uid || fObj.firebaseUid || fObj.uid || '',
+          isFriend: true
+        });
+      }
+    }
+    return friends;
+  }
+
+  async sendFriendRequest(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = friendUsername.toLowerCase().trim();
+
+    if (curr === target) {
+      throw new Error('You cannot add yourself as a friend.');
+    }
+
+    const currentUser = await this.getUser(curr);
+    const targetUser = await this.getUser(target);
+
+    if (!targetUser) {
+      throw new Error(`User '${friendUsername}' was not found.`);
+    }
+
+    currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
+    if (currentUser.friends.some(f => f.toLowerCase() === target)) {
+      throw new Error('You are already friends with this user.');
+    }
+
+    targetUser.friendRequests = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
+    if (!targetUser.friendRequests.some(f => f.toLowerCase() === curr)) {
+      targetUser.friendRequests.push(curr);
+      await this.saveUser(target, targetUser);
+    }
+
+    return targetUser.username || target;
+  }
+
+  async getFriendRequests(username) {
+    const user = await this.getUser(username);
+    if (!user) return [];
+
+    const requestsList = Array.isArray(user.friendRequests) ? user.friendRequests : [];
+    const requests = [];
+
+    for (const fName of requestsList) {
+      const fObj = await this.getUser(fName);
+      if (fObj) {
+        requests.push({
+          username: fObj.username || fName,
+          fullName: fObj.fullName || fObj.username || fName,
+          photo: fObj.photo || ''
+        });
+      }
+    }
+    return requests;
+  }
+
+  async acceptFriendRequest(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = friendUsername.toLowerCase().trim();
+
+    const currentUser = await this.getUser(curr);
+    const targetUser = await this.getUser(target);
+
+    if (!targetUser) {
+      throw new Error(`User '${friendUsername}' was not found.`);
+    }
+
+    currentUser.friendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
+    const requestIndex = currentUser.friendRequests.findIndex(f => f.toLowerCase() === target);
+    if (requestIndex === -1) {
+      throw new Error('No pending friend request from this user.');
+    }
+
+    currentUser.friendRequests.splice(requestIndex, 1);
+    currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
+    targetUser.friends = Array.isArray(targetUser.friends) ? targetUser.friends : [];
+
+    if (!currentUser.friends.some(f => f.toLowerCase() === target)) {
+      currentUser.friends.push(target);
+    }
+    if (!targetUser.friends.some(f => f.toLowerCase() === curr)) {
+      targetUser.friends.push(curr);
+    }
+
+    await this.saveUser(curr, currentUser);
+    await this.saveUser(target, targetUser);
+    return targetUser.username || target;
+  }
+
+  async rejectFriendRequest(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = friendUsername.toLowerCase().trim();
+
+    const currentUser = await this.getUser(curr);
+    if (!currentUser) return false;
+
+    currentUser.friendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
+    const requestIndex = currentUser.friendRequests.findIndex(f => f.toLowerCase() === target);
+    if (requestIndex !== -1) {
+      currentUser.friendRequests.splice(requestIndex, 1);
+      await this.saveUser(curr, currentUser);
+    }
+    return true;
+  }
+
+  async cancelFriendRequest(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = friendUsername.toLowerCase().trim();
+
+    const targetUser = await this.getUser(target);
+    if (!targetUser) {
+      throw new Error(`User '${friendUsername}' was not found.`);
+    }
+
+    targetUser.friendRequests = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
+    const requestIndex = targetUser.friendRequests.findIndex(f => f.toLowerCase() === curr);
+    if (requestIndex !== -1) {
+      targetUser.friendRequests.splice(requestIndex, 1);
+      await this.saveUser(target, targetUser);
+    }
+    return true;
+  }
+
+  async removeFriend(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = friendUsername.toLowerCase().trim();
+
+    const currentUser = await this.getUser(curr);
+    const targetUser = await this.getUser(target);
+
+    if (currentUser && Array.isArray(currentUser.friends)) {
+      currentUser.friends = currentUser.friends.filter(f => f.toLowerCase() !== target);
+      await this.saveUser(curr, currentUser);
+    }
+    if (targetUser && Array.isArray(targetUser.friends)) {
+      targetUser.friends = targetUser.friends.filter(f => f.toLowerCase() !== curr);
+      await this.saveUser(target, targetUser);
+    }
+    return true;
+  }
+
+  async verifyFriendship(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = friendUsername.toLowerCase().trim();
+
+    const currentUser = await this.getUser(curr);
+    if (!currentUser || !Array.isArray(currentUser.friends)) return false;
+    return currentUser.friends.some(f => f.toLowerCase() === target);
+  }
+
+  async getFriendProfile(currentUsername, targetUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const target = targetUsername.toLowerCase().trim();
+
+    const targetUser = await this.getUser(target);
+    if (!targetUser) return null;
+
+    const isFriend = (curr === target) || await this.verifyFriendship(curr, target);
+    if (!isFriend) {
+      return { isFriend: false };
+    }
+
+    return {
+      success: true,
+      isFriend: true,
+      username: targetUser.username || target,
+      fullName: targetUser.fullName || targetUser.username || target,
+      photo: targetUser.photo || '',
+      bloodGroup: targetUser.bloodGroup || 'Not specified',
+      highestStreak: (targetUser.activity && targetUser.activity.highestStreak) || 0,
+      todayCompleted: (targetUser.activity && targetUser.activity.todayCompleted) || 0,
+      todayTotal: (targetUser.activity && targetUser.activity.todayTotal) || 0
+    };
+  }
+
+  // ==========================================
+  // DIRECT MESSAGES OPERATIONS
+  // ==========================================
+  async getMessages(currentUsername, friendUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+
+    const isFriend = (curr === friend) || await this.verifyFriendship(curr, friend);
+    if (!isFriend) {
+      throw new Error('You can only message confirmed friends.');
+    }
+
+    const pairKey = [curr, friend].sort().join(':');
+
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('messages').doc(pairKey).get();
+      return (snap.exists && Array.isArray(snap.data()?.thread)) ? snap.data().thread : [];
+    }
+
+    return this.memoryCache.messages.get(pairKey) || [];
+  }
+
+  async sendMessage(currentUsername, friendUsername, messageData) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+
+    const isFriend = await this.verifyFriendship(curr, friend);
+    if (!isFriend) {
+      throw new Error('You can only message confirmed friends.');
+    }
+
+    const pairKey = [curr, friend].sort().join(':');
+    const existing = await this.getMessages(curr, friend);
+
+    const newMsg = {
+      id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+      from: currentUsername,
+      to: friendUsername,
+      text: (messageData.text || '').trim().slice(0, 500),
+      habitSnapshot: messageData.habitSnapshot ? {
+        completed: Number(messageData.habitSnapshot.completed) || 0,
+        total: Number(messageData.habitSnapshot.total) || 0,
+        streak: Number(messageData.habitSnapshot.streak) || 0,
+        date: messageData.habitSnapshot.date || new Date().toISOString().split('T')[0]
+      } : null,
+      timestamp: new Date().toISOString()
+    };
+
+    const thread = [...existing, newMsg].slice(-100);
+
+    if (this.mode === 'firestore') {
+      await this.firestore.collection('messages').doc(pairKey).set({ thread }, { merge: true });
+      return newMsg;
+    }
+
+    this.memoryCache.messages.set(pairKey, thread);
+    this.persistAsync();
+    return newMsg;
+  }
+
+  // ==========================================
+  // LEADERBOARD OPERATION
+  // ==========================================
+  async getLeaderboard(currentUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const currentUser = await this.getUser(curr);
+    const friendsList = Array.isArray(currentUser?.friends) ? currentUser.friends : [];
+
+    const cohort = [...new Set([curr, ...friendsList.map(f => f.toLowerCase().trim())])];
+    const entries = [];
+
+    for (const uName of cohort) {
+      const uObj = await this.getUser(uName);
+      if (uObj) {
+        const activity = uObj.activity || {};
+        const streak = Number(activity.highestStreak) || 0;
+        const completed = Number(activity.todayCompleted) || 0;
+        const total = Number(activity.todayTotal) || 0;
+        const compRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+        const score = (compRate * 10) + (streak * 5) + (completed * 2);
+
+        entries.push({
+          username: uObj.username || uName,
+          fullName: uObj.fullName || uObj.username || uName,
+          photo: uObj.photo || '',
+          highestStreak: streak,
+          todayCompleted: completed,
+          todayTotal: total,
+          completionRate: compRate,
+          score,
+          isCurrentUser: (uObj.username || uName).toLowerCase() === curr
+        });
+      }
+    }
+
+    entries.sort((a, b) => b.score - a.score || b.highestStreak - a.highestStreak);
+
+    const ranked = entries.map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+      badge: idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : '🎖️'))
+    }));
+
+    return {
+      leaderboard: ranked,
+      totalParticipants: ranked.length
+    };
+  }
+
+  // ==========================================
+  // SEARCH & ADMIN OPERATIONS
   // ==========================================
   async searchUsers(query, currentUsername, limit = 20) {
     const q = query.toLowerCase().trim();
