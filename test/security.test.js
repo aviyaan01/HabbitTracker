@@ -506,4 +506,81 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.strictEqual(result.name, maliciousDisplayName, 'The exact display name must be preserved safely as string literal');
     });
   });
+
+  // =================================================================
+  // 7. CORS ORIGIN REGRESSION TESTS
+  //    Verifies Android WebView origins are allowed while untrusted
+  //    origins are rejected — mirrors the logic in server.js exactly.
+  // =================================================================
+  describe('Step 7: CORS Origin Handling (Android WebView + Evil Origin)', () => {
+    // Mirror the exact production cors origin callback from server.js
+    function makeCorsOriginFn(allowedList) {
+      return function(origin, callback) {
+        if (!origin) return callback(null, true);
+        if (origin === 'null' || origin.startsWith('file://')) return callback(null, true);
+        if (allowedList.includes(origin.toLowerCase())) return callback(null, true);
+        return callback(new Error(`CORS policy violation: Origin ${origin} not permitted.`));
+      };
+    }
+
+    const allowedList = ['https://habbittracker-1.onrender.com'];
+    const check = (origin) => new Promise((resolve, reject) => {
+      makeCorsOriginFn(allowedList)(origin, (err, result) => {
+        if (err) reject(err); else resolve(result);
+      });
+    });
+
+    test('Origin undefined (server-to-server / curl) must be ALLOWED', async () => {
+      const result = await check(undefined);
+      assert.strictEqual(result, true);
+    });
+
+    test('Origin "null" string (Android WebView file:// scheme) must be ALLOWED', async () => {
+      const result = await check('null');
+      assert.strictEqual(result, true);
+    });
+
+    test('Origin "file://" (Android WebView fallback) must be ALLOWED', async () => {
+      const result = await check('file://');
+      assert.strictEqual(result, true);
+    });
+
+    test('Origin "file:///android_asset/index.html" (full Android file path) must be ALLOWED', async () => {
+      const result = await check('file:///android_asset/index.html');
+      assert.strictEqual(result, true);
+    });
+
+    test('Origin matching allowedList (production Render domain) must be ALLOWED', async () => {
+      const result = await check('https://habbittracker-1.onrender.com');
+      assert.strictEqual(result, true);
+    });
+
+    test('Origin "https://evil.com" must be REJECTED with CORS error', async () => {
+      await assert.rejects(
+        () => check('https://evil.com'),
+        /CORS policy violation/
+      );
+    });
+
+    test('Origin lookalike "https://habbittracker-1.onrender.com.evil.com" must be REJECTED', async () => {
+      await assert.rejects(
+        () => check('https://habbittracker-1.onrender.com.evil.com'),
+        /CORS policy violation/
+      );
+    });
+
+    test('Origin "https://attacker.com" (random untrusted) must be REJECTED', async () => {
+      await assert.rejects(
+        () => check('https://attacker.com'),
+        /CORS policy violation/
+      );
+    });
+
+    test('GET /api/config with no Origin header must return 200 (server-to-server allowed)', async () => {
+      const res = await fetch(`${baseUrl}/api/config`);
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.ok(data.googleClientId !== undefined, 'Response must include googleClientId');
+    });
+  });
 });

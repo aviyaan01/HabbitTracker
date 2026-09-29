@@ -220,6 +220,9 @@ if (isProduction) {
     corsOptions = {
       origin: (origin, callback) => {
         if (!origin) return callback(null, true); // Allow non-browser / mobile app requests
+        // Android WebView loaded from file:///android_asset/ sends Origin: null (literal string)
+        // or Origin: file:// — both must be allowed for the APK to call the backend
+        if (origin === 'null' || origin.startsWith('file://')) return callback(null, true);
         if (allowedList.includes(origin.toLowerCase())) {
           return callback(null, true);
         }

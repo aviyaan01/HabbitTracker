@@ -173,6 +173,16 @@ class MainActivity : ComponentActivity() {
                 domStorageEnabled = true
                 allowFileAccess = true
                 allowContentAccess = true
+                // Required: lets JavaScript running in file:///android_asset/ issue fetch()
+                // calls to the remote HTTPS backend (habbittracker-1.onrender.com).
+                // Android WebView sends Origin: null for file-scheme pages, which the server
+                // now explicitly allows. Planned migration: replace file:// loading with
+                // WebViewAssetLoader (https://appassets.androidplatform.net/) to remove
+                // the need for these two settings entirely — see TASK: WebViewAssetLoader.
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = true
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
