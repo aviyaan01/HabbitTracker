@@ -346,6 +346,55 @@ describe('Full App Flow Integration Tests', () => {
         `System account '${sysAccount}' must never be included in search results`
       );
     }
+
+    // K: Regression Test: Digit-containing username (e.g. sdnoyon14) & email prefix search
+    const digitUser = `sdnoyon14_${testId.slice(-4)}`;
+    const digitEmail = `sdnoyon14_${testId.slice(-4)}@gmail.com`;
+    const digitReg = await makeRequest('POST', '/api/auth/register', {
+      username: digitUser,
+      email: digitEmail,
+      password: 'DigitPassword123!',
+      fullName: 'Shashwoto Das Noyon'
+    });
+    assert.strictEqual(digitReg.statusCode, 200, 'Must register digit-containing user successfully');
+
+    // 1. Search by exact digit username
+    const digitSearchRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${digitUser}`,
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(digitSearchRes.statusCode, 200);
+    const foundDigitUser = digitSearchRes.data.users.find(u => u.username.toLowerCase() === digitUser.toLowerCase());
+    assert.ok(foundDigitUser, 'Must find user by digit-containing username');
+    assert.strictEqual(foundDigitUser.fullName, 'Shashwoto Das Noyon');
+
+    // 2. Search by substring containing digits (e.g. "sdnoyon14")
+    const subDigitSearchRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=sdnoyon14',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(subDigitSearchRes.statusCode, 200);
+    const foundSubDigit = subDigitSearchRes.data.users.find(u => u.username.toLowerCase() === digitUser.toLowerCase());
+    assert.ok(foundSubDigit, 'Must find user by substring with digits');
+
+    // 3. Caller exclusion: Digit user searching for own username must be excluded
+    const digitToken = digitReg.data.token;
+    const selfSearchRes = await makeRequest(
+      'GET',
+      `/api/users/search?q=${digitUser}`,
+      null,
+      { Authorization: `Bearer ${digitToken}` }
+    );
+    assert.strictEqual(selfSearchRes.statusCode, 200);
+    assert.strictEqual(
+      selfSearchRes.data.users.find(u => u.username.toLowerCase() === digitUser.toLowerCase()),
+      undefined,
+      'Caller searching for own digit username must be excluded'
+    );
   });
 
   // 5B. FRIENDS SYSTEM & FULL ACCEPT FLOW

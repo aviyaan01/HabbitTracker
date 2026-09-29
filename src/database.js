@@ -139,6 +139,9 @@ class DatabaseAdapter {
       if (parsed.users) {
         for (const [k, v] of Object.entries(parsed.users)) {
           this.memoryCache.users.set(k.toLowerCase(), v);
+          if (v && v.username && v.username.toLowerCase() !== k.toLowerCase()) {
+            this.memoryCache.users.set(v.username.toLowerCase(), v);
+          }
         }
       }
       if (parsed.sessions) {
@@ -255,6 +258,9 @@ class DatabaseAdapter {
     if (dbObj.users) {
       for (const [k, v] of Object.entries(dbObj.users)) {
         this.memoryCache.users.set(k.toLowerCase(), v);
+        if (v && v.username && v.username.toLowerCase() !== k.toLowerCase()) {
+          this.memoryCache.users.set(v.username.toLowerCase(), v);
+        }
       }
     }
     if (dbObj.sessions) {
@@ -287,12 +293,31 @@ class DatabaseAdapter {
         this.firestore.collection('users').doc(key).get(),
         this.firestore.collection('_private').doc(key).get()
       ]);
-      if (!pubSnap.exists) return null;
-      // Merge private data for backend use — never returned to clients directly
-      return { ...pubSnap.data(), ...(privSnap.exists ? privSnap.data() : {}) };
+      if (pubSnap.exists) {
+        return { ...pubSnap.data(), ...(privSnap.exists ? privSnap.data() : {}) };
+      }
+      // Fallback query if document ID differs from username field
+      const querySnap = await this.firestore.collection('users')
+        .where('username', '==', key)
+        .limit(1)
+        .get();
+      if (!querySnap.empty) {
+        const doc = querySnap.docs[0];
+        const privDoc = await this.firestore.collection('_private').doc(doc.id).get();
+        return { ...doc.data(), ...(privDoc.exists ? privDoc.data() : {}) };
+      }
+      return null;
     }
 
-    return this.memoryCache.users.get(key) || null;
+    const direct = this.memoryCache.users.get(key);
+    if (direct) return direct;
+
+    for (const u of this.memoryCache.users.values()) {
+      if (u && u.username && u.username.toLowerCase().trim() === key) {
+        return u;
+      }
+    }
+    return null;
   }
 
   async getUserByEmail(email) {
@@ -989,28 +1014,42 @@ class DatabaseAdapter {
   // SEARCH & ADMIN OPERATIONS
   // ==========================================
   async searchUsers(query, currentUsername, limit = 20) {
-    const q = query.toLowerCase().trim();
+    const q = (query || '').toLowerCase().trim();
     const curr = (currentUsername || '').toLowerCase().trim();
     const results = [];
     const maxResults = Math.min(Math.max(1, limit), 20);
+    const seenUsernames = new Set();
 
     if (this.mode === 'firestore') {
       const snap = await this.firestore.collection('users').get();
       snap.forEach(doc => {
         if (results.length >= maxResults) return;
         const u = doc.data() || {};
-        const uname = (u.username || doc.id || '').toLowerCase();
-        if (uname === curr) return;
-        if (isSystemAccount(uname, u)) return;
+        const docId = (doc.id || '').toLowerCase().trim();
+        const objUsername = (u.username || '').toLowerCase().trim();
+        const uname = objUsername || docId;
+        const email = (u.email || '').toLowerCase().trim();
+        const emailPrefix = email ? email.split('@')[0] : '';
+        const fullName = (u.fullName || '').toLowerCase().trim();
 
-        const matchUsername = uname.includes(q);
-        const matchFullName = u.fullName && u.fullName.toLowerCase().includes(q);
-        const matchEmail = u.email && u.email.toLowerCase().trim() === q;
+        // Caller self-exclusion: exclude if calling user matches username, docId, or email prefix
+        if (uname === curr || docId === curr || (emailPrefix && emailPrefix === curr)) return;
+        if (isSystemAccount(uname, u) || isSystemAccount(docId, u)) return;
 
-        if (matchUsername || matchFullName || matchEmail) {
+        const effectiveUsername = u.username || doc.id;
+        const effectiveKey = effectiveUsername.toLowerCase();
+        if (seenUsernames.has(effectiveKey)) return;
+
+        const matchDocId = docId.includes(q);
+        const matchUsername = objUsername && objUsername.includes(q);
+        const matchFullName = fullName && fullName.includes(q);
+        const matchEmail = email === q || emailPrefix === q || (q.length >= 3 && emailPrefix.includes(q));
+
+        if (matchDocId || matchUsername || matchFullName || matchEmail) {
+          seenUsernames.add(effectiveKey);
           results.push({
-            username: u.username || doc.id,
-            fullName: u.fullName || u.username || doc.id,
+            username: effectiveUsername,
+            fullName: u.fullName || effectiveUsername,
             photo: u.photo || '',
             uid: extractSafeFirebaseUid(u, doc.id)
           });
@@ -1020,19 +1059,33 @@ class DatabaseAdapter {
     }
 
     let count = 0;
-    for (const [uname, uObj] of this.memoryCache.users.entries()) {
-      if (uname === curr) continue;
-      if (isSystemAccount(uname, uObj)) continue;
-      const matchUsername = uname.includes(q);
-      const matchFullName = uObj.fullName && uObj.fullName.toLowerCase().includes(q);
-      const matchEmail = uObj.email && uObj.email.toLowerCase().trim() === q;
+    for (const [key, uObj] of this.memoryCache.users.entries()) {
+      const mapKey = (key || '').toLowerCase().trim();
+      const objUsername = (uObj.username || '').toLowerCase().trim();
+      const uname = objUsername || mapKey;
+      const email = (uObj.email || '').toLowerCase().trim();
+      const emailPrefix = email ? email.split('@')[0] : '';
+      const fullName = (uObj.fullName || '').toLowerCase().trim();
 
-      if (matchUsername || matchFullName || matchEmail) {
+      if (uname === curr || mapKey === curr || (emailPrefix && emailPrefix === curr)) continue;
+      if (isSystemAccount(uname, uObj) || isSystemAccount(mapKey, uObj)) continue;
+
+      const effectiveUsername = uObj.username || key;
+      const effectiveKey = effectiveUsername.toLowerCase();
+      if (seenUsernames.has(effectiveKey)) continue;
+
+      const matchMapKey = mapKey.includes(q);
+      const matchUsername = objUsername && objUsername.includes(q);
+      const matchFullName = fullName && fullName.includes(q);
+      const matchEmail = email === q || emailPrefix === q || (q.length >= 3 && emailPrefix.includes(q));
+
+      if (matchMapKey || matchUsername || matchFullName || matchEmail) {
+        seenUsernames.add(effectiveKey);
         results.push({
-          username: uObj.username || uname,
-          fullName: uObj.fullName || uObj.username || uname,
+          username: effectiveUsername,
+          fullName: uObj.fullName || effectiveUsername,
           photo: uObj.photo || '',
-          uid: extractSafeFirebaseUid(uObj, uname)
+          uid: extractSafeFirebaseUid(uObj, key)
         });
         count++;
         if (count >= maxResults) break;
