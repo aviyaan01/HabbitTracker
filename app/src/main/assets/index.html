@@ -8372,18 +8372,37 @@
         // Android Native Bridge callback
         window.onAndroidGoogleSignInSuccess = async function (tokenOrEmail, name, idToken) {
           showToast('🔄 Syncing Android Google account...');
+          const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
+            ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
+            : 'google_user';
+
+          const fallbackOfflineSession = async () => {
+            localStorage.setItem(STORAGE_TOKEN_KEY, 'android_offline_' + Date.now());
+            currentUser = localUsername;
+            localStorage.setItem(STORAGE_USER_KEY, currentUser);
+            showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
+            hideLoginModal();
+            await loadState();
+            setTab('daily');
+            render();
+          };
+
           try {
             const bodyPayload = { email: tokenOrEmail, name: name || '' };
             if (idToken) {
               bodyPayload.credential = idToken;
             }
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 7000);
             const res = await fetch(`${API_BASE}/api/auth/google`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(bodyPayload)
+              body: JSON.stringify(bodyPayload),
+              signal: controller.signal
             });
-            const data = await res.json();
-            if (data.success && data.token) {
+            clearTimeout(timeoutId);
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success && data.token) {
               localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
               currentUser = data.username;
               localStorage.setItem(STORAGE_USER_KEY, currentUser);
@@ -8398,20 +8417,13 @@
               setTab('daily');
               render();
               return;
+            } else {
+              console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
+              await fallbackOfflineSession();
             }
           } catch (err) {
             console.warn('Android Google sync server error, fallback to offline:', err);
-            if (tokenOrEmail && tokenOrEmail.includes('@')) {
-              const localUsername = tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
-              localStorage.setItem(STORAGE_TOKEN_KEY, 'android_offline_' + Date.now());
-              currentUser = localUsername;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
-              hideLoginModal();
-              await loadState();
-              setTab('daily');
-              render();
-            }
+            await fallbackOfflineSession();
           }
         };
 
@@ -11845,8 +11857,6 @@
           { username: 'habbittracker_team', fullName: 'HabbitTracker Official Community', bloodGroup: 'A+', streak: 45, isSystemAccount: true, role: 'system' }
         ];
 
-        let cachedOutgoingRequests = new Set();
-
         function copyMyUsernameToClipboard() {
           const uname = currentUser || '';
           if (!uname) {
@@ -14004,6 +14014,9 @@
           backfillMissedHistory();
           checkAlarms();
           setInterval(checkAlarms, 15000);
+        }).catch(err => {
+          console.error('Initialization error:', err);
+          render();
         });
 
         window.addEventListener('online', async () => {

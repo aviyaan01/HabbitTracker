@@ -1083,36 +1083,57 @@
   // Global listener for Android Native Bridge
   window.onAndroidGoogleSignInSuccess = async function(tokenOrEmail, name, idToken) {
     showToast('🔄 Syncing Android Google account...');
+    const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
+      ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
+      : 'google_user';
+
+    const fallbackOfflineSession = () => {
+      localStorage.setItem('habbittracker_token', 'android_offline_' + Date.now());
+      localStorage.setItem('currentUser', localUsername);
+      localStorage.setItem('habbittracker_user', localUsername);
+      localStorage.setItem('habbittracker_profile', JSON.stringify({
+        fullName: name || localUsername,
+        email: (tokenOrEmail && tokenOrEmail.includes('@')) ? tokenOrEmail : '',
+        photo: '',
+        bloodGroup: ''
+      }));
+      showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
+      setTimeout(() => {
+        window.location.replace('index.html?tab=daily');
+      }, 500);
+    };
+
     try {
       const bodyPayload = { email: tokenOrEmail, name: name || '' };
       if (idToken) {
         bodyPayload.credential = idToken;
       }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
       const res = await fetch(`${API_BASE}/api/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyPayload)
+        body: JSON.stringify(bodyPayload),
+        signal: controller.signal
       });
-      const data = await res.json();
-      if (data.success && data.token) {
+      clearTimeout(timeoutId);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.token) {
         localStorage.setItem('habbittracker_token', data.token);
         localStorage.setItem('currentUser', data.username);
         localStorage.setItem('habbittracker_user', data.username);
-        window.location.replace('index.html?tab=daily');
+        showToast(`🎉 Welcome, ${data.username}! Redirecting...`);
+        setTimeout(() => {
+          window.location.replace('index.html?tab=daily');
+        }, 500);
         return;
+      } else {
+        console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
+        fallbackOfflineSession();
       }
     } catch (err) {
       console.warn('Android Google sync server error, fallback to offline:', err);
-      if (tokenOrEmail && tokenOrEmail.includes('@')) {
-        const localUsername = tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
-        localStorage.setItem('habbittracker_token', 'android_offline_' + Date.now());
-        localStorage.setItem('currentUser', localUsername);
-        localStorage.setItem('habbittracker_user', localUsername);
-        showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
-        setTimeout(() => {
-          window.location.replace('index.html?tab=daily');
-        }, 600);
-      }
+      fallbackOfflineSession();
     }
   };
 </script>
