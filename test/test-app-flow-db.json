@@ -1,5 +1,14 @@
 {
   "users": {
+    "legit_user": {
+      "username": "legit_user",
+      "fullName": "legit_user",
+      "password": "$2b$12$iNFoloMs68oV3c5yM71KDOgVNn1ZYF30dQW49o9aJ5P84/gCg8lOe",
+      "email": "legit@example.com",
+      "basic_habit_names": [],
+      "plan": "free",
+      "createdAt": "2026-09-29T18:37:28.508Z"
+    },
     "habit_coach": {
       "username": "habit_coach",
       "fullName": "Habit Coach AI & Community",
@@ -90,25 +99,35 @@
       "plan": "pro",
       "createdAt": "2026-09-27T15:37:44.229Z"
     },
-    "flow_u1_047922": {
-      "username": "flow_u1_047922",
+    "token_verifi": {
+      "username": "token_verifi",
+      "email": "token_verified_user@gmail.com",
+      "basic_habit_names": [],
+      "authProvider": "google",
+      "googleSub": "google_sub_123456789",
+      "fullName": "Verified Token User",
+      "plan": "free",
+      "createdAt": "2026-09-29T18:37:29.572Z"
+    },
+    "flow_u1_034489": {
+      "username": "flow_u1_034489",
       "fullName": "Flow User One",
-      "password": "$2b$12$hq1wVLxKbUdHfX354I0d7.D4mrJ4.8MWKtJTY9H37OiQJypEixLT.",
-      "email": "user1_047922@example.com",
+      "password": "$2b$12$ZEQq/h/0GlFKhUjSrhp.NeOSUr8PqeLZ2sDsa7vupsTaVOaNUb/mS",
+      "email": "user1_034489@example.com",
       "basic_habit_names": [
         "Drink Water",
         "Exercise"
       ],
       "plan": "free",
-      "createdAt": "2026-09-29T18:37:28.461Z",
+      "createdAt": "2026-09-29T19:27:15.022Z",
       "friends": [
-        "flow_u2_047922"
+        "flow_u2_034489"
       ],
       "cloudBackup": {
         "version": "2.0",
         "app": "HabbitTracker",
-        "exportedAt": "2026-09-29T18:37:32.471Z",
-        "username": "flow_u1_047922",
+        "exportedAt": "2026-09-29T19:27:18.275Z",
+        "username": "flow_u1_034489",
         "habits": [
           {
             "id": "h1",
@@ -137,93 +156,108 @@
         "activeChallenges": []
       }
     },
-    "flow_u2_047922": {
-      "username": "flow_u2_047922",
+    "flow_u2_034489": {
+      "username": "flow_u2_034489",
       "fullName": "Flow User Two",
-      "password": "$2b$12$JbknJV300brhgnFNrk1Vfe7cmkIhtDFuIHuPerCUtaEhYPQpZj5zi",
-      "email": "user2_047922@example.com",
+      "password": "$2b$12$.K2Db5KsKVo6CHFdhlYBBu0X3GYwtBVF7qReEDJjSRZfkye03NOca",
+      "email": "user2_034489@example.com",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-09-29T18:37:28.884Z",
+      "createdAt": "2026-09-29T19:27:15.456Z",
       "friendRequests": [],
       "friends": [
-        "flow_u1_047922"
+        "flow_u1_034489"
       ],
       "pendingNudges": [],
-      "uid": "fb_uid_recipient_047922",
-      "firebaseUid": "fb_uid_recipient_047922",
-      "firebase_uid": "fb_uid_recipient_047922"
+      "uid": "fb_uid_recipient_034489",
+      "firebaseUid": "fb_uid_recipient_034489",
+      "firebase_uid": "fb_uid_recipient_034489"
     },
-    "offline_user_0367": {
-      "username": "offline_user_0367",
+    "offline_user_6765": {
+      "username": "offline_user_6765",
       "email": null,
-      "fullName": "offline_user_0367",
+      "fullName": "offline_user_6765",
       "photo": "",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-09-29T18:37:30.370Z",
+      "createdAt": "2026-09-29T19:27:16.767Z",
       "firebaseUid": null,
-      "password": "$2b$12$UzwNRMDctVxAXDFXR6uWv.aovv4ztY3Cr1LhrShUhGutnRIWjUHri"
+      "password": "$2b$12$hZjtON4XfVMKW5vls5xV3OmMtodwZUOs5r/qfrMFrkRGsBH2OOkP."
     },
-    "rl_047922": {
-      "username": "rl_047922",
+    "rl_034489": {
+      "username": "rl_034489",
       "fullName": "Rate Limit Tester",
-      "password": "$2b$12$FPUD5NiNa34lJcwpNl0YUO3qHoo8jEfJiO25.zG3zktM39kNfAlQm",
+      "password": "$2b$12$1E3g9yuo0SrRTDmlB7MZTO4..AnjjASQAqWMGsG8nbQqvsUfvufwa",
       "email": null,
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-09-29T18:37:31.663Z"
+      "createdAt": "2026-09-29T19:27:17.677Z"
     },
-    "sdnoyon14_7922": {
-      "username": "sdnoyon14_7922",
+    "sdnoyon14_4489": {
+      "username": "sdnoyon14_4489",
       "fullName": "Shashwoto Das Noyon",
-      "password": "$2b$12$khlqEWVjMX.Tv0.QoBCmFOSlC7ExwTrTy2TVD1wActehRz8DoEd6G",
-      "email": "sdnoyon14_7922@gmail.com",
+      "password": "$2b$12$PwZsRrlF/npAmHeE3KmkG.HiMmoWpw2Pjyk5Q0p5wV.N9aJTbZmFy",
+      "email": "sdnoyon14_4489@gmail.com",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-09-29T18:37:32.353Z"
+      "createdAt": "2026-09-29T19:27:18.206Z"
     }
   },
   "sessions": {
-    "348b9796dcb26451bd7db45a4563f317b244d0ddc23f360f49f13808bacc91f6": {
-      "username": "flow_u1_047922",
-      "createdAt": "2026-09-29T18:37:28.463Z",
-      "expiresAt": "2026-09-30T18:37:28.463Z"
+    "cbf92f784f6e038c63317b34dc60a9996422abae70dee8a994264a484f946e91": {
+      "username": "legit_user",
+      "createdAt": "2026-09-29T18:37:28.508Z",
+      "expiresAt": "2026-09-30T18:37:28.508Z"
     },
-    "dea87abbbe89bdb1970a1c6a1b9f3d60964141137abba041800ff260c5a8cf29": {
-      "username": "flow_u2_047922",
-      "createdAt": "2026-09-29T18:37:28.885Z",
-      "expiresAt": "2026-09-30T18:37:28.885Z"
+    "e7bbf2760dde8057f0fe3ec0be407c1afa64d7c3224bac4c8758c3bb1824b92a": {
+      "username": "legit_user",
+      "createdAt": "2026-09-29T18:37:29.560Z",
+      "expiresAt": "2026-09-30T18:37:29.560Z"
     },
-    "8d1976e5e04a433fb9e45e8d4c60acbf5b4f3982c5fd72028dd28f296a98dd03": {
-      "username": "flow_u1_047922",
-      "createdAt": "2026-09-29T18:37:29.318Z",
-      "expiresAt": "2026-09-30T18:37:29.318Z"
+    "f314623bedbe96add8b5725b52fd29ba02394a24c9fa97a755982948c47371b1": {
+      "username": "token_verifi",
+      "createdAt": "2026-09-29T18:37:29.572Z",
+      "expiresAt": "2026-09-30T18:37:29.572Z"
     },
-    "d4288f385570a4c718b60d834e450d6972a7ed630075eeadb1db977f46d2885b": {
-      "username": "flow_u1_047922",
-      "createdAt": "2026-09-29T18:37:30.364Z",
-      "expiresAt": "2026-09-30T18:37:30.364Z"
+    "ae395dc0362595c79795e64ddefbf1e567796b047af1cd02b0e99cb518bad312": {
+      "username": "flow_u1_034489",
+      "createdAt": "2026-09-29T19:27:15.024Z",
+      "expiresAt": "2026-09-30T19:27:15.024Z"
     },
-    "726efb9a56e9503102273c23ff113ccd47a7130dd8d02b3847660fb5f8382855": {
-      "username": "offline_user_0367",
-      "createdAt": "2026-09-29T18:37:30.984Z",
-      "expiresAt": "2026-09-30T18:37:30.984Z"
+    "462e6ff102605eb13ddb68ba128aea3203079aea9eee7953329b18e4253a2ce4": {
+      "username": "flow_u2_034489",
+      "createdAt": "2026-09-29T19:27:15.456Z",
+      "expiresAt": "2026-09-30T19:27:15.456Z"
     },
-    "eea61e7bfcab1263c024ffdf409cf7ff457514fac052c3b771ccfe4fcc1b9c3f": {
-      "username": "rl_047922",
-      "createdAt": "2026-09-29T18:37:31.663Z",
-      "expiresAt": "2026-09-30T18:37:31.663Z"
+    "b5fe9f415a8bd8c85dd7b84c30710293cc74e0dc2168dc9dd9fdbca76ac36010": {
+      "username": "flow_u1_034489",
+      "createdAt": "2026-09-29T19:27:15.902Z",
+      "expiresAt": "2026-09-30T19:27:15.902Z"
     },
-    "62c90185eea6ef3ff28d62cc771f6067be7dffcff7921d651eb913ba8d777667": {
-      "username": "sdnoyon14_7922",
-      "createdAt": "2026-09-29T18:37:32.353Z",
-      "expiresAt": "2026-09-30T18:37:32.353Z"
+    "52ae4c37082ae6ddc807635ec24bce3e41ad106638b16870037105fc11d7a941": {
+      "username": "flow_u1_034489",
+      "createdAt": "2026-09-29T19:27:16.764Z",
+      "expiresAt": "2026-09-30T19:27:16.764Z"
     },
-    "214caf3b38c1e002ab8dc4a4e25f2f6b5d6b10131d8d0a22e138f23d7589c3c8": {
+    "0791664434da4420c7d3135fa9ddc875eb8a6aa9285411ce569eead659ba2164": {
+      "username": "offline_user_6765",
+      "createdAt": "2026-09-29T19:27:17.198Z",
+      "expiresAt": "2026-09-30T19:27:17.198Z"
+    },
+    "e0796d270a0710fb2353694595fc77245c4f613947901a74ef42bbc5924e2e5b": {
+      "username": "rl_034489",
+      "createdAt": "2026-09-29T19:27:17.678Z",
+      "expiresAt": "2026-09-30T19:27:17.678Z"
+    },
+    "61be3ae8ed415e6b400fc987737cffb3800fa26acf8ae869b20794b2d91aa600": {
+      "username": "sdnoyon14_4489",
+      "createdAt": "2026-09-29T19:27:18.207Z",
+      "expiresAt": "2026-09-30T19:27:18.207Z"
+    },
+    "58c6b16aa3d859685bfb7f9c59787174221f7058a10dcd20c78c0b381d46f035": {
       "username": "habit_coach",
-      "createdAt": "2026-09-29T18:37:32.617Z",
-      "expiresAt": "2026-09-30T18:37:32.617Z"
+      "createdAt": "2026-09-29T19:27:18.339Z",
+      "expiresAt": "2026-09-30T19:27:18.339Z"
     }
   },
   "data": {},

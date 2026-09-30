@@ -351,7 +351,7 @@
     if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
     const override = localStorage.getItem('habbittracker_api_base');
     if (override) return override;
-    if (window.location.protocol === 'file:') return 'https://habbittracker-1.onrender.com';
+    if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-1.onrender.com';
     if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
     if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
       return 'https://habbittracker-1.onrender.com';

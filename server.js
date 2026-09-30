@@ -186,6 +186,9 @@ app.use(helmet({
       imgSrc: ["'self'", "data:", "blob:", "https:", "http:"],
       connectSrc: [
         "'self'",
+        "https://habbittracker-1.onrender.com",
+        "https://*.onrender.com",
+        "https://appassets.androidplatform.net",
         "https://firestore.googleapis.com",
         "https://identitytoolkit.googleapis.com",
         "https://securetoken.googleapis.com",
@@ -202,58 +205,89 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" }
 }));
 
-// CORS Configuration: Read allowlist from environment, default to DENY in production
+// CORS Configuration: Read allowlist from environment, support Android WebView and mobile apps
 const rawCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
 const isProduction = process.env.NODE_ENV === 'production';
 
-let corsOptions;
+// Parse allowed list
+const allowedList = rawCorsOrigin
+  ? rawCorsOrigin.split(',').map(o => o.trim().toLowerCase()).filter(Boolean)
+  : [];
+// Always include the backend Render domain and Android WebViewAssetLoader domain
+allowedList.push(
+  'https://habbittracker-1.onrender.com',
+  'https://appassets.androidplatform.net'
+);
 
-if (isProduction) {
-  if (!rawCorsOrigin || rawCorsOrigin === '*') {
-    console.warn('⚠️ [CORS CONFIG]: In production, CORS_ORIGIN is missing or set to "*". Defaulting cross-origin requests to DENY.');
-    corsOptions = {
-      origin: false, // Strict DENY for cross-origin browser requests in production
-      credentials: true
-    };
-  } else {
-    const allowedList = rawCorsOrigin.split(',').map(o => o.trim().toLowerCase()).filter(Boolean);
-    corsOptions = {
-      origin: (origin, callback) => {
-        if (!origin) return callback(null, true); // Allow non-browser / mobile app requests
-        // Android WebView loaded from file:///android_asset/ sends Origin: null (literal string)
-        // or Origin: file:// — both must be allowed for the APK to call the backend
-        if (origin === 'null' || origin.startsWith('file://')) return callback(null, true);
-        if (allowedList.includes(origin.toLowerCase())) {
-          return callback(null, true);
-        }
-        return callback(new Error(`CORS policy violation: Origin ${origin} not permitted.`));
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token', 'x-webhook-signature', 'stripe-signature']
-    };
+const isOriginAllowed = (origin) => {
+  // Allow non-browser, native mobile app (no Origin header) or server-to-server requests
+  if (!origin) return true;
+
+  const lower = origin.trim().toLowerCase();
+
+  // Android WebView loaded from file:///android_asset/ sends Origin: null or Origin: file://
+  if (lower === 'null' || lower === 'file://' || lower.startsWith('file://')) {
+    return true;
   }
-} else {
-  // Development mode: Allow localhost / 127.0.0.1 and configured origins
-  corsOptions = {
-    origin: (origin, callback) => {
-      if (!origin) return callback(null, true);
-      if (rawCorsOrigin && rawCorsOrigin !== '*') {
-        const allowedList = rawCorsOrigin.split(',').map(o => o.trim().toLowerCase()).filter(Boolean);
-        if (allowedList.includes(origin.toLowerCase())) return callback(null, true);
-      }
-      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-        return callback(null, true);
-      }
-      return callback(null, true); // Permissive fallback in local development
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token', 'x-webhook-signature', 'stripe-signature']
-  };
-}
+
+  // Android WebViewAssetLoader domain
+  if (lower === 'https://appassets.androidplatform.net' || lower.endsWith('.androidplatform.net')) {
+    return true;
+  }
+
+  // Development mode or wildcard allows all origins
+  if (!isProduction || rawCorsOrigin === '*' || allowedList.includes('*')) {
+    return true;
+  }
+
+  if (allowedList.includes(lower)) {
+    return true;
+  }
+
+  // Local development hostnames
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    return true;
+  }
+
+  return false;
+};
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (isOriginAllowed(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS policy violation: Origin ${origin} not permitted.`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'x-auth-token',
+    'x-webhook-signature',
+    'stripe-signature',
+    'Accept',
+    'Origin',
+    'X-Requested-With'
+  ],
+  exposedHeaders: ['Content-Range', 'X-Content-Range']
+};
 
 app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
+
+// Unconditional fallback headers for dev mode or when origin header is absent/null
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (!isProduction && !res.getHeader('Access-Control-Allow-Origin')) {
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-auth-token, x-webhook-signature, stripe-signature, Accept, Origin, X-Requested-With');
+  }
+  next();
+});
 
 // Body parsers with safe size limits (2MB limit prevents payload-based memory exhaustion)
 // Capture raw body buffer for cryptographic webhook signature verification

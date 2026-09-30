@@ -7183,8 +7183,8 @@
           // Priority 2: User-set custom URL override (from promptCustomServerUrl)
           const override = localStorage.getItem('habbittracker_api_base');
           if (override) return override;
-          // Priority 3: Android APK (file:// protocol) → always use Render production server
-          if (window.location.protocol === 'file:') return 'https://habbittracker-1.onrender.com';
+          // Priority 3: Android APK (file:// protocol or appassets.androidplatform.net) → always use Render production server
+          if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-1.onrender.com';
           // Priority 4: Android Emulator loopback (development only)
           if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
           // Priority 5: Vercel/production web deploy → call Render backend
@@ -7196,6 +7196,40 @@
           return 'http://localhost:3000';
         }
         const API_BASE = getApiBase();
+
+        // =========================================================
+        // ON-SCREEN DEBUG BANNER (Android APK)
+        // Shows API_BASE and tests /api/config connectivity.
+        // TEMPORARY — remove after confirming the fix works.
+        // =========================================================
+        (function initDebugBanner() {
+          if (window.location.protocol !== 'file:' && window.location.hostname !== 'appassets.androidplatform.net') return; // Only show in APK
+          const banner = document.createElement('div');
+          banner.id = 'habbit-debug-banner';
+          banner.style.cssText = [
+            'position:fixed', 'top:0', 'left:0', 'right:0', 'z-index:999999',
+            'background:#1a0a00', 'color:#ff9', 'font:12px/1.4 monospace',
+            'padding:8px 12px', 'border-bottom:2px solid #ff5a36',
+            'white-space:pre-wrap', 'word-break:break-all'
+          ].join(';');
+          function setLine(line) { banner.textContent = '🔧 DEBUG\n' + line; }
+          setLine('API_BASE: ' + API_BASE + '\nTesting /api/config…');
+          document.body ? document.body.prepend(banner) : document.addEventListener('DOMContentLoaded', () => document.body.prepend(banner));
+          // Test fetch to /api/config
+          fetch(API_BASE + '/api/config')
+            .then(r => {
+              if (r.ok) return r.json().then(d => {
+                setLine('✅ API_BASE: ' + API_BASE + '\n/api/config → 200 OK\ngoogleClientId: ' + (d.googleClientId || '(missing)'));
+              });
+              setLine('⚠️ API_BASE: ' + API_BASE + '\n/api/config → HTTP ' + r.status);
+            })
+            .catch(e => {
+              setLine('❌ API_BASE: ' + API_BASE + '\n/api/config FAILED\nerror.name: ' + e.name + '\nerror.message: ' + e.message + '\nonLine: ' + navigator.onLine);
+            });
+          // Auto-hide after 30 seconds
+          setTimeout(() => { if (banner.parentNode) banner.parentNode.removeChild(banner); }, 30000);
+        })();
+        // =========================================================
 
         function promptCustomServerUrl() {
           const current = localStorage.getItem('habbittracker_api_base') || API_BASE;
@@ -7307,6 +7341,17 @@
             return res;
           } catch (err) {
             if (err.status === 401 || err.message === 'UNAUTHORIZED') throw err;
+            // ===== DEBUG LOGGING (TEMPORARY — remove after diagnosing network issue) =====
+            console.error('[apiFetch ERROR]', {
+              url,
+              endpoint,
+              errorName: err.name,
+              errorMessage: err.message,
+              onLine: navigator.onLine,
+              protocol: window.location.protocol,
+              API_BASE: typeof API_BASE !== 'undefined' ? API_BASE : 'UNDEFINED'
+            });
+            // ============================================================================
             console.warn('API call failed or offline:', endpoint, err);
             throw err;
           }
@@ -12408,6 +12453,14 @@
           } catch (err) {
             friendSearchResults = [];
             friendSearchError = 'Could not reach server. Please check your connection.';
+            // ===== DEBUG LOGGING (TEMPORARY) =====
+            console.error('[FriendSearch ERROR] fetch to', `${API_BASE}/api/users/search?q=${cleanQ}`, 'failed:', {
+              errorName: err.name,
+              errorMessage: err.message,
+              onLine: navigator.onLine,
+              protocol: window.location.protocol
+            });
+            // =====================================
           } finally {
             isSearchingFriends = false;
             updateInlineSearchResults();

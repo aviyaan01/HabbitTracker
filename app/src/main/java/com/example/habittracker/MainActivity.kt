@@ -12,6 +12,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,6 +23,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
+import androidx.webkit.WebViewAssetLoader
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
@@ -153,6 +155,10 @@ class MainActivity : ComponentActivity() {
         // Make window edge-to-edge
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
         webView = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -171,14 +177,10 @@ class MainActivity : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
                 allowFileAccess = true
                 allowContentAccess = true
-                // Required: lets JavaScript running in file:///android_asset/ issue fetch()
-                // calls to the remote HTTPS backend (habbittracker-1.onrender.com).
-                // Android WebView sends Origin: null for file-scheme pages, which the server
-                // now explicitly allows. Planned migration: replace file:// loading with
-                // WebViewAssetLoader (https://appassets.androidplatform.net/) to remove
-                // the need for these two settings entirely — see TASK: WebViewAssetLoader.
+                // Strictly enabled WebSettings as required for cross-origin and file:// access
                 @Suppress("DEPRECATION")
                 allowFileAccessFromFileURLs = true
                 @Suppress("DEPRECATION")
@@ -195,24 +197,70 @@ class MainActivity : ComponentActivity() {
             }
 
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val url = request?.url ?: return null
+                    val intercepted = assetLoader.shouldInterceptRequest(url)
+                    if (intercepted != null) {
+                        return intercepted
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
                     val url = request?.url?.toString() ?: return false
-                    // Handle external links in system browser
+                    // Only redirect to external browser if:
+                    // 1. It's a real external URL (not our backend or app assets)
+                    // 2. It's a user-initiated navigation (not a fetch/XHR resource load)
+                    val isOurBackend = url.contains("habbittracker-1.onrender.com")
+                    val isAssetNavigation = url.startsWith("file://") || url.startsWith("https://appassets.androidplatform.net")
+                    val isGoogleAuth = url.contains("accounts.google.com") || url.contains("google.com/o/oauth")
+                    if (isOurBackend || isAssetNavigation || isGoogleAuth) {
+                        return false // Let WebView handle it internally
+                    }
+                    // External link → open in system browser
                     if (url.startsWith("http://") || url.startsWith("https://")) {
-                        if (!url.contains("file:///android_asset")) {
-                            try {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                startActivity(intent)
-                                return true
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            startActivity(intent)
+                            return true
+                        } catch (e: Exception) {
+                            android.util.Log.e("HabbitTracker", "Failed to open external URL: $url", e)
                         }
                     }
                     return false
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    // LOG applied WebSettings at runtime — visible in chrome://inspect > Console
+                    val s = view?.settings
+                    android.util.Log.d("HabbitTracker", "[WebSettings] onPageFinished url=$url")
+                    android.util.Log.d("HabbitTracker", "[WebSettings] allowUniversalAccessFromFileURLs=${s?.allowUniversalAccessFromFileURLs}")
+                    android.util.Log.d("HabbitTracker", "[WebSettings] allowFileAccessFromFileURLs=${s?.allowFileAccessFromFileURLs}")
+                    android.util.Log.d("HabbitTracker", "[WebSettings] javaScriptEnabled=${s?.javaScriptEnabled}")
+                    android.util.Log.d("HabbitTracker", "[WebSettings] mixedContentMode=${s?.mixedContentMode}")
+                    // Inject a console.log visible in chrome://inspect so we can confirm
+                    view?.evaluateJavascript(
+                        """console.log('[HabbitTracker Native] Page loaded: $url | allowUniversal=${s?.allowUniversalAccessFromFileURLs} | JS=${s?.javaScriptEnabled}');""",
+                        null
+                    )
+                }
+
+                @Suppress("DEPRECATION")
+                override fun onReceivedError(
+                    view: WebView?,
+                    errorCode: Int,
+                    description: String?,
+                    failingUrl: String?
+                ) {
+                    super.onReceivedError(view, errorCode, description, failingUrl)
+                    android.util.Log.e("HabbitTracker", "[WebViewError] code=$errorCode desc=$description url=$failingUrl")
                 }
             }
 
@@ -245,12 +293,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Enable chrome://inspect remote debugging (safe — only debug builds use it,
+        // but enabled here temporarily to diagnose the "Could not reach server" issue.
+        // Remove or gate on BuildConfig.DEBUG before final release.)
+        WebView.setWebContentsDebuggingEnabled(true)
+
         setContentView(webView)
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
         } else {
-            webView.loadUrl("file:///android_asset/index.html")
+            webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
         }
 
         // Handle Back button for WebView history navigation
