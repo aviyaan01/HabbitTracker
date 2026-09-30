@@ -207,17 +207,20 @@ app.use(helmet({
 
 // CORS Configuration: Read allowlist from environment, support Android WebView and mobile apps
 const rawCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
-const isProduction = process.env.NODE_ENV === 'production';
 
-// Parse allowed list
-const allowedList = rawCorsOrigin
-  ? rawCorsOrigin.split(',').map(o => o.trim().toLowerCase()).filter(Boolean)
+// Parse allowed list (strictly filter out any '*' wildcards)
+const envAllowedList = rawCorsOrigin
+  ? rawCorsOrigin.split(',')
+      .map(o => o.trim().toLowerCase())
+      .filter(o => o && o !== '*')
   : [];
-// Always include the backend Render domain and Android WebViewAssetLoader domain
-allowedList.push(
+
+// Explicit allowed origins set (never contains '*')
+const allowedOriginsSet = new Set([
   'https://habbittracker-1.onrender.com',
-  'https://appassets.androidplatform.net'
-);
+  'https://appassets.androidplatform.net',
+  ...envAllowedList
+]);
 
 const isOriginAllowed = (origin) => {
   // Allow non-browser, native mobile app (no Origin header) or server-to-server requests
@@ -231,24 +234,21 @@ const isOriginAllowed = (origin) => {
   }
 
   // Android WebViewAssetLoader domain
-  if (lower === 'https://appassets.androidplatform.net' || lower.endsWith('.androidplatform.net')) {
+  if (lower === 'https://appassets.androidplatform.net') {
     return true;
   }
 
-  // Development mode or wildcard allows all origins
-  if (!isProduction || rawCorsOrigin === '*' || allowedList.includes('*')) {
+  // Explicit CORS_ORIGIN allowlist from environment + known production domain
+  if (allowedOriginsSet.has(lower)) {
     return true;
   }
 
-  if (allowedList.includes(lower)) {
+  // Local development hostnames (localhost / 127.0.0.1 on any port)
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(lower)) {
     return true;
   }
 
-  // Local development hostnames
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-    return true;
-  }
-
+  // Strictly reject all others (including https://evil.com, wildcards, etc.)
   return false;
 };
 
@@ -276,18 +276,6 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
-
-// Unconditional fallback headers for dev mode or when origin header is absent/null
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (!isProduction && !res.getHeader('Access-Control-Allow-Origin')) {
-    res.setHeader('Access-Control-Allow-Origin', origin || '*');
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-auth-token, x-webhook-signature, stripe-signature, Accept, Origin, X-Requested-With');
-  }
-  next();
-});
 
 // Body parsers with safe size limits (2MB limit prevents payload-based memory exhaustion)
 // Capture raw body buffer for cryptographic webhook signature verification
