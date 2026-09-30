@@ -7197,39 +7197,7 @@
         }
         const API_BASE = getApiBase();
 
-        // =========================================================
-        // ON-SCREEN DEBUG BANNER (Android APK)
-        // Shows API_BASE and tests /api/config connectivity.
-        // TEMPORARY — remove after confirming the fix works.
-        // =========================================================
-        (function initDebugBanner() {
-          if (window.location.protocol !== 'file:' && window.location.hostname !== 'appassets.androidplatform.net') return; // Only show in APK
-          const banner = document.createElement('div');
-          banner.id = 'habbit-debug-banner';
-          banner.style.cssText = [
-            'position:fixed', 'top:0', 'left:0', 'right:0', 'z-index:999999',
-            'background:#1a0a00', 'color:#ff9', 'font:12px/1.4 monospace',
-            'padding:8px 12px', 'border-bottom:2px solid #ff5a36',
-            'white-space:pre-wrap', 'word-break:break-all'
-          ].join(';');
-          function setLine(line) { banner.textContent = '🔧 DEBUG\n' + line; }
-          setLine('API_BASE: ' + API_BASE + '\nTesting /api/config…');
-          document.body ? document.body.prepend(banner) : document.addEventListener('DOMContentLoaded', () => document.body.prepend(banner));
-          // Test fetch to /api/config
-          fetch(API_BASE + '/api/config')
-            .then(r => {
-              if (r.ok) return r.json().then(d => {
-                setLine('✅ API_BASE: ' + API_BASE + '\n/api/config → 200 OK\ngoogleClientId: ' + (d.googleClientId || '(missing)'));
-              });
-              setLine('⚠️ API_BASE: ' + API_BASE + '\n/api/config → HTTP ' + r.status);
-            })
-            .catch(e => {
-              setLine('❌ API_BASE: ' + API_BASE + '\n/api/config FAILED\nerror.name: ' + e.name + '\nerror.message: ' + e.message + '\nonLine: ' + navigator.onLine);
-            });
-          // Auto-hide after 30 seconds
-          setTimeout(() => { if (banner.parentNode) banner.parentNode.removeChild(banner); }, 30000);
-        })();
-        // =========================================================
+
 
         function promptCustomServerUrl() {
           const current = localStorage.getItem('habbittracker_api_base') || API_BASE;
