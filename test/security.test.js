@@ -852,6 +852,276 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.notStrictEqual(res.status, 400, 'Valid YYYY-MM-DD date must not fail schema validation');
     });
   });
+
+  // =================================================================
+  // 13. RATE LIMITING & QUOTA ABUSE MITIGATION TESTS
+  // =================================================================
+  describe('Step 13: Rate Limiting, Friend Protection, and AI Coach Quota Controls', () => {
+    const rateTestUser = 'rate_limit_tester';
+    let rateTestToken;
+
+    before(async () => {
+      await dbAdapter.saveUser(rateTestUser, {
+        username: rateTestUser,
+        fullName: 'Rate Limit Tester',
+        email: 'rate_tester@example.com',
+        basic_habit_names: ['Testing Limits'],
+        plan: 'pro',
+        createdAt: new Date().toISOString()
+      });
+      rateTestToken = await dbAdapter.createSession(rateTestUser);
+      if (typeof app._resetAllRateLimits === 'function') {
+        app._resetAllRateLimits();
+      }
+    });
+
+    test('Friend actions rate limiter enforces 20 req/min limit and returns HTTP 429', async () => {
+      let lastStatus = 0;
+      let lastBody = null;
+
+      // Send 21 requests (limit is 20)
+      for (let i = 0; i < 21; i++) {
+        const res = await fetch(`${baseUrl}/api/friends/add`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${rateTestToken}`
+          },
+          body: JSON.stringify({ friendUsername: `random_user_${i}` })
+        });
+        lastStatus = res.status;
+        lastBody = await res.json();
+      }
+
+      assert.strictEqual(lastStatus, 429, '21st friend action request must return HTTP 429');
+      assert.strictEqual(lastBody.code, 'TOO_MANY_REQUESTS', 'Error code must be TOO_MANY_REQUESTS');
+      assert.ok(typeof lastBody.retryAfter === 'number', 'Response must include retryAfter seconds');
+      assert.ok(lastBody.error && lastBody.error.includes('Too many friend requests'), 'Error message must be descriptive');
+    });
+
+    test('AI Coach per-user daily quota blocks requests at limit with 429 and triggers 80% alert', async () => {
+      if (typeof app._resetAllRateLimits === 'function') {
+        app._resetAllRateLimits();
+      }
+
+      const originalDailyLimit = process.env.AI_COACH_DAILY_LIMIT;
+      process.env.AI_COACH_DAILY_LIMIT = '5'; // Daily limit set to 5 for test
+
+      const capturedWarnings = [];
+      const originalWarn = console.warn;
+      console.warn = (...args) => {
+        capturedWarnings.push(args.join(' '));
+        originalWarn(...args);
+      };
+
+      try {
+        const userA = 'ai_daily_user';
+        await dbAdapter.saveUser(userA, {
+          username: userA,
+          fullName: 'AI Daily User',
+          email: 'ai_daily@example.com',
+          plan: 'pro'
+        });
+        const tokenA = await dbAdapter.createSession(userA);
+
+        let finalRes = null;
+        let finalData = null;
+
+        // Make 6 requests (limit is 5)
+        for (let i = 0; i < 6; i++) {
+          finalRes = await fetch(`${baseUrl}/api/ai/coach`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${tokenA}`
+            },
+            body: JSON.stringify({
+              prompt: `Question ${i}: How do I build consistency?`,
+              habits: ['Meditation'],
+              streak: 3
+            })
+          });
+          finalData = await finalRes.json();
+          if (i < 5) {
+            assert.strictEqual(finalRes.status, 200, `Request ${i + 1} within daily quota must succeed`);
+          }
+        }
+
+        assert.strictEqual(finalRes.status, 429, '6th request must exceed daily quota and return HTTP 429');
+        assert.strictEqual(finalData.code, 'TOO_MANY_REQUESTS');
+        assert.strictEqual(finalData.quotaType, 'user_daily_quota');
+        assert.ok(finalData.error.includes('Daily AI Coach quota reached'));
+
+        // Check 80% alert (80% of 5 = 4)
+        const has80Alert = capturedWarnings.some(w => w.includes('80% of daily AI quota') && w.includes(userA));
+        assert.ok(has80Alert, 'Console warning must be emitted when user reaches 80% of daily AI limit');
+      } finally {
+        console.warn = originalWarn;
+        if (originalDailyLimit !== undefined) {
+          process.env.AI_COACH_DAILY_LIMIT = originalDailyLimit;
+        } else {
+          delete process.env.AI_COACH_DAILY_LIMIT;
+        }
+      }
+    });
+
+    test('AI Coach per-user monthly quota blocks requests with 429 when monthly limit exceeded', async () => {
+      if (typeof app._resetAllRateLimits === 'function') {
+        app._resetAllRateLimits();
+      }
+
+      const originalMonthlyLimit = process.env.AI_COACH_MONTHLY_LIMIT;
+      process.env.AI_COACH_MONTHLY_LIMIT = '3'; // Monthly limit set to 3
+
+      try {
+        const userM = 'ai_monthly_user';
+        await dbAdapter.saveUser(userM, {
+          username: userM,
+          fullName: 'AI Monthly User',
+          email: 'ai_monthly@example.com',
+          plan: 'pro'
+        });
+        const tokenM = await dbAdapter.createSession(userM);
+
+        let finalRes = null;
+        let finalData = null;
+
+        for (let i = 0; i < 4; i++) {
+          finalRes = await fetch(`${baseUrl}/api/ai/coach`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${tokenM}`
+            },
+            body: JSON.stringify({
+              prompt: `Monthly Question ${i}`,
+              habits: ['Running']
+            })
+          });
+          finalData = await finalRes.json();
+          if (i < 3) {
+            assert.strictEqual(finalRes.status, 200);
+          }
+        }
+
+        assert.strictEqual(finalRes.status, 429, '4th request must exceed monthly quota and return HTTP 429');
+        assert.strictEqual(finalData.code, 'TOO_MANY_REQUESTS');
+        assert.strictEqual(finalData.quotaType, 'user_monthly_quota');
+        assert.ok(finalData.error.includes('Monthly AI Coach quota reached'));
+      } finally {
+        if (originalMonthlyLimit !== undefined) {
+          process.env.AI_COACH_MONTHLY_LIMIT = originalMonthlyLimit;
+        } else {
+          delete process.env.AI_COACH_MONTHLY_LIMIT;
+        }
+      }
+    });
+
+    test('AI Coach hard global cap shuts down endpoint with 429 across all users and alerts at 80%', async () => {
+      if (typeof app._resetAllRateLimits === 'function') {
+        app._resetAllRateLimits();
+      }
+
+      const originalCap = process.env.AI_COACH_GLOBAL_MONTHLY_CAP;
+      process.env.AI_COACH_GLOBAL_MONTHLY_CAP = '4'; // Platform cap = 4 for test
+
+      const capturedWarnings = [];
+      const originalWarn = console.warn;
+      console.warn = (...args) => {
+        capturedWarnings.push(args.join(' '));
+        originalWarn(...args);
+      };
+
+      try {
+        // User 1 makes 2 requests
+        const u1 = 'ai_global_u1';
+        await dbAdapter.saveUser(u1, { username: u1, plan: 'pro' });
+        const t1 = await dbAdapter.createSession(u1);
+
+        for (let i = 0; i < 2; i++) {
+          const res = await fetch(`${baseUrl}/api/ai/coach`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${t1}` },
+            body: JSON.stringify({ prompt: 'Routine tip 1' })
+          });
+          assert.strictEqual(res.status, 200);
+        }
+
+        // User 2 makes 2 requests (total 4 reaches global cap)
+        const u2 = 'ai_global_u2';
+        await dbAdapter.saveUser(u2, { username: u2, plan: 'pro' });
+        const t2 = await dbAdapter.createSession(u2);
+
+        for (let i = 0; i < 2; i++) {
+          const res = await fetch(`${baseUrl}/api/ai/coach`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${t2}` },
+            body: JSON.stringify({ prompt: 'Routine tip 2' })
+          });
+          assert.strictEqual(res.status, 200);
+        }
+
+        // User 3 tries to make a request: platform hard cap exceeded!
+        const u3 = 'ai_global_u3';
+        await dbAdapter.saveUser(u3, { username: u3, plan: 'pro' });
+        const t3 = await dbAdapter.createSession(u3);
+
+        const blockedRes = await fetch(`${baseUrl}/api/ai/coach`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${t3}` },
+          body: JSON.stringify({ prompt: 'Should be blocked globally' })
+        });
+        const blockedData = await blockedRes.json();
+
+        assert.strictEqual(blockedRes.status, 429, 'Request exceeding global cap must return HTTP 429');
+        assert.strictEqual(blockedData.code, 'TOO_MANY_REQUESTS');
+        assert.strictEqual(blockedData.quotaType, 'global_monthly_cap');
+        assert.ok(blockedData.error.includes('monthly platform capacity reached'));
+
+        // Check 80% global cap alert (80% of 4 is 4, which was reached on request 4)
+        const hasGlobal80Alert = capturedWarnings.some(w => w.includes('80% of platform cap'));
+        assert.ok(hasGlobal80Alert, 'Console warning must alert when platform hits 80% of global AI cap');
+      } finally {
+        console.warn = originalWarn;
+        if (originalCap !== undefined) {
+          process.env.AI_COACH_GLOBAL_MONTHLY_CAP = originalCap;
+        } else {
+          delete process.env.AI_COACH_GLOBAL_MONTHLY_CAP;
+        }
+      }
+    });
+
+    test('Google Auth endpoint (/api/auth/google) is protected by authRateLimiter and returns 429', async () => {
+      if (typeof app._resetAllRateLimits === 'function') {
+        app._resetAllRateLimits();
+      }
+
+      process.env.TEST_AUTH_RATE_LIMIT = 'true'; // Temporarily set limit to 5 for test
+      try {
+        let lastStatus = 0;
+        let lastBody = null;
+
+        for (let i = 0; i < 6; i++) {
+          const res = await fetch(`${baseUrl}/api/auth/google`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Forwarded-For': '198.51.100.42'
+            },
+            body: JSON.stringify({ credential: 'fake_jwt_for_rate_test' })
+          });
+          lastStatus = res.status;
+          lastBody = await res.json();
+        }
+
+        assert.strictEqual(lastStatus, 429, '6th auth request must be rate limited with 429');
+        assert.strictEqual(lastBody.code, 'TOO_MANY_REQUESTS');
+        assert.ok(lastBody.error.includes('Too many authentication attempts'));
+      } finally {
+        delete process.env.TEST_AUTH_RATE_LIMIT;
+      }
+    });
+  });
 });
 
 

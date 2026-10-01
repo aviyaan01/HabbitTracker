@@ -118,7 +118,7 @@
         "Morning Jog"
       ],
       "plan": "free",
-      "createdAt": "2026-10-01T19:25:53.344Z"
+      "createdAt": "2026-10-01T20:15:54.392Z"
     },
     "bob_idor": {
       "username": "bob_idor",
@@ -129,54 +129,149 @@
         "Evening Reading"
       ],
       "plan": "pro",
-      "createdAt": "2026-10-01T19:25:53.344Z"
+      "createdAt": "2026-10-01T20:15:54.393Z"
     },
-    "flow_u2_798337": {
-      "username": "flow_u2_798337",
+    "sec_audit_user": {
+      "username": "sec_audit_user",
+      "fullName": "Security Audit Tester",
+      "email": "audit_test@habbittracker.com",
+      "basic_habit_names": [
+        "Auditing"
+      ],
+      "plan": "pro",
+      "createdAt": "2026-10-01T20:15:54.426Z",
+      "photo": "https://example.com/avatar.jpg"
+    },
+    "rate_limit_tester": {
+      "username": "rate_limit_tester",
+      "fullName": "Rate Limit Tester",
+      "email": "rate_tester@example.com",
+      "basic_habit_names": [
+        "Testing Limits"
+      ],
+      "plan": "pro",
+      "createdAt": "2026-10-01T20:15:54.463Z"
+    },
+    "ai_daily_user": {
+      "username": "ai_daily_user",
+      "fullName": "AI Daily User",
+      "email": "ai_daily@example.com",
+      "plan": "pro"
+    },
+    "ai_monthly_user": {
+      "username": "ai_monthly_user",
+      "fullName": "AI Monthly User",
+      "email": "ai_monthly@example.com",
+      "plan": "pro"
+    },
+    "ai_global_u1": {
+      "username": "ai_global_u1",
+      "plan": "pro"
+    },
+    "ai_global_u2": {
+      "username": "ai_global_u2",
+      "plan": "pro"
+    },
+    "ai_global_u3": {
+      "username": "ai_global_u3",
+      "plan": "pro"
+    },
+    "flow_u2_833857": {
+      "username": "flow_u2_833857",
       "fullName": "Flow User Two",
-      "password": "$2b$12$mz.v9U4yEqyeFOdAG7CjreJTdps0n96Oul3Geyba8I6ci8BX2RLpi",
-      "email": "user2_798337@example.com",
+      "password": "$2b$12$iJJRYPm49NoyT2Dc88sCe.i.llLVESToM3k8UBG2SoMaUb.iDDp9i",
+      "email": "user2_833857@example.com",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T19:26:39.266Z",
+      "createdAt": "2026-10-01T20:17:14.792Z",
       "friendRequests": [],
       "friends": [],
       "pendingNudges": [],
-      "firebaseUid": "fb_uid_recipient_798337",
-      "uid": "fb_uid_recipient_798337",
-      "firebase_uid": "fb_uid_recipient_798337"
+      "firebaseUid": "fb_uid_recipient_833857",
+      "uid": "fb_uid_recipient_833857",
+      "firebase_uid": "fb_uid_recipient_833857"
     },
-    "offline_user_0554": {
-      "username": "offline_user_0554",
+    "offline_user_6164": {
+      "username": "offline_user_6164",
       "email": null,
-      "fullName": "offline_user_0554",
+      "fullName": "offline_user_6164",
       "photo": "",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T19:26:40.555Z",
+      "createdAt": "2026-10-01T20:17:16.167Z",
       "firebaseUid": null,
-      "password": "$2b$12$Y/hapjiRSnv6EBHGGBvpv.BdG8UZkWkSrU3cIOwJ1c54GufDVVutm"
+      "password": "$2b$12$ZCIdPGMmdjCrE8a0WKkhdeu9eVokyZoCraTFnSAoi6lte9Puuq6xK"
     },
-    "rl_798337": {
-      "username": "rl_798337",
+    "rl_833857": {
+      "username": "rl_833857",
       "fullName": "Rate Limit Tester",
-      "password": "$2b$12$oWbIYkuckDX/0nj/eKzDgek0jp1dT3C3PBBmQlF/U.ONw/yp0YBq.",
+      "password": "$2b$12$V6H7HGWwp5QSUvE9DFKqp.HsJcjL1CMX9wLlfSi.VvngVDAC6LB96",
       "email": null,
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T19:26:41.700Z"
+      "createdAt": "2026-10-01T20:17:17.412Z"
     },
-    "sdnoyon14_8337": {
-      "username": "sdnoyon14_8337",
+    "sdnoyon14_3857": {
+      "username": "sdnoyon14_3857",
       "fullName": "Shashwoto Das Noyon",
-      "password": "$2b$12$KKv1ckR2aXiVJNLWm9urjOlIQL62B8h8nSDFyjCa2F5rA9jO6zt1O",
-      "email": "sdnoyon14_8337@gmail.com",
+      "password": "$2b$12$01fs04kloWbkKbBo75e9keaTsE4U3zi0.GsRkkCtK210EournJPdG",
+      "email": "sdnoyon14_3857@gmail.com",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T19:26:42.376Z"
+      "createdAt": "2026-10-01T20:17:18.151Z"
     }
   },
   "sessions": {
+    "2d2c26569e373ac53d7168aa12bf53c5ca359fc3bc183078207e881e4b6c3b1e": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:15:52.743Z",
+      "expiresAt": "2026-10-02T20:15:52.743Z"
+    },
+    "7a6f8481327b63890d0b966dfccd1030a49b0e164ebefd94416f84af8abb2282": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:14:52.451Z",
+      "expiresAt": "2026-10-02T20:14:52.451Z"
+    },
+    "137858e6d34dbe24babb69aedc2c179b9f2629fd62c6fe1f152a484f4d36f619": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:12:43.671Z",
+      "expiresAt": "2026-10-02T20:12:43.671Z"
+    },
+    "894364989728d90bc475c0e7bbda96ced0f98e81249044052997fdf55a0ecad1": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:00:08.387Z",
+      "expiresAt": "2026-10-02T20:00:08.387Z"
+    },
+    "c3c55ed29507fac2c131cda18e070eec06e7244a5a675cc2d6eee53b825736cf": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:58:49.890Z",
+      "expiresAt": "2026-10-02T19:58:49.890Z"
+    },
+    "372a64daff5971b0837cb4a71f4f25c0d8ea640bfda779781d534421117cbace": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:51:09.916Z",
+      "expiresAt": "2026-10-02T19:51:09.916Z"
+    },
+    "96476dd37aeff2fb3a4292e8231423d60d7b75cdbc0a3a9e28c9b531d8da7a0c": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:48:05.984Z",
+      "expiresAt": "2026-10-02T19:48:05.984Z"
+    },
+    "a11226ec0d3ee2e4e9576756cee9a0c04933eb402a58080bf6b720503c9961cc": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:45:09.126Z",
+      "expiresAt": "2026-10-02T19:45:09.126Z"
+    },
+    "0376719df40bce2a84f3406294f4deaae6d7723ca306dfb7f2c9e3519541ee64": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:43:49.168Z",
+      "expiresAt": "2026-10-02T19:43:49.168Z"
+    },
+    "e0a2ba0e78d49cf70be23486af0d1e3613a2db8a5b0ca5582e010f567bebfda6": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:26:38.908Z",
+      "expiresAt": "2026-10-02T19:26:38.908Z"
+    },
     "538157cc5c9e0aee9f370642182c3d63a95ccea1b7a8c534297dd67e2b1b0a3c": {
       "username": "legit_user",
       "createdAt": "2026-10-01T19:25:51.511Z",
@@ -612,30 +707,310 @@
       "createdAt": "2026-10-01T19:25:53.344Z",
       "expiresAt": "2026-10-02T19:25:53.344Z"
     },
-    "81b9f849d0cf43bbe33cbc33cd28d596d8eb3df7ebbe5d7ff7f3166ff09b44b7": {
-      "username": "flow_u2_798337",
-      "createdAt": "2026-10-01T19:26:39.266Z",
-      "expiresAt": "2026-10-02T19:26:39.266Z"
+    "1aaa7ead167e0b377208bb306a5d2dd2c42c350777a5cb0a0cfa334407e1e717": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:26:39.954Z",
+      "expiresAt": "2026-10-02T19:26:39.954Z"
     },
-    "9002073bcaac00ad47814169d671bc9cad183e0a86a9e4a8c47a03fc286a642e": {
-      "username": "offline_user_0554",
-      "createdAt": "2026-10-01T19:26:41.051Z",
-      "expiresAt": "2026-10-02T19:26:41.051Z"
+    "f6143b91f0a09be49cd4fdb820c580181f0aaaf821f7380123f59359d5790f38": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T19:26:39.971Z",
+      "expiresAt": "2026-10-02T19:26:39.971Z"
     },
-    "3c2c8402def6c2de7b49a3d5338f2f050c6802e2d1eccde84bc6ae3c7a17ee5b": {
-      "username": "rl_798337",
-      "createdAt": "2026-10-01T19:26:41.701Z",
-      "expiresAt": "2026-10-02T19:26:41.701Z"
+    "19abfa444da1ffdf1b4fa36aa1d62816a00fc27d9c4546511d63e088d376e17d": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T19:26:40.858Z",
+      "expiresAt": "2026-10-02T19:26:40.858Z"
     },
-    "97cffd4cee0a6c0938ff6d57ab8911d63a90bd6c73efda2a053e434f6614c832": {
-      "username": "sdnoyon14_8337",
-      "createdAt": "2026-10-01T19:26:42.377Z",
-      "expiresAt": "2026-10-02T19:26:42.377Z"
+    "5b425c1b3d5566678053ffd2a8ee4753626d2d5f99bbf4c398ac7a04bad05338": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T19:26:40.858Z",
+      "expiresAt": "2026-10-02T19:26:40.858Z"
     },
-    "bc666d3978595b2951a47b26c64482f072411f9289d59a674ae470d2964b0c86": {
+    "ffc2bf02c48b918ad9f5ef60241eb95e72e274654aaf69ac754b0d27f78fb8ce": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T19:26:40.920Z",
+      "expiresAt": "2026-10-02T19:26:40.920Z"
+    },
+    "e9d0b04832cf5252b53fd77fa34cc2f7d108b1658c30a5e9550e55e6fdf47b76": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:43:50.190Z",
+      "expiresAt": "2026-10-02T19:43:50.190Z"
+    },
+    "1f7e078a7425c35ae16a77ac011b756665d8fe1ff22f28c9e042ae8036e6d043": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T19:43:50.218Z",
+      "expiresAt": "2026-10-02T19:43:50.218Z"
+    },
+    "8045609dd3267fc6635c813e58c94b573713f63d3dd2a61606997963bf5466f4": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T19:43:51.876Z",
+      "expiresAt": "2026-10-02T19:43:51.876Z"
+    },
+    "e748d6eb1cba907c6a98373f4e703124645754eb50fa8ef20daa1121efab821b": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T19:43:51.876Z",
+      "expiresAt": "2026-10-02T19:43:51.876Z"
+    },
+    "e4218fb77f952807056341ba9b4c58363f28472e758879ed0e4b59574c55e9cd": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T19:43:51.942Z",
+      "expiresAt": "2026-10-02T19:43:51.942Z"
+    },
+    "264007d2d31d02809c483d445f8f06e0114460c21a8e81eb3bcf0eba51285e99": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:45:10.195Z",
+      "expiresAt": "2026-10-02T19:45:10.196Z"
+    },
+    "1ef9c2c5d211afa6be67800e2ed1dd4f2fc98ba36a8c32babda9394a0e3e8393": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T19:45:10.210Z",
+      "expiresAt": "2026-10-02T19:45:10.210Z"
+    },
+    "0a81d420874f135eca1fa69757c6a87642f986497f68991828cbcf02928750da": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T19:45:11.010Z",
+      "expiresAt": "2026-10-02T19:45:11.010Z"
+    },
+    "09bfa58bdbbf1d7d530d670b41a05cb1508cd02ab05de11974ec0af7ab7aadd1": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T19:45:11.010Z",
+      "expiresAt": "2026-10-02T19:45:11.010Z"
+    },
+    "60b5d3ab51ec2b1e72f0dd6be253801662b41803dbbe103aa69749487c58eef8": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T19:45:11.063Z",
+      "expiresAt": "2026-10-02T19:45:11.063Z"
+    },
+    "8fc3f3175a324830d9d36df32b162637faac6f733a03cc8b496e435df78e8462": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:48:06.979Z",
+      "expiresAt": "2026-10-02T19:48:06.979Z"
+    },
+    "d4a42dfc07074588b94be8a858880a04ff61737395bf5241898956f9c87aafb0": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T19:48:06.994Z",
+      "expiresAt": "2026-10-02T19:48:06.994Z"
+    },
+    "64ce7ddec24e24a4f380bbab836b12064d394788f1c931232768cd82e147efef": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T19:48:07.802Z",
+      "expiresAt": "2026-10-02T19:48:07.802Z"
+    },
+    "9883f6fc4bc785eafe552c71e197a192761d00a9e3697f98a2572570dd1abaaa": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T19:48:07.802Z",
+      "expiresAt": "2026-10-02T19:48:07.802Z"
+    },
+    "01771cae57a5d56d31d82c09a5c83a458461061a91a3c5d8ee2301859c363960": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T19:48:07.864Z",
+      "expiresAt": "2026-10-02T19:48:07.864Z"
+    },
+    "247e1172405d77ca3851c8a2ec2c6c5bcc836ec01d427efb87a0dbb0e167115f": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:51:10.953Z",
+      "expiresAt": "2026-10-02T19:51:10.953Z"
+    },
+    "2d10932e4461f234fed136af992219ac54c838a5e874ffedf11c954b453516dc": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T19:51:10.965Z",
+      "expiresAt": "2026-10-02T19:51:10.965Z"
+    },
+    "15c5f8a6b6977be5034dda82a5b7526188f603c1655f7a9183296d8cd489bf56": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T19:51:11.723Z",
+      "expiresAt": "2026-10-02T19:51:11.723Z"
+    },
+    "a6f329a7be3dd202a65a4963e666c68b6d646bde2d69c452bffe7c08feea1de8": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T19:51:11.723Z",
+      "expiresAt": "2026-10-02T19:51:11.723Z"
+    },
+    "e3a200bc53f9885d98575a484bd3d7b383fde175feb1d3a10f9cd38560e4d3ec": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T19:51:11.760Z",
+      "expiresAt": "2026-10-02T19:51:11.760Z"
+    },
+    "a6f6374af6a39cb327b8e6b8d9ad33b8950f646d42e17c73ca0b6c84a066a1d6": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T19:58:50.905Z",
+      "expiresAt": "2026-10-02T19:58:50.905Z"
+    },
+    "f5f410cd7611bd7dc5bc98027d75089f46ae5253e3cbb690d6ef3179089d5d9e": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T19:58:50.917Z",
+      "expiresAt": "2026-10-02T19:58:50.917Z"
+    },
+    "4739e89cc6ce62a45f299343c85b6ccf594741edece93b749d58145a49fa8c56": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T19:58:52.073Z",
+      "expiresAt": "2026-10-02T19:58:52.073Z"
+    },
+    "a78f99c1671ee6c1dfe7d301f9830be9fd38448ee1a34ee141b863687969f100": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T19:58:52.073Z",
+      "expiresAt": "2026-10-02T19:58:52.073Z"
+    },
+    "eac6b686d18cb06ca9d46e1cde3ae83509bc959e8f3220c867cf9f2683f2c25a": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T19:58:52.141Z",
+      "expiresAt": "2026-10-02T19:58:52.141Z"
+    },
+    "a6fb0521d0ad4208a113f0f31ae29eda37b7ff58f8a04f00d1f0952e4769b73a": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:00:09.404Z",
+      "expiresAt": "2026-10-02T20:00:09.404Z"
+    },
+    "76df24b8ad34fa7440847bd4b6bb0411db6b8be2fc7c513d4809a33be0759e29": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T20:00:09.416Z",
+      "expiresAt": "2026-10-02T20:00:09.416Z"
+    },
+    "06a5a6627e1cf2aba24b1a6874db2047d4af7f161601fc19383b39b59bbb7183": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T20:00:10.139Z",
+      "expiresAt": "2026-10-02T20:00:10.139Z"
+    },
+    "31ebd51c465ff26f2d26fcb92d4ae2c5a48d6a46330b18be7d5364c9b1a2d7e1": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T20:00:10.139Z",
+      "expiresAt": "2026-10-02T20:00:10.139Z"
+    },
+    "e412719fd2d9f32166bce437285512a254dd749a8eafb3b32b0954ba89dd24fe": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T20:00:10.178Z",
+      "expiresAt": "2026-10-02T20:00:10.178Z"
+    },
+    "9520b1e93b36c4e769a99f465ca9f888432356eb71076dc6f98c9c5b35254d9d": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:12:44.675Z",
+      "expiresAt": "2026-10-02T20:12:44.675Z"
+    },
+    "8c17a0f508b26e338a9ebb9b2fc213d1018367be246d35e2a7d8ce56d66cc805": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T20:12:44.687Z",
+      "expiresAt": "2026-10-02T20:12:44.687Z"
+    },
+    "6c79d690abacebf380c603d19229001286dac0ed0362b8c4881ab112aaec4e24": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T20:12:45.562Z",
+      "expiresAt": "2026-10-02T20:12:45.562Z"
+    },
+    "a53ea7147c324c9b970db4939bd44aea8395ff39011da03188fb9b7ca95d46e6": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T20:12:45.562Z",
+      "expiresAt": "2026-10-02T20:12:45.562Z"
+    },
+    "1afc51f1274fa658e0954817640eff557b6b7874c9af9e642b1197d29c05b0cb": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T20:12:45.607Z",
+      "expiresAt": "2026-10-02T20:12:45.607Z"
+    },
+    "f04cc123587fc19144e043801b04b9b6b59b0108ee22fd85813d057e4e5bc0cc": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:14:53.443Z",
+      "expiresAt": "2026-10-02T20:14:53.443Z"
+    },
+    "3effbfd4b369c80d39cb7dd0e509113435ddcdef8e78be7e52d6b88fe7340eca": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T20:14:53.455Z",
+      "expiresAt": "2026-10-02T20:14:53.455Z"
+    },
+    "c8847062a08fb92fef36ab4f616141403805355ff007594a58a6f156f86cfbd3": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T20:14:54.091Z",
+      "expiresAt": "2026-10-02T20:14:54.091Z"
+    },
+    "dc3088695ad91f59aab034846bedc3871db574a039d5e09d4a38078cb11d72e0": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T20:14:54.091Z",
+      "expiresAt": "2026-10-02T20:14:54.091Z"
+    },
+    "66399a189e945a376fcd8209ec3acf728bfa5148c6325d990adca652af4fe8c5": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T20:14:54.122Z",
+      "expiresAt": "2026-10-02T20:14:54.122Z"
+    },
+    "bedbcb9db22d3a435ba6db2add41a394d5c7780d2a60eb60ec576bd7475cc17e": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:15:53.753Z",
+      "expiresAt": "2026-10-02T20:15:53.753Z"
+    },
+    "4fade620bc548bf29002452f2e171deb2c82cb1d56fd7f139721544d800b5695": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T20:15:53.762Z",
+      "expiresAt": "2026-10-02T20:15:53.762Z"
+    },
+    "4156343e57ad1595eca23c9ca163a1dbfe469bb4db6febda6b891a4af30c63a1": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T20:15:54.393Z",
+      "expiresAt": "2026-10-02T20:15:54.393Z"
+    },
+    "d178e62c158186d58f357c08233a176424f2bb94089a97df7ac3a4aa39adff07": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T20:15:54.393Z",
+      "expiresAt": "2026-10-02T20:15:54.393Z"
+    },
+    "e5202a0e4d2703fbcd641994db02ccbe8419dc5db76fad7dc0d2bccdfb4cbca1": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T20:15:54.426Z",
+      "expiresAt": "2026-10-02T20:15:54.426Z"
+    },
+    "14cef2ef60def67d4c577aeac6fc27d480ad5943ac2e5ec28d2587ec4bfdb681": {
+      "username": "rate_limit_tester",
+      "createdAt": "2026-10-01T20:15:54.463Z",
+      "expiresAt": "2026-10-02T20:15:54.463Z"
+    },
+    "afc23051ba02b163bfdd2c2a25d2ab6803368240ebf4ffb3bf13a5e38bd41439": {
+      "username": "ai_daily_user",
+      "createdAt": "2026-10-01T20:15:54.694Z",
+      "expiresAt": "2026-10-02T20:15:54.694Z"
+    },
+    "b18747bfffbb38ea5450be8d995fa4702cc3f91b5d0a0c229b3703bbaffe1e3a": {
+      "username": "ai_monthly_user",
+      "createdAt": "2026-10-01T20:15:56.661Z",
+      "expiresAt": "2026-10-02T20:15:56.661Z"
+    },
+    "e87509398e7a55047473d4007c707583726f603e5ea3da67a4936f739d967f7b": {
+      "username": "ai_global_u1",
+      "createdAt": "2026-10-01T20:15:57.945Z",
+      "expiresAt": "2026-10-02T20:15:57.945Z"
+    },
+    "6eb88c1c3a195a8f99a8285276bcd478a7cc018705ec88f89fc9d2f9d4c24574": {
+      "username": "ai_global_u2",
+      "createdAt": "2026-10-01T20:15:58.640Z",
+      "expiresAt": "2026-10-02T20:15:58.640Z"
+    },
+    "8a4a3c6a1192389ca294e3c96994352b399f3d105fe482af07a46b7595275dc0": {
+      "username": "ai_global_u3",
+      "createdAt": "2026-10-01T20:15:59.446Z",
+      "expiresAt": "2026-10-02T20:15:59.446Z"
+    },
+    "0f452aa636aa5eb833603d0dd54ccbe71383332b666f082f30b56af9864bc034": {
+      "username": "flow_u2_833857",
+      "createdAt": "2026-10-01T20:17:14.792Z",
+      "expiresAt": "2026-10-02T20:17:14.792Z"
+    },
+    "4599b452200ccaef8f8ae3d2a94d073a2fca2b41681fe8c2b29d69e90d0bbe8d": {
+      "username": "offline_user_6164",
+      "createdAt": "2026-10-01T20:17:16.756Z",
+      "expiresAt": "2026-10-02T20:17:16.756Z"
+    },
+    "b27233ff8ef680139ff760da4cac933f60984d700fc1eac6a797530277fb71d6": {
+      "username": "rl_833857",
+      "createdAt": "2026-10-01T20:17:17.412Z",
+      "expiresAt": "2026-10-02T20:17:17.412Z"
+    },
+    "8bbc3c8e1c1f54571f92dfbe640a4bcf2577f9862a85eb964fe488598c804fe5": {
+      "username": "sdnoyon14_3857",
+      "createdAt": "2026-10-01T20:17:18.152Z",
+      "expiresAt": "2026-10-02T20:17:18.152Z"
+    },
+    "f55296be8688f9fe334a9f2a40074b7f6b440f4a78dfdda74c98aacf14abfd15": {
       "username": "habit_coach",
-      "createdAt": "2026-10-01T19:26:42.587Z",
-      "expiresAt": "2026-10-02T19:26:42.587Z"
+      "createdAt": "2026-10-01T20:17:18.381Z",
+      "expiresAt": "2026-10-02T20:17:18.381Z"
     }
   },
   "data": {},

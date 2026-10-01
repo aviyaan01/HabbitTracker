@@ -399,6 +399,7 @@ setInterval(() => {
 function createRateLimiter({ windowMs, maxRequests, message, keyGenerator }) {
   return function rateLimitMiddleware(req, res, next) {
     const now = Date.now();
+    const limit = typeof maxRequests === 'function' ? maxRequests() : maxRequests;
     const key = keyGenerator ? keyGenerator(req) : (req.ip || req.connection.remoteAddress || 'unknown');
     
     let record = rateLimitBuckets.get(key);
@@ -412,14 +413,14 @@ function createRateLimiter({ windowMs, maxRequests, message, keyGenerator }) {
       record.count += 1;
     }
 
-    const remaining = Math.max(0, maxRequests - record.count);
+    const remaining = Math.max(0, limit - record.count);
     const resetSeconds = Math.ceil((record.resetTime - now) / 1000);
 
-    res.setHeader('X-RateLimit-Limit', maxRequests);
+    res.setHeader('X-RateLimit-Limit', limit);
     res.setHeader('X-RateLimit-Remaining', remaining);
     res.setHeader('X-RateLimit-Reset', resetSeconds);
 
-    if (record.count > maxRequests) {
+    if (record.count > limit) {
       res.setHeader('Retry-After', resetSeconds);
       return res.status(429).json({
         error: message || 'Too many requests, please try again later.',
@@ -432,13 +433,25 @@ function createRateLimiter({ windowMs, maxRequests, message, keyGenerator }) {
   };
 }
 
+// Extract client IP safely (normalizes multi-proxy X-Forwarded-For)
+function getClientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded && typeof forwarded === 'string') {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown';
+}
+
 // Rate Limiter instances
 // Auth limiter: 10 requests per minute per IP (prevents password brute-forcing & registration spam)
 const authRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
-  maxRequests: process.env.NODE_ENV === 'test' || process.env.DISABLE_AUTH_RATE_LIMIT === 'true' ? 1000 : 10,
+  maxRequests: () => {
+    if (process.env.TEST_AUTH_RATE_LIMIT === 'true') return 5;
+    return process.env.NODE_ENV === 'test' || process.env.DISABLE_AUTH_RATE_LIMIT === 'true' ? 1000 : 10;
+  },
   message: 'Too many authentication attempts. Please slow down and try again in a minute.',
-  keyGenerator: (req) => `auth:${req.headers['x-forwarded-for'] || req.ip || req.connection.remoteAddress || 'unknown'}`
+  keyGenerator: (req) => `auth:${getClientIp(req)}`
 });
 
 // Nudge limiter: 15 nudges per minute per authenticated user (prevents notification flooding)
@@ -446,7 +459,7 @@ const nudgeRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   maxRequests: 15,
   message: 'Slow down! You are sending nudges too quickly. Please wait a moment.',
-  keyGenerator: (req) => `nudge:${req.user ? req.user.toLowerCase() : (req.ip || 'anon')}`
+  keyGenerator: (req) => `nudge:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
 });
 
 // Search limiter: 30 requests per minute per authenticated user (prevents enumeration / brute search)
@@ -454,8 +467,155 @@ const userSearchRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   maxRequests: 30,
   message: 'Too many search requests. Please slow down and try again in a minute.',
-  keyGenerator: (req) => `search:${req.user ? req.user.toLowerCase() : (req.ip || 'anon')}`
+  keyGenerator: (req) => `search:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
 });
+
+// Friend action limiter: 20 actions per minute per user (prevents friend request spam & flooding)
+const friendActionRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 20,
+  message: 'Too many friend requests or actions. Please wait a moment before trying again.',
+  keyGenerator: (req) => `friend:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
+});
+
+// Message limiter: 30 messages per minute per user (prevents chat spam)
+const messageRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 30,
+  message: 'You are sending messages too quickly. Please wait a moment.',
+  keyGenerator: (req) => `msg:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
+});
+
+// AI Coach burst limiter: 10 requests per minute per user (prevents burst spamming of Gemini API)
+const aiCoachBurstLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 10,
+  message: 'Please wait a moment before sending another prompt to the AI Coach.',
+  keyGenerator: (req) => `ai-burst:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
+});
+
+// AI COACH QUOTA & GLOBAL CAP ENGINE
+// Prevents API runaway bills with per-user daily/monthly quotas, global platform caps, and 80% alerting
+const aiCoachUsageRecords = new Map();
+const aiCoachAlertsTriggered = new Set();
+
+function getAiCoachLimits() {
+  return {
+    dailyLimit: parseInt(process.env.AI_COACH_DAILY_LIMIT || '20', 10),
+    monthlyLimit: parseInt(process.env.AI_COACH_MONTHLY_LIMIT || '100', 10),
+    globalMonthlyCap: parseInt(process.env.AI_COACH_GLOBAL_MONTHLY_CAP || '1000', 10)
+  };
+}
+
+// Background cleanup: evict stale AI quota records hourly
+setInterval(() => {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const thisMonthStr = now.toISOString().slice(0, 7);
+  for (const key of aiCoachUsageRecords.keys()) {
+    if (key.startsWith('user:daily:') && !key.endsWith(todayStr)) {
+      aiCoachUsageRecords.delete(key);
+    } else if (key.startsWith('user:monthly:') && !key.endsWith(thisMonthStr)) {
+      aiCoachUsageRecords.delete(key);
+    } else if (key.startsWith('global:monthly:') && !key.endsWith(thisMonthStr)) {
+      aiCoachUsageRecords.delete(key);
+    }
+  }
+}, 60 * 60 * 1000).unref();
+
+function aiCoachRateLimiter(req, res, next) {
+  const username = (req.user || 'anonymous').toLowerCase();
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10);
+  const monthStr = now.toISOString().slice(0, 7);
+  const { dailyLimit, monthlyLimit, globalMonthlyCap } = getAiCoachLimits();
+
+  const userDailyKey = `user:daily:${username}:${dateStr}`;
+  const userMonthlyKey = `user:monthly:${username}:${monthStr}`;
+  const globalMonthlyKey = `global:monthly:${monthStr}`;
+
+  const userDailyCount = (aiCoachUsageRecords.get(userDailyKey) || 0);
+  const userMonthlyCount = (aiCoachUsageRecords.get(userMonthlyKey) || 0);
+  const globalMonthlyCount = (aiCoachUsageRecords.get(globalMonthlyKey) || 0);
+
+  // 1. Check Hard Global Cap (Disables AI Coach if exceeded across entire platform)
+  if (globalMonthlyCount >= globalMonthlyCap) {
+    console.warn(`[AI COACH BLOCKED] Global monthly hard cap reached (${globalMonthlyCount}/${globalMonthlyCap}). AI Coach is paused.`);
+    res.setHeader('Retry-After', 3600);
+    return res.status(429).json({
+      error: 'AI Coach monthly platform capacity reached. Feature is temporarily paused to protect against billing overages.',
+      code: 'TOO_MANY_REQUESTS',
+      quotaType: 'global_monthly_cap',
+      retryAfter: 3600
+    });
+  }
+
+  // 2. Check User Monthly Quota
+  if (userMonthlyCount >= monthlyLimit) {
+    console.warn(`[AI COACH BLOCKED] User '${username}' exceeded monthly AI quota (${userMonthlyCount}/${monthlyLimit}).`);
+    res.setHeader('Retry-After', 86400);
+    return res.status(429).json({
+      error: `Monthly AI Coach quota reached (${monthlyLimit} requests). Your quota resets at the start of next month.`,
+      code: 'TOO_MANY_REQUESTS',
+      quotaType: 'user_monthly_quota',
+      retryAfter: 86400
+    });
+  }
+
+  // 3. Check User Daily Quota
+  if (userDailyCount >= dailyLimit) {
+    console.warn(`[AI COACH BLOCKED] User '${username}' exceeded daily AI quota (${userDailyCount}/${dailyLimit}).`);
+    const secondsUntilTomorrow = Math.max(60, Math.ceil((new Date().setUTCHours(24, 0, 0, 0) - Date.now()) / 1000));
+    res.setHeader('Retry-After', secondsUntilTomorrow);
+    return res.status(429).json({
+      error: `Daily AI Coach quota reached (${dailyLimit} requests). Please try again tomorrow.`,
+      code: 'TOO_MANY_REQUESTS',
+      quotaType: 'user_daily_quota',
+      retryAfter: secondsUntilTomorrow
+    });
+  }
+
+  // 4. Alert at 80% of any cap / quota
+  const nextUserDaily = userDailyCount + 1;
+  const nextUserMonthly = userMonthlyCount + 1;
+  const nextGlobalMonthly = globalMonthlyCount + 1;
+
+  // 80% Global Cap Alert
+  const global80Threshold = Math.ceil(globalMonthlyCap * 0.8);
+  const globalAlertKey = `global-80:${monthStr}`;
+  if (nextGlobalMonthly >= global80Threshold && !aiCoachAlertsTriggered.has(globalAlertKey)) {
+    aiCoachAlertsTriggered.add(globalAlertKey);
+    console.warn(`[AI COACH ALERT] ⚠️ Global monthly AI usage has reached 80% of platform cap (${nextGlobalMonthly}/${globalMonthlyCap})!`);
+  }
+
+  // 80% User Monthly Quota Alert
+  const userMonthly80Threshold = Math.ceil(monthlyLimit * 0.8);
+  const userMonthlyAlertKey = `user-monthly-80:${username}:${monthStr}`;
+  if (nextUserMonthly >= userMonthly80Threshold && !aiCoachAlertsTriggered.has(userMonthlyAlertKey)) {
+    aiCoachAlertsTriggered.add(userMonthlyAlertKey);
+    console.warn(`[AI COACH ALERT] ⚠️ User '${username}' has reached 80% of monthly AI quota (${nextUserMonthly}/${monthlyLimit}).`);
+  }
+
+  // 80% User Daily Quota Alert
+  const userDaily80Threshold = Math.ceil(dailyLimit * 0.8);
+  const userDailyAlertKey = `user-daily-80:${username}:${dateStr}`;
+  if (nextUserDaily >= userDaily80Threshold && !aiCoachAlertsTriggered.has(userDailyAlertKey)) {
+    aiCoachAlertsTriggered.add(userDailyAlertKey);
+    console.warn(`[AI COACH ALERT] ⚠️ User '${username}' has reached 80% of daily AI quota (${nextUserDaily}/${dailyLimit}).`);
+  }
+
+  // Commit updated usage
+  aiCoachUsageRecords.set(userDailyKey, nextUserDaily);
+  aiCoachUsageRecords.set(userMonthlyKey, nextUserMonthly);
+  aiCoachUsageRecords.set(globalMonthlyKey, nextGlobalMonthly);
+
+  // Expose quota headers for transparency
+  const remainingDaily = Math.max(0, dailyLimit - nextUserDaily);
+  res.setHeader('X-AI-Quota-Daily-Limit', dailyLimit);
+  res.setHeader('X-AI-Quota-Daily-Remaining', remainingDaily);
+
+  next();
+}
 
 // Whitelist of valid nudge emojis (strictly blocks content injection or bloated payloads)
 const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '🌟', '🚀'];
@@ -822,7 +982,7 @@ app.get('/api/config', (req, res) => {
 });
 
 // Google Sign-In Endpoint with Strict Cryptographic Token Verification
-app.post('/api/auth/google', async (req, res) => {
+app.post('/api/auth/google', authRateLimiter, async (req, res) => {
   try {
     const { credential, access_token, email: rawEmail, name: rawName } = req.body || {};
     let email = '';
@@ -1494,7 +1654,7 @@ app.get('/api/friends', requireAuth, async (req, res) => {
 });
 
 // Send a Friend Request
-app.post('/api/friends/add', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
+app.post('/api/friends/add', requireAuth, friendActionRateLimiter, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     if (isSystemAccount(currentUsername)) {
@@ -1566,7 +1726,7 @@ app.get('/api/friends/requests', requireAuth, async (req, res) => {
 });
 
 // Accept a friend request
-app.post('/api/friends/accept', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
+app.post('/api/friends/accept', requireAuth, friendActionRateLimiter, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     if (isSystemAccount(currentUsername)) {
@@ -1598,7 +1758,7 @@ app.post('/api/friends/accept', requireAuth, validateBody(FriendActionInputSchem
 });
 
 // Reject a friend request
-app.post('/api/friends/reject', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
+app.post('/api/friends/reject', requireAuth, friendActionRateLimiter, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     const { friendUsername } = req.body;
@@ -1616,7 +1776,7 @@ app.post('/api/friends/reject', requireAuth, validateBody(FriendActionInputSchem
 });
 
 // Cancel a sent friend request
-app.post('/api/friends/cancel', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
+app.post('/api/friends/cancel', requireAuth, friendActionRateLimiter, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     const { friendUsername } = req.body;
@@ -1640,7 +1800,7 @@ app.post('/api/friends/cancel', requireAuth, validateBody(FriendActionInputSchem
 });
 
 // Remove a friend
-app.post('/api/friends/remove', requireAuth, validateBody(FriendActionInputSchema), async (req, res) => {
+app.post('/api/friends/remove', requireAuth, friendActionRateLimiter, validateBody(FriendActionInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     const { friendUsername } = req.body;
@@ -1835,7 +1995,7 @@ app.get('/api/messages/:friendUsername', requireAuth, async (req, res) => {
 });
 
 // Send a direct message or progress snapshot to a confirmed friend
-app.post('/api/messages', requireAuth, validateBody(SendMessageInputSchema), async (req, res) => {
+app.post('/api/messages', requireAuth, messageRateLimiter, validateBody(SendMessageInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     const { friendUsername, text, habitSnapshot } = req.body;
@@ -1907,7 +2067,7 @@ function generateBehavioralCoachResponse(prompt, habits = [], streak = 0, comple
   return `💡 **HabbitTracker AI Habit Coaching**\n\nBuilding lasting routines is a science of identity change and tiny gains:\n\n• **Make it Obvious:** Ensure every habit you track in ${habitsListStr} has a clear time and location cue.\n• **Friction Inversion:** Reduce the friction for good habits (such as shoes ready for running, books on the nightstand) and increase friction for distractions.\n• **Reward Savoring:** When you tap the checkmark in HabbitTracker, allow yourself 5 seconds to genuinely savor the satisfaction. That dopamine burst encodes the habit loop in your basal ganglia.\n\nYou have an active streak of **${streak} days**. What is one tiny habit you can complete in the next 10 minutes?`;
 }
 
-app.post('/api/ai/coach', requireAuth, validateBody(AICoachInputSchema), async (req, res) => {
+app.post('/api/ai/coach', requireAuth, aiCoachBurstLimiter, aiCoachRateLimiter, validateBody(AICoachInputSchema), async (req, res) => {
   try {
     const { prompt, habits = [], streak = 0, completionRate = 0 } = req.body;
     const userPrompt = (prompt || '').trim();
@@ -2466,6 +2626,14 @@ app.use((err, req, res, next) => {
 
 // Export app for Vercel Serverless Function & testing
 app.validateSecretsConfig = validateSecretsConfig;
+app._rateLimitBuckets = rateLimitBuckets;
+app._aiCoachUsageRecords = aiCoachUsageRecords;
+app._aiCoachAlertsTriggered = aiCoachAlertsTriggered;
+app._resetAllRateLimits = () => {
+  rateLimitBuckets.clear();
+  aiCoachUsageRecords.clear();
+  aiCoachAlertsTriggered.clear();
+};
 module.exports = app;
 
 if (require.main === module) {
