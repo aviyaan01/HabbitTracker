@@ -40,7 +40,7 @@ const npxExecutable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 
 const child = cp.spawn(
   npxExecutable,
-  ['firebase', 'emulators:exec', '--only', 'firestore', '--', '"node --test test/firestore-store.test.js"'],
+  ['--yes', 'firebase-tools@13.35.1', 'emulators:exec', '--only', 'firestore', '--', '"node --test test/firestore-store.test.js"'],
   {
     cwd: path.resolve(__dirname, '..'),
     env: env,

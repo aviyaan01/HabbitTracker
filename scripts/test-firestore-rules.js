@@ -41,7 +41,7 @@ const npxExecutable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 // Run firebase emulators:exec on Windows with npx
 const child = cp.spawn(
   npxExecutable,
-  ['firebase', 'emulators:exec', '--only', 'firestore', '--', '"node --test test/firestore-rules.test.js"'],
+  ['--yes', 'firebase-tools@13.35.1', 'emulators:exec', '--only', 'firestore', '--', '"node --test test/firestore-rules.test.js"'],
   {
     cwd: path.resolve(__dirname, '..'),
     env: env,
