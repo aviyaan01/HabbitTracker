@@ -12,7 +12,8 @@
     "test:rules": "node scripts/test-firestore-rules.js",
     "test:store": "node scripts/test-firestore-store.js",
     "migrate": "node scripts/migrate-database.js",
-    "sync:android": "node -e \"const fs=require('fs'); const targets=['app/src/main/assets/','C:/Users/ASUS/StudioProjects/HabbitTracker/app/src/main/assets/']; ['index.html','login.html','sw.js','manifest.json','icon-192.png','icon-512.png'].forEach(f=>{ if(fs.existsSync(f)){ targets.forEach(t=>{ if(fs.existsSync(t)) fs.copyFileSync(f, t+f); }); } }); console.log('Assets synced to Android apps successfully');\""
+    "sync:android": "node -e \"const fs=require('fs'); const targets=['app/src/main/assets/','C:/Users/ASUS/StudioProjects/HabbitTracker/app/src/main/assets/']; ['index.html','login.html','sw.js','manifest.json','icon-192.png','icon-512.png'].forEach(f=>{ if(fs.existsSync(f)){ targets.forEach(t=>{ if(fs.existsSync(t)) fs.copyFileSync(f, t+f); }); } }); console.log('Assets synced to Android apps successfully');\"",
+    "prepare": "husky"
   },
   "dependencies": {
     "@dataconnect/generated": "file:src/dataconnect-generated",
@@ -28,6 +29,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.2"
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "husky": "^9.1.7"
   }
 }

@@ -79,7 +79,7 @@ service cloud.firestore {
         && isValidUsername(userId)
         && isSafeString(request.resource.data.get('fullName', null), 80)
         && isSafeString(request.resource.data.get('email', null), 120)
-        && isSafeString(request.resource.data.get('photo', null), 500000)
+        && isSafeString(request.resource.data.get('photo', null), 120000)
         && isSafeString(request.resource.data.get('bloodGroup', null), 10)
         && hasNoPrivilegedCreateKeys();
 
@@ -90,7 +90,7 @@ service cloud.firestore {
         && request.resource.data.uid == resource.data.uid
         && isValidUsername(userId)
         && isSafeString(request.resource.data.get('fullName', null), 80)
-        && isSafeString(request.resource.data.get('photo', null), 500000)
+        && isSafeString(request.resource.data.get('photo', null), 120000)
         && isSafeString(request.resource.data.get('bloodGroup', null), 10)
         && onlyClientEditableKeys();
 

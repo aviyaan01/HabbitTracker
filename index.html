@@ -8668,6 +8668,24 @@
           return (s || '').toString().replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
 
+        function safeAvatarSrc(url) {
+          if (!url || typeof url !== 'string') return '';
+          const trimmed = url.trim();
+          if (/^https:\/\/[^\s"'<>\\]+$/i.test(trimmed)) return trimmed;
+          if (/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(trimmed)) return trimmed;
+          return '';
+        }
+
+        function renderAvatarHtml(photoUrl, altText, extraStyle = '', fallbackChar = 'U') {
+          const safeSrc = safeAvatarSrc(photoUrl);
+          const safeAlt = esc(altText || 'Avatar');
+          const styleAttr = extraStyle ? ` style="${extraStyle}"` : '';
+          if (safeSrc) {
+            return `<img src="${esc(safeSrc)}"${styleAttr} alt="${safeAlt}" />`;
+          }
+          return esc((fallbackChar || 'U').charAt(0).toUpperCase());
+        }
+
         function getWeekDates(anchor) {
           const d = cloneDate(anchor);
           const dow = (d.getDay() + 6) % 7;
@@ -10258,9 +10276,7 @@
 
           if (currentUser) {
             const initial = (currentUser || 'U').charAt(0).toUpperCase();
-            const avatarContent = (userProfile && userProfile.photo)
-              ? `<img src="${userProfile.photo}" alt="Avatar" />`
-              : initial;
+            const avatarContent = renderAvatarHtml(userProfile && userProfile.photo, 'Avatar', '', initial);
 
             return `
       ${proBadge}
@@ -11425,11 +11441,16 @@
         function updateAvatarPreviewDisplay(photoUrl) {
           const previewEl = document.getElementById('edit-avatar-preview');
           if (!previewEl) return;
-          if (photoUrl) {
-            previewEl.innerHTML = `<img src="${photoUrl}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" alt="Avatar" />`;
+          previewEl.innerHTML = '';
+          const safeSrc = safeAvatarSrc(photoUrl);
+          if (safeSrc) {
+            const img = document.createElement('img');
+            img.src = safeSrc;
+            img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;';
+            img.alt = 'Avatar';
+            previewEl.appendChild(img);
           } else {
-            const init = (currentUser || 'U').charAt(0).toUpperCase();
-            previewEl.innerHTML = init;
+            previewEl.textContent = (currentUser || 'U').charAt(0).toUpperCase();
           }
         }
 
@@ -11615,6 +11636,9 @@
         let cachedOutgoingRequests = new Set();
         let cachedOutgoingRequestsList = [];
         let cachedLeaderboard = [];
+        let isSocialLoading = false;
+        let socialLoadError = null;
+        let leaderboardLoadError = null;
         let friendSearchResults = [];
         let friendSearchQuery = '';
         let friendSearchDebounceTimer = null;
@@ -11641,6 +11665,12 @@
         async function loadSocialData(silent = false) {
           const token = getAuthToken();
           if (!currentUser || !token) return;
+          isSocialLoading = true;
+          socialLoadError = null;
+          leaderboardLoadError = null;
+          if (!silent && (activeTab === 'account' || activeTab === 'friends')) {
+            render();
+          }
           try {
             const [fRes, reqRes, lRes] = await Promise.allSettled([
               apiFetch('/api/friends'),
@@ -11651,7 +11681,11 @@
             if (fRes.status === 'fulfilled' && fRes.value.ok) {
               const data = await fRes.value.json().catch(() => ({}));
               cachedFriends = Array.isArray(data.friends) ? data.friends : [];
+              socialLoadError = null;
+            } else {
+              socialLoadError = 'Unable to load friends list. Please check your connection and try again.';
             }
+
             if (reqRes.status === 'fulfilled' && reqRes.value.ok) {
               const reqData = await reqRes.value.json().catch(() => ({}));
               cachedFriendRequests = Array.isArray(reqData.incoming) ? reqData.incoming : (Array.isArray(reqData.requests) ? reqData.requests : []);
@@ -11660,16 +11694,27 @@
               cachedOutgoingRequestsList = outList;
               updateFriendsBadge();
             }
+
             if (lRes.status === 'fulfilled' && lRes.value.ok) {
               const lData = await lRes.value.json().catch(() => ({}));
               cachedLeaderboard = Array.isArray(lData.leaderboard) ? lData.leaderboard : [];
+              leaderboardLoadError = null;
+            } else {
+              leaderboardLoadError = 'Unable to load leaderboard. Please check your connection and try again.';
             }
 
             if (!silent && (activeTab === 'account' || activeTab === 'friends')) {
               render();
             }
           } catch (err) {
+            socialLoadError = 'Connection failed. Please check your network.';
+            leaderboardLoadError = 'Connection failed. Please check your network.';
             if (!silent) console.error('Failed to load social data:', err);
+          } finally {
+            isSocialLoading = false;
+            if (!silent && (activeTab === 'account' || activeTab === 'friends')) {
+              render();
+            }
           }
         }
 
@@ -11682,12 +11727,47 @@
         }
 
         function renderFriendsLeaderboard() {
-          if (!currentUser || !cachedLeaderboard || cachedLeaderboard.length === 0) return '';
+          if (!currentUser) return '';
+
+          if (isSocialLoading && (!cachedLeaderboard || cachedLeaderboard.length === 0)) {
+            return `
+      <div class="leaderboard-container" style="width:100%;box-sizing:border-box;padding:24px 16px;text-align:center;">
+        <div style="font-size:24px;margin-bottom:8px;animation:spin 1s linear infinite;display:inline-block;">🔄</div>
+        <div style="font-size:14px;font-weight:700;color:var(--ink);">Loading Consistency League...</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;">Calculating habit streaks and completion rankings...</div>
+      </div>`;
+          }
+
+          if (leaderboardLoadError && (!cachedLeaderboard || cachedLeaderboard.length === 0)) {
+            return `
+      <div class="leaderboard-container" style="width:100%;box-sizing:border-box;padding:20px;text-align:center;border:1px solid rgba(255,90,54,0.3);background:rgba(255,90,54,0.04);border-radius:var(--radius-lg);">
+        <div style="font-size:24px;margin-bottom:6px;">⚠️</div>
+        <div style="font-size:14px;font-weight:700;color:var(--ink);">Leaderboard Unavailable</div>
+        <div style="font-size:12px;color:var(--muted);margin:4px auto 12px;max-width:320px;">${esc(leaderboardLoadError)}</div>
+        <button onclick="loadLeaderboard()" class="btn btn-secondary" style="padding:6px 16px;font-size:12px;font-weight:700;color:var(--ember);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-md);">
+          🔄 Retry
+        </button>
+      </div>`;
+          }
+
+          if (!cachedLeaderboard || cachedLeaderboard.length === 0) {
+            return `
+      <div class="leaderboard-container" style="width:100%;box-sizing:border-box;padding:24px 16px;text-align:center;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.02);border-radius:var(--radius-lg);">
+        <div style="font-size:32px;margin-bottom:8px;">🏆</div>
+        <div style="font-size:15px;font-weight:800;color:var(--ink);">Friends Consistency League</div>
+        <div style="font-size:12px;color:var(--muted);max-width:360px;margin:6px auto 14px;line-height:1.5;">
+          No consistency rankings yet! Add friends and complete daily habit streaks to compete on the weekly leaderboard.
+        </div>
+        <button onclick="focusInlineFriendSearch()" class="btn btn-primary" style="padding:7px 16px;font-size:12px;font-weight:700;background:var(--ember);border-radius:var(--radius-md);">
+          + Add Friends to Compete
+        </button>
+      </div>`;
+          }
 
           const top3 = cachedLeaderboard.slice(0, 3);
           const podiumHtml = top3.map((item, idx) => {
             const initial = (item.username || 'U').charAt(0).toUpperCase();
-            const avatar = item.photo ? `<img src="${item.photo}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;" alt="${esc(item.username)}" />` : initial;
+            const avatar = renderAvatarHtml(item.photo, item.username, 'width:28px;height:28px;border-radius:50%;object-fit:cover;', initial);
             return `
         <div class="podium-card rank-${idx + 1}" style="padding:10px 8px;flex:1;min-width:0;box-sizing:border-box;">
           <div class="podium-badge" style="font-size:22px;">${item.badge || (idx === 0 ? '🥇' : (idx === 1 ? '🥈' : '🥉'))}</div>
@@ -11701,7 +11781,7 @@
           const rowsHtml = cachedLeaderboard.map(item => {
             const isMe = item.isCurrentUser;
             const initial = (item.username || 'U').charAt(0).toUpperCase();
-            const avatar = item.photo ? `<img src="${item.photo}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;" alt="${esc(item.username)}" />` : initial;
+            const avatar = renderAvatarHtml(item.photo, item.username, 'width:22px;height:22px;border-radius:50%;object-fit:cover;', initial);
             return `
         <tr class="leaderboard-row ${isMe ? 'current-user' : ''}">
           <td class="leaderboard-cell" style="font-weight:800;font-size:14px;text-align:center;padding:7px 2px;">
@@ -11795,11 +11875,7 @@
           if (nameEl) nameEl.textContent = friendObj.fullName || friendObj.username;
           if (subEl) subEl.textContent = `@${friendObj.username} • Habit Partner`;
           if (avatarEl) {
-            if (friendObj.photo) {
-              avatarEl.innerHTML = `<img src="${friendObj.photo}" alt="${esc(friendObj.username)}" />`;
-            } else {
-              avatarEl.textContent = (friendObj.username || 'U').charAt(0).toUpperCase();
-            }
+            avatarEl.innerHTML = renderAvatarHtml(friendObj.photo, friendObj.username, '', (friendObj.username || 'U').charAt(0).toUpperCase());
           }
 
           modal.style.display = 'flex';
@@ -11996,7 +12072,7 @@
                   <div class="friends-grid">
                     ${cachedFriendRequests.map(req => {
                       const initial = (req.username || 'U').charAt(0).toUpperCase();
-                      const avatarHtml = req.photo ? `<img src="${req.photo}" alt="${esc(req.username)}" />` : initial;
+                      const avatarHtml = renderAvatarHtml(req.photo, req.username, '', initial);
                       return `
                         <div class="friend-card" style="border-color:rgba(255,90,54,0.3);background:rgba(255,90,54,0.03);">
                           <div class="friend-card-header">
@@ -12029,7 +12105,7 @@
                   <div class="friends-grid">
                     ${cachedOutgoingRequestsList.map(req => {
                       const initial = (req.username || 'U').charAt(0).toUpperCase();
-                      const avatarHtml = req.photo ? `<img src="${req.photo}" alt="${esc(req.username)}" />` : initial;
+                      const avatarHtml = renderAvatarHtml(req.photo, req.username, '', initial);
                       return `
                         <div class="friend-card">
                           <div class="friend-card-header">
@@ -12175,13 +12251,13 @@
               <span>🔥 Daily Habit Snapshot</span>
             </div>
             <div style="font-size:12.5px;color:var(--ink);">
-              Completed <b>${s.completed}</b> of <b>${s.total}</b> habits
+              Completed <b>${esc(s.completed)}</b> of <b>${esc(s.total)}</b> habits
             </div>
             <div style="font-size:11.5px;color:var(--ember);font-weight:700;">
-              Active Streak: ${s.streak} days
+              Active Streak: ${esc(s.streak)} days
             </div>
             <div style="font-size:10px;color:var(--muted);font-family:var(--mono);">
-              Date: ${s.date}
+              Date: ${esc(s.date)}
             </div>
           </div>`;
             }
@@ -12766,6 +12842,7 @@
             <div style="position:relative;flex:1;">
               <input 
                 id="inline-friend-search-input" 
+                aria-label="Search friends by username, name, or email"
                 type="text" 
                 value="${esc(friendSearchQuery)}"
                 placeholder="Search friends by username, name, or email..." 
@@ -12804,7 +12881,7 @@
                 <div class="friend-card" style="border-color:rgba(255,90,54,0.3);background:rgba(255,90,54,0.03);">
                   <div class="friend-card-header">
                     <div class="friend-avatar">
-                      ${req.photo ? `<img src="${req.photo}" alt="${esc(req.username)}" />` : (req.username || 'U').charAt(0).toUpperCase()}
+                      ${renderAvatarHtml(req.photo, req.username, '', (req.username || 'U').charAt(0).toUpperCase())}
                     </div>
                     <div class="friend-meta">
                       <div class="friend-name">${esc(req.fullName || req.username)}</div>
@@ -12834,7 +12911,23 @@
             </button>
           </div>
 
-          ${cachedFriends.length === 0 ? `
+          ${isSocialLoading && cachedFriends.length === 0 ? `
+            <div class="card" style="padding:36px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;">
+              <div style="font-size:24px;animation:spin 1s linear infinite;display:inline-block;">🔄</div>
+              <div style="font-size:14px;font-weight:700;color:var(--ink);">Loading friends...</div>
+            </div>
+          ` : socialLoadError && cachedFriends.length === 0 ? `
+            <div class="card" style="padding:32px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;border-color:rgba(255,90,54,0.3);background:rgba(255,90,54,0.03);">
+              <div style="font-size:32px;">⚠️</div>
+              <div style="font-size:15px;font-weight:800;color:var(--ink);">Failed to Load Friends</div>
+              <p style="font-size:12.5px;color:var(--muted);max-width:360px;margin:0;line-height:1.4;">
+                ${esc(socialLoadError)}
+              </p>
+              <button onclick="loadFriendsList()" class="btn btn-secondary" style="padding:7px 18px;font-size:12.5px;font-weight:700;color:var(--ember);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-md);margin-top:4px;">
+                🔄 Try Again
+              </button>
+            </div>
+          ` : cachedFriends.length === 0 ? `
             <div class="card" style="padding:40px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;">
               <div style="font-size:40px;">🤝</div>
               <div style="font-size:16px;font-weight:800;color:var(--ink);">No friends added yet</div>
@@ -12859,9 +12952,7 @@
 
           if (isSelf) {
             const initial = (user.username || 'U').charAt(0).toUpperCase();
-            const avatarHtml = user.photo
-              ? `<img src="${user.photo}" alt="${esc(user.username)}" />`
-              : initial;
+            const avatarHtml = renderAvatarHtml(user.photo, user.username, '', initial);
             return `
             <div class="friend-card" style="border-color:rgba(255, 90, 54, 0.4);background:rgba(255, 90, 54, 0.05);">
               <div class="friend-card-header">
@@ -12892,9 +12983,7 @@
           const isReqSent = user.status === 'request_sent' || user.isRequestSent || cachedOutgoingRequests.has(targetUname);
 
           const initial = (user.username || 'U').charAt(0).toUpperCase();
-          const avatarHtml = user.photo
-            ? `<img src="${user.photo}" alt="${esc(user.username)}" />`
-            : initial;
+          const avatarHtml = renderAvatarHtml(user.photo, user.username, '', initial);
 
           const isSystem = !!(user.isSystemAccount || user.role === 'system' || SYSTEM_ACCOUNT_SET.has(targetUname));
 
@@ -12952,9 +13041,7 @@
 
         function renderAcceptedFriendCard(friend) {
           const initial = (friend.username || 'U').charAt(0).toUpperCase();
-          const avatarHtml = friend.photo
-            ? `<img src="${friend.photo}" alt="${esc(friend.username)}" />`
-            : initial;
+          const avatarHtml = renderAvatarHtml(friend.photo, friend.username, '', initial);
 
           const streak = friend.highestStreak || 0;
           const completed = friend.todayCompleted || 0;
@@ -13068,7 +13155,7 @@
         <div class="profile-hero-top" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%;">
           <div class="profile-avatar-block" style="display:flex;align-items:center;gap:16px;flex:1;min-width:0;">
             <div class="profile-avatar-circle" style="position:relative;overflow:hidden;cursor:pointer;" onclick="openEditProfileModal()" title="Click to Change Photo">
-              ${displayPhoto ? `<img src="${displayPhoto}" style="width:100%;height:100%;object-fit:cover;" alt="Avatar" />` : initial}
+              ${renderAvatarHtml(displayPhoto, 'Avatar', 'width:100%;height:100%;object-fit:cover;', initial)}
               <div style="position:absolute;inset:0;background:rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s ease;" onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0">
                 <svg style="width:18px;height:18px;color:#fff;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
@@ -13797,7 +13884,9 @@
         function shiftWeek(n) { const d = new Date(weekAnchor); d.setDate(d.getDate() + 7 * n); weekAnchor = d; render(); }
         function shiftMonth(n) { const d = new Date(monthAnchor); d.setMonth(d.getMonth() + n); monthAnchor = d; render(); }
 
+        let isAddingHabit = false;
         async function addHabit() {
+          if (isAddingHabit) return;
           const input = document.getElementById('new-habit-input');
           if (!input) return;
           const name = input.value.trim();
@@ -13817,12 +13906,17 @@
             showToast('⚠️ A habit with this name already exists.');
             return;
           }
-          const newHabit = { id: 'h' + Date.now(), name, reminderTime: null, days: null };
-          habits.push(newHabit);
-          input.value = '';
-          render();
+          isAddingHabit = true;
+          try {
+            const newHabit = { id: 'h' + Date.now(), name, reminderTime: null, days: null };
+            habits.push(newHabit);
+            input.value = '';
+            render();
 
-          await saveHabits();
+            await saveHabits();
+          } finally {
+            isAddingHabit = false;
+          }
         }
         // =============================================
         // ALARM MODAL CONTROLLER (HABITS & TASKS)

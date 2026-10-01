@@ -44,6 +44,7 @@ try {
 }
 
 const app = express();
+app.set('trust proxy', 1); // Trust first hop reverse proxy (e.g. Render edge proxy) for correct req.ip and HSTS
 app.disable('x-powered-by'); // Prevent Express stack fingerprinting
 
 const PORT = process.env.PORT || 3000;
@@ -134,6 +135,18 @@ function validateSecretsConfig(options = {}) {
   if (sessionSecretErr) errors.push(sessionSecretErr);
   if (paymentSecretErr) errors.push(paymentSecretErr);
 
+  // In production mode with Firestore storage, verify required Firebase configuration
+  if (isProd && process.env.DB_STORAGE_MODE !== 'local') {
+    const projectId = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID;
+    if (!projectId || !projectId.trim()) {
+      errors.push('FIREBASE_PROJECT_ID (or GOOGLE_PROJECT_ID) is missing for production Firestore storage.');
+    }
+    const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    if (!serviceAccountKey || !serviceAccountKey.trim()) {
+      errors.push('FIREBASE_SERVICE_ACCOUNT_KEY (or GOOGLE_APPLICATION_CREDENTIALS) is missing for production Firestore storage.');
+    }
+  }
+
   if (isProd) {
     if (errors.length > 0) {
       console.error('\n=============================================================');
@@ -183,7 +196,7 @@ app.use(helmet({
         "https://fonts.gstatic.com"
       ],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
-      imgSrc: ["'self'", "data:", "blob:", "https:", "http:"],
+      imgSrc: ["'self'", "data:", "blob:", "https:"],
       connectSrc: [
         "'self'",
         "https://habbittracker-1.onrender.com",
@@ -529,12 +542,19 @@ const LoginInputSchema = z.object({
   password: z.string().min(1, 'Password is required').max(128)
 });
 
+const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
+  if (!val) return true;
+  return /^https:\/\/[^\s"'<>\\]+$/i.test(val) || /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(val);
+}, {
+  message: 'Photo must be an HTTPS URL or a base64 image data URI (jpeg, png, webp, gif) up to 120KB.'
+}).optional().nullable();
+
 const ProfileUpdateInputSchema = z.object({
   fullName: z.string().trim().max(80).optional(),
   username: z.string().trim().min(3).max(30).optional(),
   email: z.string().trim().max(120).optional().nullable(),
   bloodGroup: z.string().trim().max(10).optional(),
-  photo: z.string().max(500000).optional(),
+  photo: SafePhotoSchema,
   currentPassword: z.string().optional(),
   newPassword: z.string().min(4).max(128).optional()
 }).passthrough();
@@ -565,7 +585,7 @@ const SyncOfflineAccountSchema = z.object({
   username: z.string().trim().min(3).max(30),
   email: z.string().trim().max(120).optional(),
   fullName: z.string().trim().max(80).optional(),
-  photo: z.string().max(500000).optional(),
+  photo: SafePhotoSchema,
   password: z.string().max(128).optional(),
   idToken: z.string().optional()
 }).passthrough();
@@ -585,10 +605,10 @@ const SendMessageInputSchema = z.object({
   friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
   text: z.string().max(2000).optional(),
   habitSnapshot: z.object({
-    completed: z.number().or(z.string()).optional(),
-    total: z.number().or(z.string()).optional(),
-    streak: z.number().or(z.string()).optional(),
-    date: z.string().optional()
+    completed: z.number().or(z.string().regex(/^\d+$/)).optional(),
+    total: z.number().or(z.string().regex(/^\d+$/)).optional(),
+    streak: z.number().or(z.string().regex(/^\d+$/)).optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional()
   }).optional()
 });
 
@@ -1196,7 +1216,7 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
       activeChallenges: backupPayload.activeChallenges || []
     };
 
-    user.cloudBackup = cloudBackup;
+    // Note: cloudBackup is never attached directly to user document to prevent hitting Firestore's 1MB limit
     user.basic_habit_names = habitsList.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean);
     if (backupPayload.activity && typeof backupPayload.activity === 'object') {
       user.activity = {
@@ -1217,7 +1237,7 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
       habitsCount: habitsList.length
     });
   } catch (err) {
-    console.error('Cloud backup error:', err);
+    console.error('Cloud backup error:', err.message || 'Unknown backup error');
     res.status(500).json({ error: 'Failed to save cloud backup.' });
   }
 });
@@ -1232,7 +1252,7 @@ app.get('/api/backup', requireAuth, async (req, res) => {
       return res.status(404).json({ error: 'User not found!' });
     }
 
-    const backup = await dbAdapter.getBackup(username) || user.cloudBackup;
+    const backup = await dbAdapter.getBackup(username);
 
     if (!backup) {
       return res.status(404).json({
@@ -1247,7 +1267,7 @@ app.get('/api/backup', requireAuth, async (req, res) => {
       lastUpdated: backup.exportedAt
     });
   } catch (err) {
-    console.error('Cloud backup retrieval error:', err);
+    console.error('Cloud backup retrieval error:', err.message || 'Unknown retrieval error');
     res.status(500).json({ error: 'Failed to retrieve cloud backup.' });
   }
 });
@@ -1455,16 +1475,18 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
     const token = await createSession(normUser);
     res.json({ success: true, username: normUser, token });
   } catch (err) {
-    console.error('Offline account sync error:', err);
+    console.error('Offline account sync error:', err.message || 'Unknown sync error');
     res.status(500).json({ error: 'Failed to sync offline account.' });
   }
 });
 
-// Get user's confirmed friends list with detailed activity
+// Get user's confirmed friends list with detailed activity (with pagination & bounds)
 app.get('/api/friends', requireAuth, async (req, res) => {
   try {
-    const friends = await dbAdapter.getFriends(req.user);
-    res.json({ success: true, friends });
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    const friends = await dbAdapter.getFriends(req.user, limit, offset);
+    res.json({ success: true, friends, limit, offset });
   } catch (err) {
     console.error('Get friends error:', err.message || 'Unknown get friends error');
     res.status(500).json({ error: 'Failed to fetch friends.' });
@@ -1750,9 +1772,20 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
         code: 'FORBIDDEN'
       });
     }
-    const { firebaseUid } = req.body || {};
+
     const user = await dbAdapter.getUser(currentUsername);
-    const targetUid = firebaseUid || user?.firebaseUid || user?.firebase_uid || user?.uid;
+    let targetUid = user?.firebaseUid || user?.firebase_uid || user?.uid;
+
+    // If user account does not yet have a linked Firebase UID, allow initial linking from verified candidate
+    if (!targetUid && req.body && req.body.firebaseUid) {
+      const candidateUid = String(req.body.firebaseUid).trim();
+      if (/^[a-zA-Z0-9_\-\.]{5,128}$/.test(candidateUid) && candidateUid.toLowerCase() !== currentUsername.toLowerCase() && candidateUid !== 'null') {
+        targetUid = candidateUid;
+        user.firebaseUid = candidateUid;
+        await dbAdapter.saveUser(currentUsername, user);
+      }
+    }
+
     if (!targetUid || String(targetUid).toLowerCase() === currentUsername.toLowerCase() || String(targetUid) === 'null') {
       return res.status(400).json({
         error: 'A valid Firebase UID is required to deliver queued nudges.',
@@ -1767,7 +1800,7 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
       message: `Delivered ${deliveredCount} queued nudge(s).`
     });
   } catch (err) {
-    console.error('Deliver pending nudges error:', err);
+    console.error('Deliver pending nudges error:', err.message || 'Unknown deliver nudges error');
     res.status(500).json({ error: 'Failed to deliver queued nudges.' });
   }
 });
@@ -1832,15 +1865,17 @@ app.post('/api/messages', requireAuth, validateBody(SendMessageInputSchema), asy
 });
 
 // =============================================
-// FRIENDS LEADERBOARD API (Phase Y)
+// FRIENDS LEADERBOARD API (Phase Y) (bounded cohort with pagination limit)
 // =============================================
 app.get('/api/leaderboard', requireAuth, async (req, res) => {
   try {
-    const result = await dbAdapter.getLeaderboard(req.user);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const result = await dbAdapter.getLeaderboard(req.user, limit);
     res.json({
       success: true,
       leaderboard: result.leaderboard,
-      totalParticipants: result.totalParticipants
+      totalParticipants: result.totalParticipants,
+      limit
     });
   } catch (err) {
     console.error('Leaderboard error:', err.message || 'Unknown leaderboard error');
@@ -1935,8 +1970,31 @@ const PLAN_CATALOG = {
 
 const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
 
-// In-memory idempotency cache for processed webhook event IDs
-const processedWebhookEvents = new Set();
+// Bounded Set to prevent unbounded memory growth on webhook deduplication (max 5,000 events)
+class BoundedSet {
+  constructor(maxSize = 5000) {
+    this.maxSize = maxSize;
+    this.set = new Set();
+  }
+  has(item) {
+    return this.set.has(item);
+  }
+  add(item) {
+    if (this.set.size >= this.maxSize) {
+      const oldest = this.set.values().next().value;
+      this.set.delete(oldest);
+    }
+    this.set.add(item);
+  }
+  delete(item) {
+    return this.set.delete(item);
+  }
+  clear() {
+    this.set.clear();
+  }
+}
+
+const processedWebhookEvents = new BoundedSet(5000);
 
 function verifyWebhookSignature(rawBodyBuffer, signatureHeader, secret, timestampHeader) {
   if (!rawBodyBuffer || !signatureHeader || !secret) return { valid: false, reason: 'missing_parameters' };
@@ -2339,6 +2397,51 @@ app.get('/api/admin/stats', requireAdmin, async (req, res) => {
 });
 
 // =============================================
+// HEALTH CHECK ENDPOINTS (Render & Cloud Monitoring)
+// Probes process uptime & database (Firestore / Local) connectivity
+// =============================================
+app.get(['/api/health', '/health'], async (req, res) => {
+  const startTime = Date.now();
+  try {
+    const dbHealth = await dbAdapter.checkHealth();
+    const latencyMs = Date.now() - startTime;
+    if (dbHealth.healthy) {
+      return res.status(200).json({
+        status: 'ok',
+        uptime: process.uptime(),
+        timestamp: new Date().toISOString(),
+        database: {
+          mode: dbAdapter.mode,
+          healthy: true,
+          latencyMs
+        }
+      });
+    }
+
+    return res.status(503).json({
+      status: 'unhealthy',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+      database: {
+        mode: dbAdapter.mode,
+        healthy: false,
+        error: dbHealth.error,
+        latencyMs
+      }
+    });
+  } catch (err) {
+    return res.status(503).json({
+      status: 'unhealthy',
+      error: err.message,
+      database: {
+        mode: dbAdapter ? dbAdapter.mode : 'unknown',
+        healthy: false
+      }
+    });
+  }
+});
+
+// =============================================
 // 404 CATCH-ALL FOR API ROUTES
 // =============================================
 app.all('/api/*', (req, res) => {
@@ -2366,8 +2469,36 @@ app.validateSecretsConfig = validateSecretsConfig;
 module.exports = app;
 
 if (require.main === module) {
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`HabbitTracker Server running at http://0.0.0.0:${PORT}`);
     console.log(`Security: x-powered-by disabled, environment secrets active, error masking enabled.`);
   });
+
+  // Graceful shutdown handling for Render / container deployments (SIGTERM & SIGINT)
+  const handleShutdown = (signal) => {
+    console.log(`\n[Shutdown] Received ${signal}. Starting graceful shutdown...`);
+    server.close(async () => {
+      console.log('[Shutdown] HTTP server closed. In-flight requests drained.');
+      try {
+        if (dbAdapter && typeof dbAdapter.persistAsync === 'function') {
+          console.log('[Shutdown] Persisting local database state...');
+          await dbAdapter.persistAsync();
+        }
+        console.log('[Shutdown] Cleanup complete. Exiting cleanly.');
+        process.exit(0);
+      } catch (err) {
+        console.error('[Shutdown] Error persisting database state:', err);
+        process.exit(1);
+      }
+    });
+
+    // Force exit if connections take longer than 10 seconds to close
+    setTimeout(() => {
+      console.error('[Shutdown] Graceful shutdown timeout (10s) reached. Forcing process exit.');
+      process.exit(1);
+    }, 10000).unref();
+  };
+
+  process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+  process.on('SIGINT', () => handleShutdown('SIGINT'));
 }

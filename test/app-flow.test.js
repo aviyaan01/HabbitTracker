@@ -801,4 +801,51 @@ describe('Full App Flow Integration Tests', () => {
     assert.strictEqual(acceptReqRes.statusCode, 403, 'System account must not be allowed to accept friend requests');
     assert.strictEqual(acceptReqRes.data.code, 'SYSTEM_ACCOUNT_RESTRICTED');
   });
+
+  // 10. ACCOUNT DELETION & MUTUAL FRIEND CLEANUP
+  test('10. Account Deletion: Purges user, sessions, messages, and cleans up references in mutual friends\' rosters', async () => {
+    // Verify user1 is currently in user2's friends list
+    const u2Before = await db.getUser(user2);
+    assert.ok(Array.isArray(u2Before.friends));
+    assert.ok(u2Before.friends.includes(user1), 'User 1 must initially be in User 2\'s friends list');
+
+    // Send a message between user1 and user2 to create a message thread
+    await makeRequest(
+      'POST',
+      '/api/friends/message',
+      { friendUsername: user2, text: 'Hello before delete' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+
+    // User 1 executes account deletion
+    const delRes = await makeRequest(
+      'DELETE',
+      '/api/user/account',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(delRes.statusCode, 200);
+    assert.strictEqual(delRes.data.success, true);
+
+    // Verify user1 document is purged
+    const u1After = await db.getUser(user1);
+    assert.strictEqual(u1After, null, 'User 1 document must be completely deleted');
+
+    // Verify subsequent request with deleted session token is rejected with 401
+    const subRes = await makeRequest(
+      'GET',
+      '/api/user/profile',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(subRes.statusCode, 401, 'Deleted token must be unauthorized');
+
+    // Verify User 2's friends roster no longer references user1
+    const u2After = await db.getUser(user2);
+    assert.strictEqual(
+      (u2After.friends || []).includes(user1),
+      false,
+      'User 1 must be removed from User 2\'s friends list'
+    );
+  });
 });

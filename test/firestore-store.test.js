@@ -474,4 +474,57 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
     assert.ok(typeof user1Entry.score === 'number');
     assert.ok(user1Entry.rank >= 1);
   });
+
+  // 7. ACCOUNT DELETION ON FIRESTORE
+  test('7. Firestore: Account Deletion purges documents and removes reference from mutual friends _private', async () => {
+    // Verify user1 initially exists in user2's _private friends list
+    const u2PrivBefore = await db.firestore.collection('_private').doc(user2.toLowerCase()).get();
+    assert.strictEqual(u2PrivBefore.exists, true);
+    assert.ok((u2PrivBefore.data().friends || []).includes(user1.toLowerCase()), 'User 1 must initially be in User 2 friends on Firestore');
+
+    // Create a message thread between user1 and user2
+    const pairKey = [user1.toLowerCase(), user2.toLowerCase()].sort().join(':');
+    await db.firestore.collection('messages').doc(pairKey).set({
+      thread: [{ id: 'm1', from: user1, to: user2, text: 'Hello' }]
+    });
+    const msgBefore = await db.firestore.collection('messages').doc(pairKey).get();
+    assert.strictEqual(msgBefore.exists, true);
+
+    // Execute account deletion for user1
+    const delRes = await makeRequest(
+      'DELETE',
+      '/api/user/account',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(delRes.statusCode, 200);
+    assert.strictEqual(delRes.data.success, true);
+
+    // Verify user1 documents are deleted from Firestore
+    const [u1PubAfter, u1PrivAfter, u1BackupAfter] = await Promise.all([
+      db.firestore.collection('users').doc(user1.toLowerCase()).get(),
+      db.firestore.collection('_private').doc(user1.toLowerCase()).get(),
+      db.firestore.collection('backups').doc(user1.toLowerCase()).get()
+    ]);
+    assert.strictEqual(u1PubAfter.exists, false, 'User 1 public doc must be deleted');
+    assert.strictEqual(u1PrivAfter.exists, false, 'User 1 private doc must be deleted');
+    assert.strictEqual(u1BackupAfter.exists, false, 'User 1 backup doc must be deleted');
+
+    // Verify user2's _private doc had user1 removed from friends
+    const u2PrivAfter = await db.firestore.collection('_private').doc(user2.toLowerCase()).get();
+    assert.strictEqual((u2PrivAfter.data().friends || []).includes(user1.toLowerCase()), false, 'User 1 must be removed from User 2 friends in Firestore _private');
+
+    // Verify messages thread was deleted
+    const msgAfter = await db.firestore.collection('messages').doc(pairKey).get();
+    assert.strictEqual(msgAfter.exists, false, 'Message thread must be deleted');
+
+    // Verify subsequent request with deleted token fails with 401
+    const subRes = await makeRequest(
+      'GET',
+      '/api/user/profile',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(subRes.statusCode, 401);
+  });
 });

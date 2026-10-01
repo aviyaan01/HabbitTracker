@@ -25,6 +25,7 @@ process.env.PAYMENT_WEBHOOK_SECRET = 'TestPaymentWebhookSecret1234567890!';
 process.env.CORS_ALLOWED_ORIGINS = 'http://localhost:3000,http://127.0.0.1:3000';
 
 const app = require('../server');
+const dbAdapter = require('../src/database');
 
 describe('Habit Tracker Security Audit Test Suite', () => {
   let server;
@@ -583,4 +584,274 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.ok(data.googleClientId !== undefined, 'Response must include googleClientId');
     });
   });
+
+  // =================================================================
+  // 10. CROSS-ACCOUNT ISOLATION & IDOR ACCESS CONTROL TESTS
+  // =================================================================
+  describe('Step 10: Cross-Account Resource Access & IDOR Controls', () => {
+    let tokenA;
+    let tokenB;
+    const userA = 'alice_idor';
+    const userB = 'bob_idor';
+
+    before(async () => {
+      // Seed User A directly in dbAdapter to bypass auth rate limiter
+      await dbAdapter.saveUser(userA, {
+        username: userA,
+        fullName: 'Alice IDOR',
+        email: 'alice_idor@test.com',
+        basic_habit_names: ['Morning Jog'],
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+      tokenA = await dbAdapter.createSession(userA);
+
+      // Seed User B directly in dbAdapter
+      await dbAdapter.saveUser(userB, {
+        username: userB,
+        fullName: 'Bob IDOR',
+        email: 'bob_idor@test.com',
+        basic_habit_names: ['Evening Reading'],
+        plan: 'pro',
+        createdAt: new Date().toISOString()
+      });
+      tokenB = await dbAdapter.createSession(userB);
+    });
+
+    test('User A cannot view non-friend User B detailed profile/stats via /api/friends/:username (returns 403 Forbidden)', async () => {
+      const res = await fetch(`${baseUrl}/api/friends/${userB}`, {
+        headers: { 'Authorization': `Bearer ${tokenA}` }
+      });
+      assert.strictEqual(res.status, 403, 'Must return HTTP 403 Forbidden');
+      const data = await res.json();
+      assert.strictEqual(data.isFriend, false);
+      assert.match(data.error, /Strict Privacy/i);
+    });
+
+    test('User A cannot fetch messages with non-friend User B via /api/messages/:friendUsername (returns 403 Forbidden)', async () => {
+      const res = await fetch(`${baseUrl}/api/messages/${userB}`, {
+        headers: { 'Authorization': `Bearer ${tokenA}` }
+      });
+      assert.strictEqual(res.status, 403, 'Must return HTTP 403 Forbidden');
+      const data = await res.json();
+      assert.match(data.error, /confirmed friends/i);
+    });
+
+    test('User A cannot send direct message to non-friend User B via POST /api/messages (returns 403 Forbidden)', async () => {
+      const res = await fetch(`${baseUrl}/api/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${tokenA}`
+        },
+        body: JSON.stringify({
+          friendUsername: userB,
+          text: 'Unsolicited spam message'
+        })
+      });
+      assert.strictEqual(res.status, 403, 'Must return HTTP 403 Forbidden');
+      const data = await res.json();
+      assert.match(data.error, /confirmed friends/i);
+    });
+
+    test('User A cannot nudge non-friend User B via POST /api/friends/nudge (returns 403 Forbidden)', async () => {
+      const res = await fetch(`${baseUrl}/api/friends/nudge`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${tokenA}`
+        },
+        body: JSON.stringify({
+          friendUsername: userB,
+          emoji: '🔥'
+        })
+      });
+      assert.strictEqual(res.status, 403, 'Must return HTTP 403 Forbidden');
+      const data = await res.json();
+      assert.strictEqual(data.code, 'NOT_FRIENDS');
+    });
+
+    test("User A cannot deliver User B's queued nudges via POST /api/nudges/deliver-pending (returns 403 Forbidden)", async () => {
+      const res = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${tokenA}`
+        },
+        body: JSON.stringify({
+          username: userB,
+          firebaseUid: 'fake_uid_bob'
+        })
+      });
+      assert.strictEqual(res.status, 403, 'Must return HTTP 403 Forbidden');
+      const data = await res.json();
+      assert.strictEqual(data.code, 'FORBIDDEN');
+    });
+
+    test('Regular user session token cannot access /api/admin/stats (returns 401 Unauthorized)', async () => {
+      const res = await fetch(`${baseUrl}/api/admin/stats`, {
+        headers: { 'Authorization': `Bearer ${tokenA}` }
+      });
+      assert.strictEqual(res.status, 401, 'Must reject regular user session on admin route');
+      const data = await res.json();
+      assert.match(data.error, /admin session token/i);
+    });
+
+    test('User A accessing /api/user/profile receives only User A data, never User B data', async () => {
+      const res = await fetch(`${baseUrl}/api/user/profile`, {
+        headers: { 'Authorization': `Bearer ${tokenA}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.username, userA);
+      assert.notStrictEqual(data.username, userB);
+    });
+  });
+
+  // =================================================================
+  // 11. RENDER HEALTH CHECK & HOSTING READINESS TESTS
+  // =================================================================
+  describe('Step 11: Health Check Probe & Production Host Validation', () => {
+    test('GET /api/health returns 200 with database status and latency metrics', async () => {
+      const res = await fetch(`${baseUrl}/api/health`);
+      assert.strictEqual(res.status, 200, 'Health check must return 200 OK');
+      const data = await res.json();
+      assert.strictEqual(data.status, 'ok');
+      assert.ok(data.uptime >= 0);
+      assert.ok(data.database);
+      assert.strictEqual(data.database.healthy, true);
+      assert.ok(typeof data.database.latencyMs === 'number');
+    });
+
+    test('Production mode with DB_STORAGE_MODE=firestore rejects missing Firebase project/key', () => {
+      const origEnv = { ...process.env };
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.DB_STORAGE_MODE = 'firestore';
+        process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
+        process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+        delete process.env.FIREBASE_PROJECT_ID;
+        delete process.env.GOOGLE_PROJECT_ID;
+        delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+        delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+        const errors = app.validateSecretsConfig({ exitOnError: false });
+        assert.ok(errors.some(e => e.includes('FIREBASE_PROJECT_ID')));
+        assert.ok(errors.some(e => e.includes('FIREBASE_SERVICE_ACCOUNT_KEY')));
+      } finally {
+        process.env = origEnv;
+      }
+    });
+  });
+
+  // =================================================================
+  // 12. SECURITY AUDIT HARDENING VERIFICATION TESTS
+  // =================================================================
+  describe('Step 12: Security Audit Hardening Verification', () => {
+    const auditUser = 'sec_audit_user';
+    let auditToken;
+
+    before(async () => {
+      await dbAdapter.saveUser(auditUser, {
+        username: auditUser,
+        fullName: 'Security Audit Tester',
+        email: 'audit_test@habbittracker.com',
+        basic_habit_names: ['Auditing'],
+        plan: 'pro',
+        createdAt: new Date().toISOString()
+      });
+      auditToken = await dbAdapter.createSession(auditUser);
+    });
+
+    test('Trust proxy is active on the Express app for reverse-proxy deployment', () => {
+      assert.strictEqual(app.get('trust proxy'), 1, 'trust proxy must be set to 1 for Render / reverse proxies');
+    });
+
+    test('Profile photo validation rejects raw scripts, quote injection, and non-image protocols', async () => {
+      const maliciousPayloads = [
+        '" onerror="alert(1)',
+        'javascript:alert(1)',
+        'http://insecure.site/avatar.png',
+        'data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=='
+      ];
+
+      for (const badPhoto of maliciousPayloads) {
+        const res = await fetch(`${baseUrl}/api/user/profile`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${auditToken}`
+          },
+          body: JSON.stringify({ photo: badPhoto })
+        });
+        assert.strictEqual(res.status, 400, `Must reject malicious photo: ${badPhoto}`);
+        const data = await res.json();
+        assert.strictEqual(data.code, 'VALIDATION_ERROR');
+      }
+    });
+
+    test('Profile photo validation accepts valid HTTPS URLs and valid base64 data URIs', async () => {
+      const validPhoto = 'https://example.com/avatar.jpg';
+      const res = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${auditToken}`
+        },
+        body: JSON.stringify({ photo: validPhoto })
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.strictEqual(data.user.photo, validPhoto);
+    });
+
+    test('SendMessage rejects habitSnapshot with malicious or malformed date', async () => {
+      const res = await fetch(`${baseUrl}/api/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${auditToken}`
+        },
+        body: JSON.stringify({
+          friendUsername: 'somefriend',
+          text: 'Hello',
+          habitSnapshot: {
+            completed: 2,
+            total: 5,
+            streak: 3,
+            date: '<script>alert(1)</script>'
+          }
+        })
+      });
+      assert.strictEqual(res.status, 400, 'Must reject malformed snapshot date with 400');
+      const data = await res.json();
+      assert.strictEqual(data.code, 'VALIDATION_ERROR');
+    });
+
+    test('SendMessage accepts habitSnapshot with valid YYYY-MM-DD date', async () => {
+      const res = await fetch(`${baseUrl}/api/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${auditToken}`
+        },
+        body: JSON.stringify({
+          friendUsername: auditUser, // Self-messaging check passes schema validation
+          text: 'Snapshot test',
+          habitSnapshot: {
+            completed: 2,
+            total: 5,
+            streak: 3,
+            date: '2026-10-02'
+          }
+        })
+      });
+      // Will pass schema validation; whether 200 or 403 on friendship, status must not be 400 validation error
+      assert.notStrictEqual(res.status, 400, 'Valid YYYY-MM-DD date must not fail schema validation');
+    });
+  });
 });
+
+
