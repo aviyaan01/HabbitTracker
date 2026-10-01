@@ -1,48 +1,98 @@
 {
   "users": {
-    "flow_u2_611611": {
-      "username": "flow_u2_611611",
-      "fullName": "Flow User Two",
-      "password": "$2b$12$c/PcuZVXoPYgBZJvCXHYNemk.oxMg5JQL84MI4ARQ9O.NFvXr0SX2",
-      "email": "user2_611611@example.com",
+    "legit_user": {
+      "username": "legit_user",
+      "fullName": "legit_user",
+      "password": "$2b$12$o1PEMVsJNIfLcBQzl2fN6uZhE/0zTkXqxkhi/r0lQ8930pgWHpIQ6",
+      "email": "legit@example.com",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T20:13:32.304Z",
+      "createdAt": "2026-10-01T20:25:50.125Z"
+    },
+    "token_verifi": {
+      "username": "token_verifi",
+      "email": "token_verified_user@gmail.com",
+      "basic_habit_names": [],
+      "authProvider": "google",
+      "googleSub": "google_sub_123456789",
+      "fullName": "Verified Token User",
+      "plan": "free",
+      "createdAt": "2026-10-01T20:25:50.904Z"
+    },
+    "alice_idor": {
+      "username": "alice_idor",
+      "fullName": "Alice IDOR",
+      "email": "alice_idor@test.com",
+      "basic_habit_names": [
+        "Morning Jog"
+      ],
+      "plan": "free",
+      "createdAt": "2026-10-01T20:25:50.917Z"
+    },
+    "bob_idor": {
+      "username": "bob_idor",
+      "fullName": "Bob IDOR",
+      "email": "bob_idor@test.com",
+      "basic_habit_names": [
+        "Evening Reading"
+      ],
+      "plan": "pro",
+      "createdAt": "2026-10-01T20:25:50.917Z"
+    },
+    "sec_audit_user": {
+      "username": "sec_audit_user",
+      "fullName": "Security Audit Tester",
+      "email": "audit_test@habbittracker.com",
+      "basic_habit_names": [
+        "Auditing"
+      ],
+      "plan": "pro",
+      "createdAt": "2026-10-01T20:25:50.944Z",
+      "photo": "https://example.com/avatar.jpg"
+    },
+    "flow_u2_439748": {
+      "username": "flow_u2_439748",
+      "fullName": "Flow User Two",
+      "password": "$2b$12$DaFXs.gINNUWF1BzxiHw6u/noOlTkXo5WMXIclL0feybemsCBsl/C",
+      "email": "user2_439748@example.com",
+      "basic_habit_names": [],
+      "plan": "free",
+      "createdAt": "2026-10-01T20:27:20.442Z",
       "friendRequests": [],
       "friends": [],
       "pendingNudges": [],
-      "firebaseUid": "fb_uid_recipient_611611",
-      "uid": "fb_uid_recipient_611611",
-      "firebase_uid": "fb_uid_recipient_611611"
+      "firebaseUid": "fb_uid_recipient_439748",
+      "uid": "fb_uid_recipient_439748",
+      "firebase_uid": "fb_uid_recipient_439748"
     },
-    "offline_user_3274": {
-      "username": "offline_user_3274",
+    "offline_user_1404": {
+      "username": "offline_user_1404",
       "email": null,
-      "fullName": "offline_user_3274",
+      "fullName": "offline_user_1404",
       "photo": "",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T20:13:33.275Z",
+      "createdAt": "2026-10-01T20:27:21.405Z",
       "firebaseUid": null,
-      "password": "$2b$12$xqOyHvd/Qun9ZhxjUjLTgOlm6x75UxbRcwxQm8NO94X6yrDcKjFhm"
+      "password": "$2b$12$lZ/RmoXjdsoNz17jRlY0HeSk.9Njj9j3NggIlypDLBqdY.O3BJOki"
     },
-    "rl_611611": {
-      "username": "rl_611611",
+    "rl_439748": {
+      "username": "rl_439748",
       "fullName": "Rate Limit Tester",
-      "password": "$2b$12$sSqyfp47OQ1Itx/Xr7cqeOhVjMhJ/k7WPDbnb3lXVX5c4KcghqRYC",
+      "password": "$2b$12$mFOAAnuiTgXz.lWoD/clD.a3QSOt7rXriYR.iKLvvs.ohK54f6ctW",
       "email": null,
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T20:13:33.923Z"
+      "createdAt": "2026-10-01T20:27:22.078Z"
     },
-    "sdnoyon14_1611": {
-      "username": "sdnoyon14_1611",
+    "sdnoyon14_9748": {
+      "username": "sdnoyon14_9748",
       "fullName": "Shashwoto Das Noyon",
-      "password": "$2b$12$fGdDIuAU4z/JH6GQhdgdSOPTaVGJknqXpBssLjAudV284xzrFFA1m",
-      "email": "sdnoyon14_1611@gmail.com",
+      "password": "$2b$12$53rcT0Z8Pcyj526A33fOC.VuWThQJ4JVPH7lg5omnDQc.F82NiWQe",
+      "email": "sdnoyon14_9748@gmail.com",
       "basic_habit_names": [],
       "plan": "free",
-      "createdAt": "2026-10-01T20:13:34.273Z"
+      "createdAt": "2026-10-01T20:27:22.430Z"
     },
     "habit_coach": {
       "username": "habit_coach",
@@ -53,30 +103,60 @@
     }
   },
   "sessions": {
-    "519531d7076e372b2b1ad599aff44afc1f40639753f1d2a1a1fae2fbe45a0c38": {
-      "username": "flow_u2_611611",
-      "createdAt": "2026-10-01T20:13:32.304Z",
-      "expiresAt": "2026-10-02T20:13:32.304Z"
+    "0fbbb2ccaaf04d444607c1239a35a11dfa8c67cf87de37c917710076b156dba7": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:25:50.126Z",
+      "expiresAt": "2026-10-02T20:25:50.126Z"
     },
-    "d2ea10df98dee81b31a9454ba9e2463e61831bee25aee223f8b94ca27e1527fc": {
-      "username": "offline_user_3274",
-      "createdAt": "2026-10-01T20:13:33.588Z",
-      "expiresAt": "2026-10-02T20:13:33.588Z"
+    "67d86767e3bd3ecd2240b7987d7399023d42dd395ab78d1fbaa11ec727053fde": {
+      "username": "legit_user",
+      "createdAt": "2026-10-01T20:25:50.898Z",
+      "expiresAt": "2026-10-02T20:25:50.898Z"
     },
-    "8fa2645008e0394ef63fa95797668a0f09722508a2c09eda34b6002d0b06fa78": {
-      "username": "rl_611611",
-      "createdAt": "2026-10-01T20:13:33.923Z",
-      "expiresAt": "2026-10-02T20:13:33.923Z"
+    "41b6ad9f3f4d7de80737009c30d8477a11f0a9bb79c90b6992347ea281d8dc37": {
+      "username": "token_verifi",
+      "createdAt": "2026-10-01T20:25:50.904Z",
+      "expiresAt": "2026-10-02T20:25:50.904Z"
     },
-    "19759c4ecc4000812d602212d05d17c92c8d28d3bddc56cf39670942e71db260": {
-      "username": "sdnoyon14_1611",
-      "createdAt": "2026-10-01T20:13:34.273Z",
-      "expiresAt": "2026-10-02T20:13:34.273Z"
+    "570dfa1614f6c20b227f407184518d8e63a894605a7622b42d4287570eb71e4b": {
+      "username": "alice_idor",
+      "createdAt": "2026-10-01T20:25:50.917Z",
+      "expiresAt": "2026-10-02T20:25:50.917Z"
     },
-    "3fbe737c9ed360da0371c489f1c3bdec06beb1b27b44a25a732f269634cbff41": {
+    "10556ff024067e7e230e96073093156693ab1884df987be4c481cca55c716b8c": {
+      "username": "bob_idor",
+      "createdAt": "2026-10-01T20:25:50.917Z",
+      "expiresAt": "2026-10-02T20:25:50.917Z"
+    },
+    "83d182b5e035e63d6a2d76618da705da159f3206e2962b86f71bc269ebb0f785": {
+      "username": "sec_audit_user",
+      "createdAt": "2026-10-01T20:25:50.944Z",
+      "expiresAt": "2026-10-02T20:25:50.944Z"
+    },
+    "fd128c36a9ab07df854ac296a4b892c74ab87d45cb15697a148ae0692ea2f860": {
+      "username": "flow_u2_439748",
+      "createdAt": "2026-10-01T20:27:20.442Z",
+      "expiresAt": "2026-10-02T20:27:20.442Z"
+    },
+    "cf8b9997d7c3977b0b06f75bb0e382724509c5dc2d21462b445ca63955ec8f8e": {
+      "username": "offline_user_1404",
+      "createdAt": "2026-10-01T20:27:21.746Z",
+      "expiresAt": "2026-10-02T20:27:21.746Z"
+    },
+    "a8835f7750f5d5530b2e20893e4fac642e658a2ab379ed9073cca1ff8385419b": {
+      "username": "rl_439748",
+      "createdAt": "2026-10-01T20:27:22.079Z",
+      "expiresAt": "2026-10-02T20:27:22.079Z"
+    },
+    "25146af9c43494f4e416e421fd520a53aee5a4233bce663fcab22bc44f4a80b1": {
+      "username": "sdnoyon14_9748",
+      "createdAt": "2026-10-01T20:27:22.430Z",
+      "expiresAt": "2026-10-02T20:27:22.430Z"
+    },
+    "734673b5ecaf532f88b427e56a8f54c28032de2b33ed980345f494d8c8083ef7": {
       "username": "habit_coach",
-      "createdAt": "2026-10-01T20:13:34.371Z",
-      "expiresAt": "2026-10-02T20:13:34.371Z"
+      "createdAt": "2026-10-01T20:27:22.513Z",
+      "expiresAt": "2026-10-02T20:27:22.513Z"
     }
   },
   "data": {},

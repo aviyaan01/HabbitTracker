@@ -52,11 +52,11 @@ jobs:
         run: npm test
 
       - name: Run Firestore rules tests
-        run: npx firebase emulators:exec --only firestore --project demo-habbittracker "node --test test/firestore-rules.test.js"
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project demo-habbittracker "node --test test/firestore-rules.test.js"
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
 
       - name: Run Firestore store tests
-        run: npx firebase emulators:exec --only firestore --project demo-habbittracker "node --test test/firestore-store.test.js"
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project demo-habbittracker "node --test test/firestore-store.test.js"
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
