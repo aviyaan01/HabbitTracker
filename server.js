@@ -544,9 +544,9 @@ const LoginInputSchema = z.object({
 
 const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
   if (!val) return true;
-  return /^https:\/\/[^\s"'<>\\]+$/i.test(val) || /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(val);
+  return /^https:\/\/[^\s"'<>\\]+$/i.test(val) || /^data:image\/(?:jpe?g|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(val);
 }, {
-  message: 'Photo must be an HTTPS URL or a base64 image data URI (jpeg, png, webp, gif) up to 120KB.'
+  message: 'Photo must be an HTTPS URL or a base64 image data URI (jpeg, jpg, png, webp, gif) up to 120KB.'
 }).optional().nullable();
 
 const ProfileUpdateInputSchema = z.object({
@@ -608,7 +608,7 @@ const SendMessageInputSchema = z.object({
     completed: z.number().or(z.string().regex(/^\d+$/)).optional(),
     total: z.number().or(z.string().regex(/^\d+$/)).optional(),
     streak: z.number().or(z.string().regex(/^\d+$/)).optional(),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional()
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?$/, 'Date must be in YYYY-MM-DD or ISO 8601 format').optional()
   }).optional()
 });
 

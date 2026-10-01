@@ -8672,7 +8672,7 @@
           if (!url || typeof url !== 'string') return '';
           const trimmed = url.trim();
           if (/^https:\/\/[^\s"'<>\\]+$/i.test(trimmed)) return trimmed;
-          if (/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(trimmed)) return trimmed;
+          if (/^data:image\/(?:jpe?g|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(trimmed)) return trimmed;
           return '';
         }
 
