@@ -781,6 +781,15 @@ describe('Full App Flow Integration Tests', () => {
       assert.strictEqual(syncRes.statusCode, 401, `Sync takeover attempt for '${username}' must fail with 401`);
     }
 
+    // Seed a system account record so requireAuth can resolve the session owner
+    await db.saveUser('habit_coach', {
+      username: 'habit_coach',
+      isSystemAccount: true,
+      role: 'system',
+      friends: [],
+      friendRequests: []
+    });
+
     // Verify system accounts cannot send or accept friend requests if an attacker attempts calling with system identity
     const fakeSystemToken = await db.createSession('habit_coach');
     const sendReqRes = await makeRequest(
