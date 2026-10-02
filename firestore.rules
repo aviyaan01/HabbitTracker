@@ -62,13 +62,30 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
     }
 
+    // Check if the current resource document is soft-deleted
+    function isDocNotDeleted() {
+      return resource == null || (
+        resource.data.get('isDeleted', false) != true &&
+        resource.data.get('deleted_at', null) == null
+      );
+    }
+
+    // Check if a recipient user doc exists and is not soft-deleted
+    function isRecipientActive(recipientUsername) {
+      let recipientPath = /databases/$(database)/documents/users/$(recipientUsername);
+      return recipientUsername == null || recipientUsername == '' || !exists(recipientPath) || (
+        get(recipientPath).data.get('isDeleted', false) != true &&
+        get(recipientPath).data.get('deleted_at', null) == null
+      );
+    }
+
     // ==========================================================================
     // USERS COLLECTION — public (client-visible) profile fields only
     // ==========================================================================
     match /users/{userId} {
 
-      // Owner reads own profile
-      allow read: if isOwner(userId);
+      // Owner reads own profile (denied if soft-deleted)
+      allow read: if isOwner(userId) && isDocNotDeleted();
 
       // Owner creates their own profile document.
       // Doc must carry uid == auth.uid; privileged fields banned.
@@ -84,8 +101,9 @@ service cloud.firestore {
         && hasNoPrivilegedCreateKeys();
 
       // Owner updates ONLY the explicitly whitelisted client fields.
-      // uid is immutable (cannot be changed after create).
+      // Denied if soft-deleted. uid is immutable.
       allow update: if isOwner(userId)
+        && isDocNotDeleted()
         && resource.data.uid == request.auth.uid
         && request.resource.data.uid == resource.data.uid
         && isValidUsername(userId)
@@ -132,13 +150,19 @@ service cloud.firestore {
     // NUDGES COLLECTION
     // ==========================================================================
     match /nudges/{nudgeId} {
-      // Only the intended recipient can read their nudge
-      allow read: if isAuthenticated() && (
+      // Single doc read: recipient must match and recipient profile must not be soft-deleted
+      allow get: if isAuthenticated() && (
         (resource.data.keys().hasAny(['toUid']) && resource.data.toUid == request.auth.uid) ||
-        resource.data.to == request.auth.uid
+        (resource.data.keys().hasAny(['to']) && resource.data.to == request.auth.uid)
+      ) && isRecipientActive(resource.data.get('to', ''));
+
+      // List query (e.g. where('toUid', '==', auth.uid)): recipient check without cross-doc get() in collection queries
+      allow list: if isAuthenticated() && (
+        (resource.data.keys().hasAny(['toUid']) && resource.data.toUid == request.auth.uid) ||
+        (resource.data.keys().hasAny(['to']) && resource.data.to == request.auth.uid)
       );
 
-      // Only authenticated sender; from == auth.uid; no self-nudge; field types enforced
+      // Only authenticated sender; from == auth.uid; no self-nudge; recipient cannot be soft-deleted
       allow create: if isAuthenticated()
         && request.resource.data.from == request.auth.uid
         && request.resource.data.from != request.resource.data.to
@@ -153,10 +177,21 @@ service cloud.firestore {
         && request.resource.data.toUid is string
         && request.resource.data.toUid.size() <= 128
         && request.resource.data.emoji is string
-        && request.resource.data.emoji.size() <= 10;
+        && request.resource.data.emoji.size() <= 10
+        && isRecipientActive(request.resource.data.to);
 
       // Nudges are immutable once created
       allow update, delete: if false;
+    }
+
+    // ==========================================================================
+    // MESSAGES COLLECTION — backend/Admin SDK only
+    // Direct client access to chat threads in Firestore is strictly denied.
+    // Messaging is mediated via backend API (/api/messages) which enforces
+    // friendship checks and blocks soft-deleted accounts.
+    // ==========================================================================
+    match /messages/{threadId} {
+      allow read, write: if false;
     }
 
     // ==========================================================================

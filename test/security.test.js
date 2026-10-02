@@ -743,6 +743,27 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         process.env = origEnv;
       }
     });
+
+    test('Production mode strictly rejects silent fallback to db.json on failure', async () => {
+      const origEnv = { ...process.env };
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.DB_STORAGE_MODE = 'firestore';
+        process.env.FIREBASE_SERVICE_ACCOUNT_KEY = '{"invalid":"credentials"}';
+
+        const { DatabaseAdapter } = require('../src/database').constructor ? { DatabaseAdapter: require('../src/database').constructor } : {};
+        if (DatabaseAdapter) {
+          const freshDb = new DatabaseAdapter();
+          await assert.rejects(
+            async () => { await freshDb.init(); },
+            /Cloud Firestore required/i,
+            'DatabaseAdapter must throw fatal error if Firestore initialization fails in production'
+          );
+        }
+      } finally {
+        process.env = origEnv;
+      }
+    });
   });
 
   // =================================================================
@@ -1120,6 +1141,931 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       } finally {
         delete process.env.TEST_AUTH_RATE_LIMIT;
       }
+    });
+  });
+
+  // =================================================================
+  // 14. STRUCTURED LOGGER SECRET REDACTION & TRACING
+  // =================================================================
+  describe('Step 14: Structured Logger Secret Redaction & Request Tracing', () => {
+    test('Logger strips sensitive fields (password, passwordHash, token, adminPassword, secret, cookies) from metadata', () => {
+      const { sanitizeMeta } = require('../src/logger');
+      const rawMeta = {
+        username: 'alice',
+        password: 'myPlainTextPassword123',
+        passwordHash: '$2a$12$e80yq7K.n04Zk7kF7W4kLeR6B9B7N2H2F3D4E5G6H7J8K9L0M1N2P',
+        token: '32charactercryptorandomsessiontoken1234',
+        adminPassword: 'SuperSecretAdminPassword',
+        paymentSecret: 'whsec_998877665544332211',
+        sessionCookie: 'sid=abc123xyz',
+        nested: {
+          authToken: 'secret_token_val',
+          safeField: 'harmless_data'
+        }
+      };
+      const sanitized = sanitizeMeta(rawMeta);
+      assert.strictEqual(sanitized.password, '[REDACTED]');
+      assert.strictEqual(sanitized.passwordHash, '[REDACTED]');
+      assert.strictEqual(sanitized.token, '[REDACTED]');
+      assert.strictEqual(sanitized.adminPassword, '[REDACTED]');
+      assert.strictEqual(sanitized.paymentSecret, '[REDACTED]');
+      assert.strictEqual(sanitized.sessionCookie, '[REDACTED]');
+      assert.strictEqual(sanitized.nested.authToken, '[REDACTED]');
+      assert.strictEqual(sanitized.nested.safeField, 'harmless_data');
+      assert.strictEqual(sanitized.username, 'alice');
+    });
+
+    test('Logger redacts Bearer tokens and bcrypt hashes inside log message strings', () => {
+      const { formatLog } = require('../src/logger');
+      const logStr = formatLog('error', 'Auth failure for Bearer secretToken123456 with hash $2a$12$e80yq7K.n04Zk7kF7W4kLeR6B9B7N2H2F3D4E5G6H7J8K9L0M1N2P');
+      const parsed = JSON.parse(logStr);
+      assert.ok(!parsed.message.includes('secretToken123456'), 'Raw token must not appear in formatted log message');
+      assert.ok(parsed.message.includes('Bearer [REDACTED]'), 'Bearer token must be redacted');
+      assert.ok(parsed.message.includes('[REDACTED_HASH]'), 'Bcrypt hash must be redacted');
+    });
+
+    test('HTTP responses include X-Request-Id header matching server request context', async () => {
+      const res = await fetch(`${baseUrl}/api/health`);
+      const reqId = res.headers.get('x-request-id');
+      assert.ok(reqId, 'Must return X-Request-Id header');
+      assert.match(reqId, /^[0-9a-f-]{36}$/, 'Request ID must be a valid UUID');
+    });
+  });
+
+  // =================================================================
+  // 15. LEADERBOARD CACHE & PER-USER ISOLATION
+  // =================================================================
+  describe('Step 15: Leaderboard In-Process Cache & Per-User Isolation', () => {
+    const userA = 'leaderboard_cache_user_a';
+    const userB = 'leaderboard_cache_user_b';
+    let tokenA;
+    let tokenB;
+
+    before(async () => {
+      if (typeof app._resetAllRateLimits === 'function') {
+        app._resetAllRateLimits();
+      }
+      await dbAdapter.saveUser(userA, {
+        username: userA,
+        fullName: 'Leaderboard User A',
+        email: 'user_a@test.com',
+        activity: { highestStreak: 10, todayCompleted: 5, todayTotal: 5 }
+      });
+      await dbAdapter.saveUser(userB, {
+        username: userB,
+        fullName: 'Leaderboard User B',
+        email: 'user_b@test.com',
+        activity: { highestStreak: 25, todayCompleted: 2, todayTotal: 4 }
+      });
+      tokenA = await dbAdapter.createSession(userA, 1);
+      tokenB = await dbAdapter.createSession(userB, 1);
+    });
+
+    test('Leaderboard caches result for 60 seconds and serves subsequent calls from cache', async () => {
+      if (app._leaderboardCache) {
+        app._leaderboardCache.clear();
+      }
+
+      // First call: populates cache from database
+      const res1 = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${tokenA}` }
+      });
+      assert.strictEqual(res1.status, 200);
+      const data1 = await res1.json();
+      assert.ok(data1.leaderboard.some(e => e.username === userA));
+
+      // Verify userA is present in cache with 60s expiration
+      assert.ok(app._leaderboardCache.has(userA), 'Cache must store entry for userA');
+      const cacheEntryA = app._leaderboardCache.get(userA);
+      assert.ok(cacheEntryA.expiresAt > Date.now(), 'Cache entry must have future expiresAt');
+
+      // Update userA streak directly in database to 999
+      const userDoc = await dbAdapter.getUser(userA);
+      userDoc.activity = { highestStreak: 999, todayCompleted: 999, todayTotal: 999 };
+      await dbAdapter.saveUser(userA, userDoc);
+
+      // Second call: within 60s TTL must serve cached data (streak: 10), not fresh DB data (streak: 999)
+      const res2 = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${tokenA}` }
+      });
+      assert.strictEqual(res2.status, 200);
+      const data2 = await res2.json();
+      const cachedEntry = data2.leaderboard.find(e => e.username === userA);
+      assert.strictEqual(cachedEntry.highestStreak, 10, 'Second call within 60s must return cached streak');
+    });
+
+    test('Leaderboard cache is strictly scoped per user and does not leak across users', async () => {
+      // User B calls leaderboard while User A has an active cache entry
+      const resB = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${tokenB}` }
+      });
+      assert.strictEqual(resB.status, 200);
+      const dataB = await resB.json();
+
+      // User B must see themselves as isCurrentUser, not User A
+      const currEntryB = dataB.leaderboard.find(e => e.isCurrentUser);
+      assert.ok(currEntryB, 'User B must have a current user entry');
+      assert.strictEqual(currEntryB.username, userB, 'Current user in User B response must be User B');
+
+      // Both cache entries must coexist without collision
+      assert.ok(app._leaderboardCache.has(userA));
+      assert.ok(app._leaderboardCache.has(userB));
+      assert.notStrictEqual(
+        app._leaderboardCache.get(userA),
+        app._leaderboardCache.get(userB),
+        'User A and User B must have distinct, isolated cache entries'
+      );
+    });
+
+    test('Leaderboard cache invalidates immediately upon unfriending (POST /api/friends/remove)', async () => {
+      const friendUser1 = 'lb_friend_user_1';
+      const friendUser2 = 'lb_friend_user_2';
+      await dbAdapter.saveUser(friendUser1, {
+        username: friendUser1,
+        fullName: 'Friend 1',
+        email: 'f1@test.com',
+        activity: { highestStreak: 15, todayCompleted: 3, todayTotal: 3 },
+        friends: [friendUser2]
+      });
+      await dbAdapter.saveUser(friendUser2, {
+        username: friendUser2,
+        fullName: 'Friend 2',
+        email: 'f2@test.com',
+        activity: { highestStreak: 20, todayCompleted: 4, todayTotal: 4 },
+        friends: [friendUser1]
+      });
+      const f1Token = await dbAdapter.createSession(friendUser1, 1);
+      const f2Token = await dbAdapter.createSession(friendUser2, 1);
+
+      // Warm leaderboard cache for friendUser1
+      const resBefore = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${f1Token}` }
+      });
+      assert.strictEqual(resBefore.status, 200);
+      const dataBefore = await resBefore.json();
+      assert.ok(dataBefore.leaderboard.some(e => e.username === friendUser2), 'Friend 2 must be on Friend 1 leaderboard initially');
+      assert.ok(app._leaderboardCache.has(friendUser1), 'Friend 1 leaderboard must be cached');
+
+      // Now friendUser1 removes friendUser2
+      const removeRes = await fetch(`${baseUrl}/api/friends/remove`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${f1Token}`
+        },
+        body: JSON.stringify({ friendUsername: friendUser2 })
+      });
+      assert.strictEqual(removeRes.status, 200);
+
+      // Cache for friendUser1 and friendUser2 must have been invalidated immediately
+      assert.strictEqual(app._leaderboardCache.has(friendUser1), false, 'Leaderboard cache for user1 must be deleted on unfriend');
+      assert.strictEqual(app._leaderboardCache.has(friendUser2), false, 'Leaderboard cache for user2 must be deleted on unfriend');
+
+      // Subsequent call to leaderboard immediately reflects removal without waiting for 60s TTL
+      const resAfter = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${f1Token}` }
+      });
+      assert.strictEqual(resAfter.status, 200);
+      const dataAfter = await resAfter.json();
+      assert.strictEqual(dataAfter.leaderboard.some(e => e.username === friendUser2), false, 'Friend 2 must be immediately removed from Friend 1 leaderboard');
+    });
+
+    test('Leaderboard cache invalidates immediately upon habit sync (POST /api/sync)', async () => {
+      const syncUser = 'lb_sync_user';
+      await dbAdapter.saveUser(syncUser, {
+        username: syncUser,
+        fullName: 'Sync User',
+        email: 'sync@test.com',
+        activity: { highestStreak: 5, todayCompleted: 1, todayTotal: 2 }
+      });
+      const syncToken = await dbAdapter.createSession(syncUser, 1);
+
+      // Warm cache
+      await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${syncToken}` }
+      });
+      assert.ok(app._leaderboardCache.has(syncUser));
+
+      // Post habit sync
+      const syncRes = await fetch(`${baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${syncToken}`
+        },
+        body: JSON.stringify({
+          basic_habit_names: ['Habit 1', 'Habit 2'],
+          activity: { highestStreak: 12, todayCompleted: 2, todayTotal: 2 }
+        })
+      });
+      assert.strictEqual(syncRes.status, 200);
+
+      // Cache must be invalidated
+      assert.strictEqual(app._leaderboardCache.has(syncUser), false, 'Cache must be invalidated after sync');
+
+      // Immediate GET /api/leaderboard reflects new streak
+      const lbRes = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${syncToken}` }
+      });
+      const lbData = await lbRes.json();
+      const meEntry = lbData.leaderboard.find(e => e.username === syncUser);
+      assert.strictEqual(meEntry.highestStreak, 12, 'Leaderboard must immediately reflect updated streak');
+    });
+  });
+
+  // =================================================================
+  // 16. ACCOUNT SOFT DELETION, 30-DAY RECOVERY WINDOW & RESTORATION
+  // =================================================================
+  // =================================================================
+  // 16. ACCOUNT SOFT DELETION, RECOVERABILITY, CACHE ORDER & PURGE
+  // =================================================================
+  describe('Step 16: Account Soft Deletion, Recoverability, Cache Order & Purge Job', () => {
+    const delUser = 'soft_del_user';
+    const friendOfDel = 'friend_of_del_user';
+
+    test('1. Soft delete preserves habits, backups, and friend links during 30-day window; restore brings everything back', async () => {
+      const bcrypt = require('bcryptjs');
+      const passwordHash = await bcrypt.hash('TestPassword123!', 10);
+      await dbAdapter.saveUser(delUser, {
+        username: delUser,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Soft Delete Candidate',
+        email: 'softdel@example.com',
+        basic_habit_names: ['Morning Meditation', 'Read 20 Pages'],
+        activity: { highestStreak: 10, todayCompleted: 2, todayTotal: 2 },
+        friends: [friendOfDel]
+      });
+      await dbAdapter.saveUser(friendOfDel, {
+        username: friendOfDel,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Mutual Friend',
+        email: 'friend@example.com',
+        friends: [delUser]
+      });
+
+      // Save a cloud backup for the user
+      const backupData = {
+        version: '2.0',
+        habits: [{ id: 'h1', name: 'Morning Meditation', streak: 10 }],
+        exportedAt: new Date().toISOString()
+      };
+      await dbAdapter.saveBackup(delUser, backupData);
+
+      const delToken = await dbAdapter.createSession(delUser, 24);
+
+      // Execute account deletion (soft delete)
+      const res = await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${delToken}` }
+      });
+      const data = await res.json();
+      assert.strictEqual(res.status, 200, `Expected 200 but got ${res.status}: ${JSON.stringify(data)}`);
+      assert.strictEqual(data.success, true);
+      assert.strictEqual(data.recoveryWindowDays, 30);
+      assert.ok(data.deleted_at);
+
+      // 1a. Verify session revoked immediately
+      const profileRes = await fetch(`${baseUrl}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${delToken}` }
+      });
+      assert.strictEqual(profileRes.status, 401, 'Deleted user session must be revoked');
+
+      // 1b. Verify user is hidden from default getUser, search, and friend lists
+      const uDocDefault = await dbAdapter.getUser(delUser);
+      assert.strictEqual(uDocDefault, null, 'Default getUser must exclude soft-deleted user');
+
+      const friendToken = await dbAdapter.createSession(friendOfDel, 24);
+      const friendsListRes = await fetch(`${baseUrl}/api/friends`, {
+        headers: { Authorization: `Bearer ${friendToken}` }
+      });
+      const friendsListData = await friendsListRes.json();
+      assert.strictEqual(
+        (friendsListData.friends || []).some(f => f.username === delUser),
+        false,
+        'Friend list must hide soft-deleted friend during recovery window'
+      );
+
+      // 1c. Verify data is KEPT intact in raw doc, backups, and friend links
+      const uDocRaw = await dbAdapter.getUser(delUser, { includeDeleted: true });
+      assert.strictEqual(uDocRaw.isDeleted, true);
+      assert.strictEqual(uDocRaw.recoveryWindowDays, 30);
+      assert.deepStrictEqual(uDocRaw.basic_habit_names, ['Morning Meditation', 'Read 20 Pages'], 'Habits must be preserved during 30-day window');
+      assert.ok(uDocRaw.friends.includes(friendOfDel), 'Friend link must be preserved in user doc');
+
+      const savedBackup = await dbAdapter.getBackup(delUser);
+      assert.ok(savedBackup, 'Backup must be preserved during 30-day recovery window');
+      assert.strictEqual(savedBackup.habits.length, 1);
+
+      // 1d. Restore account
+      const restoreRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: delUser,
+          password: 'TestPassword123!'
+        })
+      });
+      const restoreData = await restoreRes.json();
+      assert.strictEqual(restoreRes.status, 200, `Expected 200 on restore: ${JSON.stringify(restoreData)}`);
+      assert.strictEqual(restoreData.success, true);
+      assert.ok(restoreData.token, 'Must return new session token upon restore');
+
+      // 1e. Assert habits, backups, and friend link are all back
+      const uDocRestored = await dbAdapter.getUser(delUser);
+      assert.ok(uDocRestored);
+      assert.strictEqual(uDocRestored.isDeleted, false);
+      assert.strictEqual(uDocRestored.status, 'active');
+      assert.deepStrictEqual(uDocRestored.basic_habit_names, ['Morning Meditation', 'Read 20 Pages'], 'Habits must be fully restored');
+
+      const backupRestored = await dbAdapter.getBackup(delUser);
+      assert.ok(backupRestored, 'Backup must remain available after restore');
+
+      const friendsListAfter = await fetch(`${baseUrl}/api/friends`, {
+        headers: { Authorization: `Bearer ${friendToken}` }
+      });
+      const friendsListDataAfter = await friendsListAfter.json();
+      assert.ok(
+        (friendsListDataAfter.friends || []).some(f => f.username === delUser),
+        'Restored friend must reappear in friends list'
+      );
+    });
+
+    test('2. Cache Order Bug: DELETE /api/user/account invalidates friend leaderboard cache immediately', async () => {
+      const cacheTargetUser = 'cache_del_target';
+      const cacheFriendUser = 'cache_del_friend';
+      const bcrypt = require('bcryptjs');
+      const passwordHash = await bcrypt.hash('TestPassword123!', 10);
+
+      await dbAdapter.saveUser(cacheTargetUser, {
+        username: cacheTargetUser,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Cache Target User',
+        basic_habit_names: ['Habit Target'],
+        activity: { highestStreak: 25, todayCompleted: 2, todayTotal: 2 },
+        friends: [cacheFriendUser]
+      });
+      await dbAdapter.saveUser(cacheFriendUser, {
+        username: cacheFriendUser,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Cache Friend User',
+        basic_habit_names: ['Habit Friend'],
+        activity: { highestStreak: 10, todayCompleted: 1, todayTotal: 2 },
+        friends: [cacheTargetUser]
+      });
+
+      const friendToken = await dbAdapter.createSession(cacheFriendUser, 24);
+      const targetToken = await dbAdapter.createSession(cacheTargetUser, 24);
+
+      // Warm friend's leaderboard cache (60s TTL)
+      const lbBefore = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${friendToken}` }
+      });
+      const lbBeforeData = await lbBefore.json();
+      assert.ok(
+        lbBeforeData.leaderboard.some(e => e.username === cacheTargetUser),
+        'Target user must be in friend leaderboard initially'
+      );
+      assert.ok(app._leaderboardCache.has(cacheFriendUser), 'Friend leaderboard must be cached in memory');
+
+      // Target user deletes their account
+      const delRes = await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${targetToken}` }
+      });
+      assert.strictEqual(delRes.status, 200);
+
+      // Friend's cached leaderboard entry must be invalidated immediately by cache order fix
+      assert.strictEqual(
+        app._leaderboardCache.has(cacheFriendUser),
+        false,
+        'Friend leaderboard cache must be invalidated immediately on friend account deletion'
+      );
+
+      // Subsequent call to leaderboard immediately excludes the deleted user without waiting for 60s TTL
+      const lbAfter = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${friendToken}` }
+      });
+      const lbAfterData = await lbAfter.json();
+      assert.strictEqual(
+        lbAfterData.leaderboard.some(e => e.username === cacheTargetUser),
+        false,
+        'Friend cached leaderboard must immediately exclude soft-deleted user'
+      );
+
+      // Target user restores account
+      const restoreRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: cacheTargetUser,
+          password: 'TestPassword123!'
+        })
+      });
+      assert.strictEqual(restoreRes.status, 200);
+
+      // Friend calls leaderboard again - target user is immediately back
+      const lbRestored = await fetch(`${baseUrl}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${friendToken}` }
+      });
+      const lbRestoredData = await lbRestored.json();
+      assert.ok(
+        lbRestoredData.leaderboard.some(e => e.username === cacheTargetUser),
+        'Target user must immediately reappear on friend leaderboard upon restore'
+      );
+    });
+
+    test('3. Username & Email reservation during 30-day window blocks re-registration and Google login, directing to restore', async () => {
+      const resUser = 'reserved_user';
+      const resEmail = 'reserved_email@example.com';
+      const bcrypt = require('bcryptjs');
+      const passwordHash = await bcrypt.hash('TestPassword123!', 10);
+
+      await dbAdapter.saveUser(resUser, {
+        username: resUser,
+        email: resEmail,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Reserved Account',
+        basic_habit_names: ['Habit R']
+      });
+
+      const token = await dbAdapter.createSession(resUser, 24);
+      await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      // 3a. Re-registration with same username is blocked with 409 and recovery guidance
+      const regUserRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: resUser,
+          password: 'NewPassword123!',
+          email: 'different_email@example.com'
+        })
+      });
+      const regUserData = await regUserRes.json();
+      assert.strictEqual(regUserRes.status, 409);
+      assert.strictEqual(regUserData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
+      assert.ok(regUserData.error.includes('restore'));
+
+      // 3b. Re-registration with same email is blocked with 409 and recovery guidance
+      const regEmailRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'brand_new_name',
+          password: 'NewPassword123!',
+          email: resEmail
+        })
+      });
+      const regEmailData = await regEmailRes.json();
+      assert.strictEqual(regEmailRes.status, 409);
+      assert.strictEqual(regEmailData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
+
+      // 3c. check-username returns unavailable with recovery message
+      const checkRes = await fetch(`${baseUrl}/api/auth/check-username?username=${resUser}`);
+      const checkData = await checkRes.json();
+      assert.strictEqual(checkData.available, false);
+      assert.strictEqual(checkData.isDeactivated, true);
+      assert.ok(checkData.error.includes('restore'));
+
+      // 3d. Google login with soft-deleted email is blocked without restoreAccount: true
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+      const payload = Buffer.from(JSON.stringify({
+        iss: 'accounts.google.com',
+        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        sub: 'google_sub_reserved_123',
+        email: resEmail,
+        email_verified: true,
+        name: 'Reserved Account'
+      })).toString('base64url');
+      const mockGoogleToken = `${header}.${payload}.sig`;
+
+      const googleBlockRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: mockGoogleToken })
+      });
+      const googleBlockData = await googleBlockRes.json();
+      assert.strictEqual(googleBlockRes.status, 409);
+      assert.strictEqual(googleBlockData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
+      assert.strictEqual(googleBlockData.canRestore, true);
+
+      // 3e. Google login with restoreAccount: true restores account
+      const googleRestoreRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: mockGoogleToken, restoreAccount: true })
+      });
+      const googleRestoreData = await googleRestoreRes.json();
+      assert.strictEqual(googleRestoreRes.status, 200);
+      assert.strictEqual(googleRestoreData.success, true);
+      assert.strictEqual(googleRestoreData.restored, true);
+      assert.ok(googleRestoreData.token);
+    });
+
+    test('4. Google-only account (no password) requires Google credential for restore (password attempt returns GOOGLE_AUTH_REQUIRED) and succeeds with valid Google credential', async () => {
+      const gOnlyUser = 'google_only_user';
+      const gOnlyEmail = 'google_only@example.com';
+
+      // Create a Google-only account (no password, authProvider: 'google')
+      await dbAdapter.saveUser(gOnlyUser, {
+        username: gOnlyUser,
+        email: gOnlyEmail,
+        authProvider: 'google',
+        fullName: 'Google Only User',
+        basic_habit_names: ['Google Habit']
+      });
+
+      const token = await dbAdapter.createSession(gOnlyUser, 24);
+      await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      // Calling restore with password attempt on passwordless account returns GOOGLE_AUTH_REQUIRED
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const badRestoreRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: gOnlyUser,
+          password: 'AnyPassword'
+        })
+      });
+      const badRestoreData = await badRestoreRes.json();
+      assert.strictEqual(badRestoreRes.status, 400);
+      assert.strictEqual(badRestoreData.code, 'GOOGLE_AUTH_REQUIRED');
+
+      // Calling restore with valid Google credential succeeds in test mode
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const headerValid = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+      const payloadValid = Buffer.from(JSON.stringify({
+        iss: 'accounts.google.com',
+        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        sub: 'google_sub_gonly_123',
+        email: gOnlyEmail,
+        email_verified: true,
+        name: 'Google Only User'
+      })).toString('base64url');
+      const gToken = `${headerValid}.${payloadValid}.sig`;
+
+      const goodRestoreRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credential: gToken
+        })
+      });
+      const goodRestoreData = await goodRestoreRes.json();
+      assert.strictEqual(goodRestoreRes.status, 200);
+      assert.strictEqual(goodRestoreData.success, true);
+      assert.strictEqual(goodRestoreData.username, gOnlyUser);
+      assert.ok(goodRestoreData.token);
+    });
+
+    test('5. Google token with unverified email (email_verified: false) is rejected with 400 on restore and auth', async () => {
+      const gOnlyEmail = 'google_only@example.com';
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+
+      // 4b. Calling restore with unverified email token (email_verified: false) is rejected with 400
+      const unverifiedPayload = Buffer.from(JSON.stringify({
+        iss: 'accounts.google.com',
+        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        sub: 'google_sub_unverified_123',
+        email: gOnlyEmail,
+        email_verified: false,
+        name: 'Unverified Email User'
+      })).toString('base64url');
+      const unverifiedToken = `${header}.${unverifiedPayload}.sig`;
+
+      const unverifiedRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: unverifiedToken })
+      });
+      const unverifiedData = await unverifiedRes.json();
+      assert.strictEqual(unverifiedRes.status, 400, 'Unverified email token must return 400 on restore');
+      assert.ok(unverifiedData.error.includes('Google email address is not verified'));
+
+      // Also confirm POST /api/auth/google rejects unverified email token
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const gAuthUnverifiedRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: unverifiedToken })
+      });
+      const gAuthUnverifiedData = await gAuthUnverifiedRes.json();
+      assert.strictEqual(gAuthUnverifiedRes.status, 400, 'POST /api/auth/google must reject unverified email token with 400');
+      assert.ok(gAuthUnverifiedData.error.includes('Google email address is not verified'));
+    });
+
+    test('6. Google token with mismatched email is rejected with 401 on restore', async () => {
+      const mismatchUser = 'mismatch_del_user';
+      const mismatchEmail = 'mismatch_user@example.com';
+      await dbAdapter.saveUser(mismatchUser, {
+        username: mismatchUser,
+        email: mismatchEmail,
+        authProvider: 'google',
+        fullName: 'Mismatch User',
+        isDeleted: true,
+        deleted_at: new Date().toISOString(),
+        deletionScheduledAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      });
+
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+
+      // 4c. Calling restore with mismatched email token is rejected with 401
+      const wrongEmailPayload = Buffer.from(JSON.stringify({
+        iss: 'accounts.google.com',
+        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        sub: 'google_sub_wrong_123',
+        email: 'different_attacker@example.com',
+        email_verified: true,
+        name: 'Attacker User'
+      })).toString('base64url');
+      const wrongEmailToken = `${header}.${wrongEmailPayload}.sig`;
+
+      const wrongEmailRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: mismatchUser,
+          credential: wrongEmailToken
+        })
+      });
+      const wrongEmailData = await wrongEmailRes.json();
+      assert.strictEqual(wrongEmailRes.status, 401, 'Mismatched email token must return 401 on restore');
+      assert.ok(wrongEmailData.error.includes('Google credential email does not match account email'));
+    });
+
+    test('7. Google mock token is strictly gated to NODE_ENV=test (fails with 401 when NODE_ENV=staging, undefined, or production)', async () => {
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+      const payload = Buffer.from(JSON.stringify({
+        iss: 'accounts.google.com',
+        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        sub: 'google_sub_mock_gate',
+        email: 'mock_gate@example.com',
+        email_verified: true,
+        name: 'Mock Gate User'
+      })).toString('base64url');
+      const unsignedMockToken = `${header}.${payload}.sig`;
+
+      const origEnv = process.env.NODE_ENV;
+      try {
+        // 7a. NODE_ENV === 'staging' must enforce real cryptographic check and return 401 for unsigned token
+        process.env.NODE_ENV = 'staging';
+        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+        const stagingRes = await fetch(`${baseUrl}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: unsignedMockToken })
+        });
+        assert.strictEqual(stagingRes.status, 401, 'When NODE_ENV=staging, unsigned mock token must return 401');
+        const stagingData = await stagingRes.json();
+        assert.ok(
+          stagingData.error.includes('cryptographic') || stagingData.error.includes('verification failed') || stagingData.error.includes('unreachable'),
+          'Staging error must indicate cryptographic verification failure'
+        );
+
+        // 7b. NODE_ENV === undefined (unset) must enforce real cryptographic check and return 401 for unsigned token
+        delete process.env.NODE_ENV;
+        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+        const undefinedRes = await fetch(`${baseUrl}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: unsignedMockToken })
+        });
+        assert.strictEqual(undefinedRes.status, 401, 'When NODE_ENV is undefined, unsigned mock token must return 401');
+        const undefinedData = await undefinedRes.json();
+        assert.ok(
+          undefinedData.error.includes('cryptographic') || undefinedData.error.includes('verification failed') || undefinedData.error.includes('unreachable'),
+          'Undefined NODE_ENV error must indicate cryptographic verification failure'
+        );
+
+        // 7c. NODE_ENV === 'production' must enforce real cryptographic check and return 401 for unsigned token
+        process.env.NODE_ENV = 'production';
+        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+        const prodRes = await fetch(`${baseUrl}/api/user/restore`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: unsignedMockToken })
+        });
+        assert.strictEqual(prodRes.status, 401, 'When NODE_ENV=production, mock token must fail cryptographic check with 401');
+        const prodData = await prodRes.json();
+        assert.ok(
+          prodData.error.includes('cryptographic') || prodData.error.includes('verification failed') || prodData.error.includes('unreachable'),
+          'Production error must indicate cryptographic verification failure'
+        );
+      } finally {
+        process.env.NODE_ENV = origEnv;
+      }
+    });
+
+    test('8. Audience required: wrong aud rejected with 400; production without client ID rejected with 401 & validateSecretsConfig flags error', async () => {
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+
+      // 8a. Token with wrong aud is rejected with 400 (audience mismatch)
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const wrongAudPayload = Buffer.from(JSON.stringify({
+        iss: 'accounts.google.com',
+        aud: 'wrong-client-id-aud-12345.apps.googleusercontent.com',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        sub: 'google_sub_aud_test',
+        email: 'aud_test@example.com',
+        email_verified: true,
+        name: 'Audience Test User'
+      })).toString('base64url');
+      const wrongAudToken = `${header}.${wrongAudPayload}.sig`;
+
+      const wrongAudRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: wrongAudToken })
+      });
+      const wrongAudData = await wrongAudRes.json();
+      assert.strictEqual(wrongAudRes.status, 400, 'Wrong aud must be rejected with 400');
+      assert.ok(wrongAudData.error.includes('audience mismatch'), 'Error must specify audience mismatch');
+
+      // 8b. In production without GOOGLE_CLIENT_ID or GOOGLE_ANDROID_CLIENT_ID:
+      // (1) validateSecretsConfig refuses to start / flags error
+      // (2) all Google tokens are rejected with 401
+      const origEnv = process.env.NODE_ENV;
+      const origWebId = process.env.GOOGLE_CLIENT_ID;
+      const origAndroidId = process.env.GOOGLE_ANDROID_CLIENT_ID;
+
+      try {
+        process.env.NODE_ENV = 'production';
+        delete process.env.GOOGLE_CLIENT_ID;
+        delete process.env.GOOGLE_ANDROID_CLIENT_ID;
+
+        // validateSecretsConfig returns fatal errors and refuses to start
+        const errors = app.validateSecretsConfig({ exitOnError: false });
+        assert.ok(
+          errors.some(e => e.includes('Neither GOOGLE_CLIENT_ID nor GOOGLE_ANDROID_CLIENT_ID is configured')),
+          'validateSecretsConfig must flag missing Google Client IDs in production'
+        );
+
+        // verifyGoogleIdToken / endpoint rejects token with 401
+        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+        const unconfiguredProdRes = await fetch(`${baseUrl}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: wrongAudToken })
+        });
+        assert.strictEqual(unconfiguredProdRes.status, 401, 'Production without client ID config must reject tokens with 401');
+        const unconfiguredProdData = await unconfiguredProdRes.json();
+        assert.ok(
+          unconfiguredProdData.error.includes('Google Client ID is not configured'),
+          'Error must specify Google Client ID is not configured'
+        );
+
+        // 8c. Staging without client IDs configured also rejects with 401
+        process.env.NODE_ENV = 'staging';
+        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+        const stagingUnconfiguredRes = await fetch(`${baseUrl}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: wrongAudToken })
+        });
+        assert.strictEqual(stagingUnconfiguredRes.status, 401, 'Staging without client ID config must reject tokens with 401');
+        const stagingUnconfiguredData = await stagingUnconfiguredRes.json();
+        assert.ok(
+          stagingUnconfiguredData.error.includes('Google Client ID is not configured'),
+          'Error must specify Google Client ID is not configured'
+        );
+
+        // 8d. Development without client IDs configured also rejects with 401
+        process.env.NODE_ENV = 'development';
+        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+        const devUnconfiguredRes = await fetch(`${baseUrl}/api/auth/google`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: wrongAudToken })
+        });
+        assert.strictEqual(devUnconfiguredRes.status, 401, 'Development without client ID config must reject tokens with 401');
+        const devUnconfiguredData = await devUnconfiguredRes.json();
+        assert.ok(
+          devUnconfiguredData.error.includes('Google Client ID is not configured'),
+          'Error must specify Google Client ID is not configured'
+        );
+      } finally {
+        process.env.NODE_ENV = origEnv;
+        if (origWebId !== undefined) process.env.GOOGLE_CLIENT_ID = origWebId;
+        if (origAndroidId !== undefined) process.env.GOOGLE_ANDROID_CLIENT_ID = origAndroidId;
+      }
+    });
+
+    test('9. Scheduled purge job: dry-run mode identifies expired accounts without erasing; live mode permanently purges', async () => {
+      const purgeCandidate = 'purge_expired_user';
+      const purgeFriend = 'purge_friend_user';
+      const bcrypt = require('bcryptjs');
+      const passwordHash = await bcrypt.hash('TestPassword123!', 10);
+
+      // Create user scheduled for deletion in the PAST
+      const expiredPastIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      await dbAdapter.saveUser(purgeCandidate, {
+        username: purgeCandidate,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Expired User Candidate',
+        basic_habit_names: ['Habit P'],
+        isDeleted: true,
+        deleted_at: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+        deletionScheduledAt: expiredPastIso,
+        recoveryWindowDays: 30,
+        status: 'deactivated',
+        friends: [purgeFriend]
+      });
+
+      await dbAdapter.saveUser(purgeFriend, {
+        username: purgeFriend,
+        password: passwordHash,
+        passwordHash,
+        fullName: 'Purge Friend',
+        friends: [purgeCandidate]
+      });
+
+      await dbAdapter.saveBackup(purgeCandidate, { version: '2.0', habits: [] });
+      await dbAdapter.saveUserData(purgeCandidate, { note: 'private data' });
+
+      const { runPurgeJob } = require('../scripts/purge-deleted-accounts');
+
+      // 5a. Dry-Run: identifies account but DOES NOT purge documents
+      const dryResult = await runPurgeJob({ dryRun: true });
+      assert.strictEqual(dryResult.dryRun, true);
+      assert.ok(dryResult.purgedUsers.includes(purgeCandidate), 'Dry-run must identify expired candidate');
+
+      const checkUserDry = await dbAdapter.getUser(purgeCandidate, { includeDeleted: true });
+      assert.ok(checkUserDry, 'User document must NOT be deleted during dry-run');
+
+      const checkBackupDry = await dbAdapter.getBackup(purgeCandidate);
+      assert.ok(checkBackupDry, 'Backup document must NOT be deleted during dry-run');
+
+      // 5b. Live execution: permanently deletes all documents and scrubs mutual friends
+      const liveResult = await runPurgeJob({ dryRun: false });
+      assert.strictEqual(liveResult.dryRun, false);
+      assert.ok(liveResult.purgedUsers.includes(purgeCandidate), 'Live run must purge expired candidate');
+
+      const checkUserLive = await dbAdapter.getUser(purgeCandidate, { includeDeleted: true });
+      assert.strictEqual(checkUserLive, null, 'User document must be permanently erased after live purge');
+
+      const checkBackupLive = await dbAdapter.getBackup(purgeCandidate);
+      assert.strictEqual(checkBackupLive, null, 'Backup must be permanently erased after live purge');
+
+      const checkDataLive = dbAdapter.mode === 'firestore'
+        ? await dbAdapter.firestore.collection('userData').doc(purgeCandidate).get().then(s => s.exists ? s.data() : null)
+        : (dbAdapter.memoryCache.data.get(purgeCandidate) || null);
+      assert.strictEqual(checkDataLive, null, 'UserData must be permanently erased after live purge');
+
+      const friendAfterPurge = await dbAdapter.getUser(purgeFriend);
+      assert.strictEqual(
+        (friendAfterPurge.friends || []).includes(purgeCandidate),
+        false,
+        'Mutual friend reference must be permanently scrubbed after purge'
+      );
+    });
+  });
+
+  // =================================================================
+  // 17. CI WORKFLOW CONFIGURATION & DEPENDENCY VERIFICATION
+  // =================================================================
+  describe('Step 17: CI Workflow Integrity & Emulator Setup', () => {
+    test('.github/workflows/ci.yml is configured with Java 17 for Firestore emulator and runs all required tests', () => {
+      const fs = require('fs');
+      const path = require('path');
+      const ciPath = path.join(__dirname, '..', '.github', 'workflows', 'ci.yml');
+      assert.ok(fs.existsSync(ciPath), '.github/workflows/ci.yml must exist');
+      const ciContent = fs.readFileSync(ciPath, 'utf8');
+
+      // Verify Java setup for Firebase Firestore emulator
+      assert.ok(ciContent.includes('actions/setup-java'), 'CI must configure setup-java action for Firestore emulator');
+      assert.ok(ciContent.includes("java-version: '17'") || ciContent.includes('java-version: "17"') || ciContent.includes('java-version: 17'), 'CI must specify Java 17');
+
+      // Verify Node.js setup
+      assert.ok(ciContent.includes('actions/setup-node'), 'CI must configure setup-node action');
+
+      // Verify all 3 required test commands are executed in CI
+      assert.ok(ciContent.includes('npm test'), 'CI must run npm test');
+      assert.ok(ciContent.includes('npm run test:rules'), 'CI must run npm run test:rules');
+      assert.ok(ciContent.includes('npm run test:store'), 'CI must run npm run test:store');
+
+      // Verify sha256 check between web assets and Android assets
+      assert.ok(ciContent.includes('app/src/main/assets/index.html') && ciContent.includes('sha256'), 'CI must verify web asset sha256 consistency with Android WebView assets');
     });
   });
 });

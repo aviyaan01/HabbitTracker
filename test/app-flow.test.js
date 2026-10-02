@@ -812,7 +812,7 @@ describe('Full App Flow Integration Tests', () => {
   });
 
   // 10. ACCOUNT DELETION & MUTUAL FRIEND CLEANUP
-  test('10. Account Deletion: Purges user, sessions, messages, and cleans up references in mutual friends\' rosters', async () => {
+  test('10. Account Deletion: Soft delete, hidden from friends and search, 30-day recovery window, and scheduled purge cleanup', async () => {
     // Verify user1 is currently in user2's friends list
     const u2Before = await db.getUser(user2);
     assert.ok(Array.isArray(u2Before.friends));
@@ -849,12 +849,32 @@ describe('Full App Flow Integration Tests', () => {
     );
     assert.strictEqual(subRes.statusCode, 401, 'Deleted token must be unauthorized');
 
-    // Verify User 2's friends roster no longer references user1
-    const u2After = await db.getUser(user2);
+    // Verify User 2's friends list hides soft-deleted user1 during 30-day window
+    const friendsRes = await makeRequest(
+      'GET',
+      '/api/friends',
+      null,
+      { Authorization: `Bearer ${user2Token}` }
+    );
     assert.strictEqual(
-      (u2After.friends || []).includes(user1),
+      (friendsRes.data.friends || []).some(f => f.username.toLowerCase() === user1.toLowerCase()),
       false,
-      'User 1 must be removed from User 2\'s friends list'
+      'User 1 must be hidden from User 2\'s friends list during 30-day recovery window'
+    );
+
+    // Fast-forward deletionScheduledAt to the past and execute purge job
+    const user1Raw = await db.getUser(user1, { includeDeleted: true });
+    user1Raw.deletionScheduledAt = new Date(Date.now() - 1000).toISOString();
+    await db.saveUser(user1, user1Raw);
+
+    await db.purgeExpiredDeletedUsers({ dryRun: false });
+
+    // After purge job, User 2's friends roster is permanently scrubbed
+    const u2AfterPurge = await db.getUser(user2);
+    assert.strictEqual(
+      (u2AfterPurge.friends || []).includes(user1),
+      false,
+      'User 1 must be permanently removed from User 2\'s friends roster after purge'
     );
   });
 });

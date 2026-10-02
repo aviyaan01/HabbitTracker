@@ -8548,12 +8548,12 @@
         // =============================================
         async function handleDeleteAccount() {
           if (!currentUser) return;
-          const confirmFirst = confirm(`⚠️ DANGER ZONE: PERMANENT ACCOUNT DELETION\n\nAre you absolutely sure you want to permanently delete the account for "${currentUser}"?\n\nThis will permanently erase:\n• Your account credentials & session tokens\n• All habit streaks, completions, and history\n• Your personal profile & blood group\n• Your connections in friends' lists\n\nThis action CANNOT be undone!`);
+          const confirmFirst = confirm(`⚠️ DEACTIVATE ACCOUNT\n\nAre you sure you want to deactivate the account for "${currentUser}"?\n\nYour account will be deactivated and scheduled for permanent deletion in 30 days. You may recover it at any time within 30 days by logging back in.\n\nYour local habits will be kept intact so you can resume if you restore.`);
           if (!confirmFirst) return;
 
-          const confirmSecond = prompt(`To confirm permanent deletion, please type your username (${currentUser}) below:`);
+          const confirmSecond = prompt(`To confirm deactivation, please type your username (${currentUser}) below:`);
           if (!confirmSecond || confirmSecond.trim().toLowerCase() !== currentUser.toLowerCase()) {
-            showToast('❌ Account deletion cancelled: Username confirmation mismatch.');
+            showToast('❌ Account deactivation cancelled: Username confirmation mismatch.');
             return;
           }
 
@@ -8569,47 +8569,19 @@
               });
               const data = await res.json();
               if (!res.ok) {
-                showToast('❌ ' + (data.error || 'Failed to delete account from server.'));
+                showToast('❌ ' + (data.error || 'Failed to deactivate account on server.'));
                 return;
               }
+              showToast('⏳ Account deactivated. Scheduled for permanent deletion in 30 days.');
             } catch (err) {
-              console.error('Account deletion network error:', err.message || 'Network error');
-              showToast('⚠️ Server could not be reached. Local data will still be purged.');
+              console.error('Account deactivation network error:', err.message || 'Network error');
+              showToast('⚠️ Server could not be reached.');
+              return;
             }
           }
 
-          // Complete purge of local storage and state
-          currentUser = null;
-          currentPlan = 'free';
-          userProfile = {};
-          cachedFriends = [];
-          friendSearchResults = [];
-          friendSearchQuery = '';
-
-          localStorage.removeItem(STORAGE_PROFILE_KEY);
-          localStorage.removeItem(STORAGE_TOKEN_KEY);
-          localStorage.removeItem(STORAGE_USER_KEY);
-          localStorage.removeItem(STORAGE_PRO_KEY);
-          localStorage.removeItem(STORAGE_HABITS_KEY);
-          localStorage.removeItem(STORAGE_COMPLETIONS_KEY);
-          localStorage.removeItem(STORAGE_TASKS_KEY);
-          localStorage.removeItem(STORAGE_META_KEY);
-          localStorage.removeItem(STORAGE_HISTORY_KEY);
-          localStorage.removeItem(STORAGE_ACTIVE_CHALL_KEY);
-          localStorage.removeItem(STORAGE_PENDING_SYNC_KEY);
-          localStorage.removeItem('gdrive_access_token');
-          localStorage.removeItem('gdrive_last_sync');
-
-          habits = defaultHabits();
-          completions = {};
-          dailyTasks = {};
-          weeklyMeta = { focus: '', reward: '', affirmation: '', profileName: '', goalPercent: 90 };
-          habitHistory = {};
-          activeChallenges = [];
-          syncStatus = 'synced';
-
-          showToast('🗑️ Account & all personal data permanently erased.');
-          setTab('daily');
+          // Do NOT clear IndexedDB or local habits on deactivation; just log out.
+          await handleLogout();
         }
 
         // =============================================

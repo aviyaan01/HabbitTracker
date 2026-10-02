@@ -479,4 +479,147 @@ describe('Firestore Security Rules Unit Tests', () => {
       pendingNudges: [{ from: 'hacker', emoji: '💀' }]
     }));
   });
+
+  // ----------------------------------------------------------------
+  // 13. Soft-deleted user doc read/update denial:
+  //     Clients (owner or others) cannot read or update /users/{username}
+  //     if isDeleted == true or deleted_at is set.
+  // ----------------------------------------------------------------
+  test('13. Soft-deleted user doc cannot be read or updated by clients (even owner)', async () => {
+    const deletedUser = 'soft_deleted_rules_user';
+    const deletedUid = 'soft_deleted_rules_uid';
+    const friendUid = 'friend_rules_uid';
+
+    // Seed soft-deleted user with isDeleted: true and deleted_at
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(deletedUser).set({
+        username: deletedUser,
+        fullName: 'Deleted User',
+        uid: deletedUid,
+        email: 'deleted@example.com',
+        isDeleted: true,
+        deleted_at: new Date().toISOString(),
+        deletionScheduledAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+        status: 'deactivated'
+      });
+    });
+
+    const ownerDb = testEnv.authenticatedContext(deletedUid).firestore();
+    const friendDb = testEnv.authenticatedContext(friendUid).firestore();
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+
+    // 1. Owner read must be DENIED when soft-deleted
+    await assertFails(ownerDb.collection('users').doc(deletedUser).get());
+
+    // 2. Friend read must be DENIED
+    await assertFails(friendDb.collection('users').doc(deletedUser).get());
+
+    // 3. Unauthenticated read must be DENIED
+    await assertFails(unauthedDb.collection('users').doc(deletedUser).get());
+
+    // 4. Owner update must be DENIED when soft-deleted
+    await assertFails(ownerDb.collection('users').doc(deletedUser).update({
+      fullName: 'Attempted Update While Deleted'
+    }));
+
+    // Verify for user where only isDeleted: true is set
+    const deletedOnlyUser = 'soft_del_only_user';
+    const deletedOnlyUid = 'soft_del_only_uid';
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(deletedOnlyUser).set({
+        username: deletedOnlyUser,
+        fullName: 'Deleted Only',
+        uid: deletedOnlyUid,
+        email: 'delonly@example.com',
+        isDeleted: true
+      });
+    });
+    const delOnlyOwnerDb = testEnv.authenticatedContext(deletedOnlyUid).firestore();
+    await assertFails(delOnlyOwnerDb.collection('users').doc(deletedOnlyUser).get());
+
+    // Verify for user where only deleted_at is set
+    const deletedAtUser = 'soft_del_at_user';
+    const deletedAtUid = 'soft_del_at_uid';
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(deletedAtUser).set({
+        username: deletedAtUser,
+        fullName: 'Deleted At Only',
+        uid: deletedAtUid,
+        email: 'delat@example.com',
+        deleted_at: new Date().toISOString()
+      });
+    });
+    const delAtOwnerDb = testEnv.authenticatedContext(deletedAtUid).firestore();
+    await assertFails(delAtOwnerDb.collection('users').doc(deletedAtUser).get());
+  });
+
+  // ----------------------------------------------------------------
+  // 14. Nudges to soft-deleted user denied:
+  //     Clients cannot create a nudge targeting a soft-deleted recipient.
+  // ----------------------------------------------------------------
+  test('14. Nudges and messages to soft-deleted users are denied', async () => {
+    const senderUid = 'active_sender_uid';
+    const activeUser = 'active_recipient';
+    const activeUid = 'active_recipient_uid';
+    const softDeletedUser = 'soft_deleted_recipient';
+    const softDeletedUid = 'soft_deleted_recipient_uid';
+
+    // Seed active recipient and soft-deleted recipient
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(activeUser).set({
+        username: activeUser,
+        fullName: 'Active Recipient',
+        uid: activeUid,
+        email: 'active@example.com'
+      });
+      await ctx.firestore().collection('users').doc(softDeletedUser).set({
+        username: softDeletedUser,
+        fullName: 'Deleted Recipient',
+        uid: softDeletedUid,
+        email: 'deleted_recip@example.com',
+        isDeleted: true,
+        deleted_at: new Date().toISOString()
+      });
+    });
+
+    const senderDb = testEnv.authenticatedContext(senderUid).firestore();
+
+    // 1. Nudge to active user succeeds
+    await assertSucceeds(senderDb.collection('nudges').doc('nudge_active').set({
+      from: senderUid,
+      to: activeUser,
+      toUid: activeUid,
+      emoji: '🔥'
+    }));
+
+    // 2. Nudge to soft-deleted user is strictly DENIED
+    await assertFails(senderDb.collection('nudges').doc('nudge_deleted').set({
+      from: senderUid,
+      to: softDeletedUser,
+      toUid: softDeletedUid,
+      emoji: '⚡'
+    }));
+  });
+
+  // ----------------------------------------------------------------
+  // 15. Messages collection fully denied to clients:
+  //     Direct Firestore client read/write to /messages is denied.
+  // ----------------------------------------------------------------
+  test('15. Messages collection is fully denied to all clients (backend API only)', async () => {
+    const userDb = testEnv.authenticatedContext('any_user_uid').firestore();
+    const unauthedDb = testEnv.unauthenticatedContext().firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('messages').doc('alice:bob').set({
+        thread: [{ from: 'alice', to: 'bob', text: 'Secret chat' }]
+      });
+    });
+
+    await assertFails(userDb.collection('messages').doc('alice:bob').get());
+    await assertFails(unauthedDb.collection('messages').doc('alice:bob').get());
+    await assertFails(userDb.collection('messages').doc('alice:bob').set({
+      thread: [{ from: 'attacker', to: 'bob', text: 'Injected' }]
+    }));
+    await assertFails(userDb.collection('messages').doc('alice:bob').delete());
+  });
 });

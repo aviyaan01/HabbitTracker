@@ -22,7 +22,8 @@ function hashToken(token) {
 
 // Enforce Firestore Storage Mode
 process.env.DB_STORAGE_MODE = 'firestore';
-process.env.NODE_ENV = 'development';
+process.env.NODE_ENV = 'test';
+process.env.DISABLE_AUTH_RATE_LIMIT = 'true';
 process.env.SESSION_SECRET = 'test-firestore-session-secret-12345';
 process.env.ADMIN_PASSWORD = 'strong_test_admin_pass_12345';
 process.env.PAYMENT_WEBHOOK_SECRET = 'test_webhook_secret_12345';
@@ -85,7 +86,7 @@ function makeRequest(method, endpoint, body = null, headers = {}) {
   });
 }
 
-describe('Cloud Firestore Production Store Integration Tests', () => {
+describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 }, () => {
   let user1Token;
   let user2Token;
   const testId = Date.now().toString().slice(-6);
@@ -98,6 +99,22 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
     // Initialize DatabaseAdapter in Firestore mode
     await db.init();
     assert.strictEqual(db.mode, 'firestore', 'Database adapter MUST be running in Firestore mode for these tests');
+
+    // Warm-up ping to ensure emulator gRPC channel is ready to accept writes
+    let connected = false;
+    for (let i = 0; i < 10; i++) {
+      try {
+        await db.firestore.collection('_healthcheck').doc('emulator_ping').set({
+          status: 'ready',
+          timestamp: Date.now()
+        });
+        connected = true;
+        break;
+      } catch (err) {
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
+    assert.strictEqual(connected, true, 'Failed to connect to Firestore emulator during setup');
 
     await new Promise((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
@@ -157,6 +174,31 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
     });
     assert.strictEqual(loginRes.statusCode, 200);
     assert.ok(loginRes.data.token);
+
+    // Verify updating profile with valid photo complies with Zod schema and persists to Firestore
+    const validPhoto = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb.jpg';
+    const profileRes = await makeRequest(
+      'PUT',
+      '/api/user/profile',
+      { fullName: 'Firestore User One Updated', photo: validPhoto },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(profileRes.statusCode, 200, `Profile update failed: ${JSON.stringify(profileRes.data)}`);
+    assert.strictEqual(profileRes.data.user.photo, validPhoto);
+
+    // Verify photo is physically written to Firestore document
+    const userDocWithPhoto = await db.firestore.collection('users').doc(user1.toLowerCase()).get();
+    assert.strictEqual(userDocWithPhoto.data().photo, validPhoto);
+
+    // Verify malicious/invalid photo is rejected with 400 VALIDATION_ERROR
+    const badPhotoRes = await makeRequest(
+      'PUT',
+      '/api/user/profile',
+      { photo: 'javascript:alert(1)' },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(badPhotoRes.statusCode, 400);
+    assert.strictEqual(badPhotoRes.data.code, 'VALIDATION_ERROR');
   });
 
   // 2. HABIT SYNC ON FIRESTORE
@@ -475,20 +517,58 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
     assert.ok(user1Entry.rank >= 1);
   });
 
-  // 7. ACCOUNT DELETION ON FIRESTORE
-  test('7. Firestore: Account Deletion purges documents and removes reference from mutual friends _private', async () => {
+  // 7. ACCOUNT SOFT DELETION, 30-DAY RECOVERY WINDOW, AND RESTORATION
+  test('7. Firestore: Account Soft Deletion, 30-Day Recovery Window, Restoration, and Scheduled Purge', async () => {
     // Verify user1 initially exists in user2's _private friends list
     const u2PrivBefore = await db.firestore.collection('_private').doc(user2.toLowerCase()).get();
     assert.strictEqual(u2PrivBefore.exists, true);
     assert.ok((u2PrivBefore.data().friends || []).includes(user1.toLowerCase()), 'User 1 must initially be in User 2 friends on Firestore');
 
-    // Create a message thread between user1 and user2
+    // Send direct message with valid habitSnapshot date (YYYY-MM-DD) complying with strict Zod validation
+    const validMsgRes = await makeRequest(
+      'POST',
+      '/api/messages',
+      {
+        friendUsername: user2,
+        text: 'Hello from Firestore store test with habit snapshot!',
+        habitSnapshot: {
+          completed: 2,
+          total: 3,
+          streak: 7,
+          date: '2026-10-02'
+        }
+      },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(validMsgRes.statusCode, 200, `Send message failed: ${JSON.stringify(validMsgRes.data)}`);
+    assert.ok(validMsgRes.data.message);
+    assert.strictEqual(validMsgRes.data.message.habitSnapshot.date, '2026-10-02');
+
+    // Verify sending direct message with invalid habitSnapshot date format is rejected with 400 VALIDATION_ERROR
+    const invalidDateMsgRes = await makeRequest(
+      'POST',
+      '/api/messages',
+      {
+        friendUsername: user2,
+        text: 'Malicious snapshot test',
+        habitSnapshot: {
+          completed: 1,
+          total: 2,
+          streak: 3,
+          date: 'not-a-valid-date<script>'
+        }
+      },
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(invalidDateMsgRes.statusCode, 400);
+    assert.strictEqual(invalidDateMsgRes.data.code, 'VALIDATION_ERROR');
+
+    // Verify message thread physically exists in Firestore messages collection
     const pairKey = [user1.toLowerCase(), user2.toLowerCase()].sort().join(':');
-    await db.firestore.collection('messages').doc(pairKey).set({
-      thread: [{ id: 'm1', from: user1, to: user2, text: 'Hello' }]
-    });
     const msgBefore = await db.firestore.collection('messages').doc(pairKey).get();
     assert.strictEqual(msgBefore.exists, true);
+    assert.ok(msgBefore.data().thread.length >= 1);
+    assert.strictEqual(msgBefore.data().thread[0].habitSnapshot.date, '2026-10-02');
 
     // Execute account deletion for user1
     const delRes = await makeRequest(
@@ -499,26 +579,44 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
     );
     assert.strictEqual(delRes.statusCode, 200);
     assert.strictEqual(delRes.data.success, true);
+    assert.strictEqual(delRes.data.recoveryWindowDays, 30);
+    assert.ok(delRes.data.deleted_at);
 
-    // Verify user1 documents are deleted from Firestore
+    // Verify user1 documents in Firestore: soft-deleted with 30-day recovery window, data kept intact
     const [u1PubAfter, u1PrivAfter, u1BackupAfter] = await Promise.all([
       db.firestore.collection('users').doc(user1.toLowerCase()).get(),
       db.firestore.collection('_private').doc(user1.toLowerCase()).get(),
       db.firestore.collection('backups').doc(user1.toLowerCase()).get()
     ]);
-    assert.strictEqual(u1PubAfter.exists, false, 'User 1 public doc must be deleted');
-    assert.strictEqual(u1PrivAfter.exists, false, 'User 1 private doc must be deleted');
-    assert.strictEqual(u1BackupAfter.exists, false, 'User 1 backup doc must be deleted');
+    assert.strictEqual(u1PubAfter.exists, true, 'User 1 public doc exists in soft-deleted state');
+    assert.strictEqual(u1PubAfter.data().isDeleted, true);
+    assert.strictEqual(u1PubAfter.data().status, 'deactivated');
+    assert.strictEqual(u1PubAfter.data().recoveryWindowDays, 30);
+    assert.deepStrictEqual(u1PubAfter.data().basic_habit_names, ['Workout 45m', 'Clean Code'], 'Habits must be preserved during 30 days');
 
-    // Verify user2's _private doc had user1 removed from friends
-    const u2PrivAfter = await db.firestore.collection('_private').doc(user2.toLowerCase()).get();
-    assert.strictEqual((u2PrivAfter.data().friends || []).includes(user1.toLowerCase()), false, 'User 1 must be removed from User 2 friends in Firestore _private');
+    assert.strictEqual(u1PrivAfter.exists, true, 'User 1 private doc exists in soft-deleted state');
+    assert.strictEqual(u1PrivAfter.data().isDeleted, true);
+    assert.ok((u1PrivAfter.data().friends || []).includes(user2.toLowerCase()), 'Friend link preserved in user1 private doc');
 
-    // Verify messages thread was deleted
+    assert.strictEqual(u1BackupAfter.exists, true, 'User 1 backup doc must be preserved during 30-day recovery window');
+
+    // db.getUser excludes soft-deleted user by default
+    const deletedUserQuery = await db.getUser(user1);
+    assert.strictEqual(deletedUserQuery, null, 'getUser default excludes soft-deleted users');
+
+    const rawUserWithDeleted = await db.getUser(user1, { includeDeleted: true });
+    assert.strictEqual(rawUserWithDeleted.isDeleted, true);
+    assert.strictEqual(rawUserWithDeleted.recoveryWindowDays, 30);
+
+    // Mutual friend's friend list hides soft-deleted user
+    const u2Friends = await db.getFriends(user2);
+    assert.strictEqual(u2Friends.some(f => f.username.toLowerCase() === user1.toLowerCase()), false, 'Friend list must hide soft-deleted friend');
+
+    // Messages thread is preserved during 30-day window
     const msgAfter = await db.firestore.collection('messages').doc(pairKey).get();
-    assert.strictEqual(msgAfter.exists, false, 'Message thread must be deleted');
+    assert.strictEqual(msgAfter.exists, true, 'Message thread must be preserved during 30-day window');
 
-    // Verify subsequent request with deleted token fails with 401
+    // Verify subsequent request with deleted session token fails with 401
     const subRes = await makeRequest(
       'GET',
       '/api/user/profile',
@@ -526,5 +624,201 @@ describe('Cloud Firestore Production Store Integration Tests', () => {
       { Authorization: `Bearer ${user1Token}` }
     );
     assert.strictEqual(subRes.statusCode, 401);
+
+    // Verify account can be restored within 30-day window
+    const restoreSuccess = await db.restoreUser(user1);
+    assert.strictEqual(restoreSuccess, true, 'restoreUser must succeed within 30 days');
+    const restoredUser = await db.getUser(user1);
+    assert.ok(restoredUser, 'Restored user should be returned by getUser');
+    assert.strictEqual(restoredUser.isDeleted, false);
+    assert.deepStrictEqual(restoredUser.basic_habit_names, ['Workout 45m', 'Clean Code']);
+
+    // Verify friend list shows restored user again
+    const u2FriendsAfterRestore = await db.getFriends(user2);
+    assert.ok(u2FriendsAfterRestore.some(f => f.username.toLowerCase() === user1.toLowerCase()), 'Friend must reappear in friend list after restore');
+
+    // Test Purge Job: mark user for permanent purge in the past and assert permanent deletion
+    const pastPurgeDate = new Date(Date.now() - 1000).toISOString();
+    await db.firestore.collection('users').doc(user1.toLowerCase()).update({
+      isDeleted: true,
+      deletionScheduledAt: pastPurgeDate
+    });
+
+    const purgeResult = await db.purgeExpiredDeletedUsers({ dryRun: false });
+    assert.ok(purgeResult.purgedUsers.includes(user1.toLowerCase()));
+
+    const [u1Purged, backupPurged, msgPurged] = await Promise.all([
+      db.firestore.collection('users').doc(user1.toLowerCase()).get(),
+      db.firestore.collection('backups').doc(user1.toLowerCase()).get(),
+      db.firestore.collection('messages').doc(pairKey).get()
+    ]);
+    assert.strictEqual(u1Purged.exists, false, 'User doc must be permanently erased after purge');
+    assert.strictEqual(backupPurged.exists, false, 'Backup doc must be permanently erased after purge');
+    assert.strictEqual(msgPurged.exists, false, 'Message thread must be permanently erased after purge');
+  });
+
+  // 8. FIRESTORE PURGE EXPIRED VS NON-EXPIRED DELETED ACCOUNTS
+  test('8. Firestore: purgeExpiredDeletedUsers permanently purges expired accounts (users, _private, backups, userData, sessions, messages) while untouched non-expired accounts remain', async () => {
+    const expiredUser = 'fs_expired_' + Date.now().toString(36);
+    const nonExpiredUser = 'fs_nonexpired_' + Date.now().toString(36);
+    const activeFriend = 'fs_friend_' + Date.now().toString(36);
+
+    const expiredPairKey = [expiredUser, activeFriend].sort().join(':');
+    const nonExpiredPairKey = [nonExpiredUser, activeFriend].sort().join(':');
+
+    const pastDeletionDate = new Date(Date.now() - 31 * 86400000).toISOString();
+    const pastPurgeDate = new Date(Date.now() - 24 * 3600000).toISOString(); // 1 day in the PAST
+    const futurePurgeDate = new Date(Date.now() + 25 * 86400000).toISOString(); // 25 days in FUTURE
+
+    // 1. Seed active friend
+    await db.firestore.collection('users').doc(activeFriend).set({
+      username: activeFriend,
+      fullName: 'Active Friend',
+      email: `${activeFriend}@example.com`,
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('_private').doc(activeFriend).set({
+      friends: [expiredUser, nonExpiredUser],
+      friendRequests: []
+    });
+
+    // 2. Seed expired user across all collections
+    await db.firestore.collection('users').doc(expiredUser).set({
+      username: expiredUser,
+      fullName: 'Expired Account',
+      email: `${expiredUser}@example.com`,
+      isDeleted: true,
+      deleted_at: pastDeletionDate,
+      deletionScheduledAt: pastPurgeDate,
+      status: 'deactivated',
+      recoveryWindowDays: 30
+    });
+    await db.firestore.collection('_private').doc(expiredUser).set({
+      password: '$2b$12$expireduserhash',
+      friends: [activeFriend],
+      friendRequests: []
+    });
+    await db.firestore.collection('backups').doc(expiredUser).set({
+      version: '2.0',
+      habits: [{ name: 'Expired Habit', frequency: 'daily' }],
+      updatedAt: pastDeletionDate
+    });
+    await db.firestore.collection('userData').doc(expiredUser).set({
+      theme: 'dark',
+      notes: 'Expired private notes'
+    });
+    const expiredSessionDoc = db.firestore.collection('sessions').doc('sess_expired_' + expiredUser);
+    await expiredSessionDoc.set({
+      username: expiredUser,
+      createdAt: pastDeletionDate,
+      expiresAt: new Date(Date.now() + 86400000).toISOString()
+    });
+    await db.firestore.collection('messages').doc(expiredPairKey).set({
+      thread: [{ from: expiredUser, to: activeFriend, text: 'Old chat history', timestamp: pastDeletionDate }]
+    });
+
+    // 3. Seed non-expired user across all collections
+    await db.firestore.collection('users').doc(nonExpiredUser).set({
+      username: nonExpiredUser,
+      fullName: 'Non-Expired Account',
+      email: `${nonExpiredUser}@example.com`,
+      isDeleted: true,
+      deleted_at: new Date().toISOString(),
+      deletionScheduledAt: futurePurgeDate,
+      status: 'deactivated',
+      recoveryWindowDays: 30
+    });
+    await db.firestore.collection('_private').doc(nonExpiredUser).set({
+      password: '$2b$12$nonexpireduserhash',
+      friends: [activeFriend],
+      friendRequests: []
+    });
+    await db.firestore.collection('backups').doc(nonExpiredUser).set({
+      version: '2.0',
+      habits: [{ name: 'Preserved Habit', frequency: 'daily' }],
+      updatedAt: new Date().toISOString()
+    });
+    await db.firestore.collection('userData').doc(nonExpiredUser).set({
+      theme: 'light',
+      notes: 'Preserved user settings'
+    });
+    const nonExpiredSessionDoc = db.firestore.collection('sessions').doc('sess_nonexp_' + nonExpiredUser);
+    await nonExpiredSessionDoc.set({
+      username: nonExpiredUser,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 86400000).toISOString()
+    });
+    await db.firestore.collection('messages').doc(nonExpiredPairKey).set({
+      thread: [{ from: nonExpiredUser, to: activeFriend, text: 'Active chat history', timestamp: new Date().toISOString() }]
+    });
+
+    // 4. Verify initial document existence in Firestore
+    const [expUserInit, expPrivInit, expBkpInit, expDataInit, expSessInit, expMsgInit] = await Promise.all([
+      db.firestore.collection('users').doc(expiredUser).get(),
+      db.firestore.collection('_private').doc(expiredUser).get(),
+      db.firestore.collection('backups').doc(expiredUser).get(),
+      db.firestore.collection('userData').doc(expiredUser).get(),
+      expiredSessionDoc.get(),
+      db.firestore.collection('messages').doc(expiredPairKey).get()
+    ]);
+    assert.strictEqual(expUserInit.exists, true);
+    assert.strictEqual(expPrivInit.exists, true);
+    assert.strictEqual(expBkpInit.exists, true);
+    assert.strictEqual(expDataInit.exists, true);
+    assert.strictEqual(expSessInit.exists, true);
+    assert.strictEqual(expMsgInit.exists, true);
+
+    // 5. Run purge job on Firestore
+    const purgeResult = await db.purgeExpiredDeletedUsers({ dryRun: false });
+    assert.ok(purgeResult.purgedUsers.includes(expiredUser), 'Expired user must be purged');
+    assert.strictEqual(purgeResult.purgedUsers.includes(nonExpiredUser), false, 'Non-expired user must NOT be purged');
+
+    // 6. Confirm expired user documents are PERMANENTLY GONE
+    const [expUserAfter, expPrivAfter, expBkpAfter, expDataAfter, expSessAfter, expMsgAfter] = await Promise.all([
+      db.firestore.collection('users').doc(expiredUser).get(),
+      db.firestore.collection('_private').doc(expiredUser).get(),
+      db.firestore.collection('backups').doc(expiredUser).get(),
+      db.firestore.collection('userData').doc(expiredUser).get(),
+      expiredSessionDoc.get(),
+      db.firestore.collection('messages').doc(expiredPairKey).get()
+    ]);
+    assert.strictEqual(expUserAfter.exists, false, 'users doc of expired account must be permanently deleted');
+    assert.strictEqual(expPrivAfter.exists, false, '_private doc of expired account must be permanently deleted');
+    assert.strictEqual(expBkpAfter.exists, false, 'backups doc of expired account must be permanently deleted');
+    assert.strictEqual(expDataAfter.exists, false, 'userData doc of expired account must be permanently deleted');
+    assert.strictEqual(expSessAfter.exists, false, 'sessions doc of expired account must be permanently deleted');
+    assert.strictEqual(expMsgAfter.exists, false, 'message thread of expired account must be permanently deleted');
+
+    // 7. Confirm mutual friend list was scrubbed of the expired user
+    const friendPrivAfter = await db.firestore.collection('_private').doc(activeFriend).get();
+    assert.strictEqual(friendPrivAfter.exists, true);
+    assert.strictEqual(
+      (friendPrivAfter.data().friends || []).includes(expiredUser),
+      false,
+      'Mutual friend _private.friends must have expired user reference scrubbed'
+    );
+
+    // 8. Confirm non-expired deleted account remains COMPLETELY UNTOUCHED
+    const [nonExpUserAfter, nonExpPrivAfter, nonExpBkpAfter, nonExpDataAfter, nonExpSessAfter, nonExpMsgAfter] = await Promise.all([
+      db.firestore.collection('users').doc(nonExpiredUser).get(),
+      db.firestore.collection('_private').doc(nonExpiredUser).get(),
+      db.firestore.collection('backups').doc(nonExpiredUser).get(),
+      db.firestore.collection('userData').doc(nonExpiredUser).get(),
+      nonExpiredSessionDoc.get(),
+      db.firestore.collection('messages').doc(nonExpiredPairKey).get()
+    ]);
+    assert.strictEqual(nonExpUserAfter.exists, true, 'users doc of non-expired account must be preserved');
+    assert.strictEqual(nonExpUserAfter.data().isDeleted, true);
+    assert.strictEqual(nonExpPrivAfter.exists, true, '_private doc of non-expired account must be preserved');
+    assert.strictEqual(nonExpBkpAfter.exists, true, 'backups doc of non-expired account must be preserved');
+    assert.strictEqual(nonExpDataAfter.exists, true, 'userData doc of non-expired account must be preserved');
+    assert.strictEqual(nonExpSessAfter.exists, true, 'sessions doc of non-expired account must be preserved');
+    assert.strictEqual(nonExpMsgAfter.exists, true, 'message thread of non-expired account must be preserved');
+
+    // Confirm mutual friend still retains non-expired friend link
+    assert.ok(
+      (friendPrivAfter.data().friends || []).includes(nonExpiredUser),
+      'Mutual friend must retain link to non-expired account'
+    );
   });
 });

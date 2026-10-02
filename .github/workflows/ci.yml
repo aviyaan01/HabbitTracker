@@ -52,11 +52,16 @@ jobs:
         run: npm test
 
       - name: Run Firestore rules tests
-        run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project demo-habbittracker "node --test test/firestore-rules.test.js"
+        run: npm run test:rules
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
 
       - name: Run Firestore store tests
-        run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project demo-habbittracker "node --test test/firestore-store.test.js"
+        run: npm run test:store
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+
+      - name: Verify Web and Android assets byte-identical
+        run: |
+          sha256sum index.html app/src/main/assets/index.html
+          cmp --silent index.html app/src/main/assets/index.html || exit 1

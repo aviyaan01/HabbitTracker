@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { logger, requestIdMiddleware } = require('./src/logger');
 
 // Initialize Firebase Admin SDK for cryptographic token verification & Admin services
 let firebaseAdminAuth = null;
@@ -40,10 +41,11 @@ try {
     firebaseAdminAuth = getAuth(fbApp);
   }
 } catch (err) {
-  console.warn('⚠️ Warning: Firebase Admin Auth failed to initialize:', err.message);
+  logger.warn('Firebase Admin Auth failed to initialize', { error: err.message });
 }
 
 const app = express();
+app.use(requestIdMiddleware);
 app.set('trust proxy', 1); // Trust first hop reverse proxy (e.g. Render edge proxy) for correct req.ip and HSTS
 app.disable('x-powered-by'); // Prevent Express stack fingerprinting
 
@@ -91,7 +93,7 @@ async function backfillFirestoreUserUid(username, uid, email) {
         const data = docSnap.data() || {};
         if (!data.uid || data.uid !== uid) {
           await userDocRef.set({ uid: uid }, { merge: true });
-          console.log(`[Firestore Migration] Backfilled uid ${uid} for user ${username}`);
+          logger.info('[Firestore Migration] Backfilled uid for user', { username, uid });
         }
       }
     }
@@ -119,7 +121,7 @@ function validateSecretsConfig(options = {}) {
     }
     const clean = val.trim();
     if (KNOWN_DEFAULTS.has(clean.toLowerCase())) {
-      return `${name} is set to an insecure default value ("${clean}"). A strong unique secret is required.`;
+      return `${name} is set to an insecure default value. A strong unique secret is required.`;
     }
     if (clean.length < minLen) {
       return `${name} must be at least ${minLen} characters long (current length: ${clean.length}).`;
@@ -147,23 +149,28 @@ function validateSecretsConfig(options = {}) {
     }
   }
 
+  // In production mode, require at least one Google Client ID for secure audience verification
+  if (isProd) {
+    const webClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    const androidClientId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
+    if (!webClientId && !androidClientId) {
+      errors.push('Neither GOOGLE_CLIENT_ID nor GOOGLE_ANDROID_CLIENT_ID is configured. In production, at least one Google Client ID must be specified.');
+    }
+  }
+
   if (isProd) {
     if (errors.length > 0) {
-      console.error('\n=============================================================');
-      console.error('🛑 FATAL SECURITY CONFIGURATION ERROR (PRODUCTION MODE):');
-      errors.forEach(err => console.error(`  - ${err}`));
-      console.error('The server refuses to start in production with unsafe secrets.');
-      console.error('Please configure strong secrets (>= 16 characters) in your environment.');
-      console.error('=============================================================\n');
+      errors.forEach(err => logger.error('FATAL SECURITY CONFIGURATION ERROR', { error: err }));
+      logger.error('The server refuses to start in production with unsafe secrets.');
+      logger.error('Please configure strong secrets (>= 16 characters) in your environment.');
       if (exitOnError) {
         process.exit(1);
       }
     }
   } else {
     if (errors.length > 0) {
-      console.warn('\n⚠️ [SECURITY NOTICE - DEVELOPMENT MODE]:');
-      errors.forEach(err => console.warn(`  - ${err}`));
-      console.warn('In production (NODE_ENV=production), the server will refuse to start until these are fixed.\n');
+      errors.forEach(err => logger.warn('[SECURITY NOTICE - DEVELOPMENT MODE]', { notice: err }));
+      logger.warn('In production (NODE_ENV=production), the server will refuse to start until these are fixed.');
     }
   }
   return errors;
@@ -313,7 +320,7 @@ app.get('/login', (req, res) => {
 // Cloud Firestore + Non-Blocking Async In-Memory Storage
 // =============================================
 const dbAdapter = require('./src/database');
-dbAdapter.init().catch(err => console.error('Database initialization note:', err));
+dbAdapter.init().catch(err => logger.error('Database initialization note', { error: err.message }));
 
 // Non-blocking Database Snapshot Access (Zero Event-Loop Freezing)
 function readDB() {
@@ -327,6 +334,39 @@ function writeDB(data) {
 // Session Token Helpers (Asynchronous & Scalable)
 async function createSession(username) {
   return await dbAdapter.createSession(username, SESSION_EXPIRY_HOURS);
+}
+
+// =============================================
+// FRIENDS LEADERBOARD CACHE & INVALIDATION (Phase Y)
+// In-process 60-second TTL cache scoped by user to prevent redundant Firestore read bursts
+// =============================================
+const leaderboardCache = new Map(); // Map<username, { data: Object, limit: number, expiresAt: number }>
+const LEADERBOARD_CACHE_TTL_MS = 60 * 1000;
+
+function invalidateLeaderboardCache(usernames) {
+  if (!usernames) return;
+  const list = Array.isArray(usernames) ? usernames : [usernames];
+  for (const u of list) {
+    if (u) {
+      leaderboardCache.delete(String(u).toLowerCase().trim());
+    }
+  }
+}
+
+async function invalidateLeaderboardCacheForUserAndFriends(username) {
+  if (!username) return;
+  const key = String(username).toLowerCase().trim();
+  leaderboardCache.delete(key);
+  try {
+    const user = await dbAdapter.getUser(key, { includeDeleted: true });
+    if (user && Array.isArray(user.friends)) {
+      for (const f of user.friends) {
+        if (f) leaderboardCache.delete(String(f).toLowerCase().trim());
+      }
+    }
+  } catch (err) {
+    // Non-fatal cache eviction failure
+  }
 }
 
 // Authentication Middleware (Asynchronous O(1) Token & User Lookups)
@@ -375,6 +415,7 @@ async function requireAuth(req, res, next) {
 
     req.user = session.username;
     req.token = token;
+    logger.setUser(session.username);
     next();
   } catch (err) {
     next(err);
@@ -540,7 +581,7 @@ function aiCoachRateLimiter(req, res, next) {
 
   // 1. Check Hard Global Cap (Disables AI Coach if exceeded across entire platform)
   if (globalMonthlyCount >= globalMonthlyCap) {
-    console.warn(`[AI COACH BLOCKED] Global monthly hard cap reached (${globalMonthlyCount}/${globalMonthlyCap}). AI Coach is paused.`);
+    logger.warn('[AI COACH BLOCKED] Global monthly hard cap reached. AI Coach is paused.', { count: globalMonthlyCount, cap: globalMonthlyCap });
     res.setHeader('Retry-After', 3600);
     return res.status(429).json({
       error: 'AI Coach monthly platform capacity reached. Feature is temporarily paused to protect against billing overages.',
@@ -552,7 +593,7 @@ function aiCoachRateLimiter(req, res, next) {
 
   // 2. Check User Monthly Quota
   if (userMonthlyCount >= monthlyLimit) {
-    console.warn(`[AI COACH BLOCKED] User '${username}' exceeded monthly AI quota (${userMonthlyCount}/${monthlyLimit}).`);
+    logger.warn('[AI COACH BLOCKED] User exceeded monthly AI quota', { username, count: userMonthlyCount, limit: monthlyLimit });
     res.setHeader('Retry-After', 86400);
     return res.status(429).json({
       error: `Monthly AI Coach quota reached (${monthlyLimit} requests). Your quota resets at the start of next month.`,
@@ -564,7 +605,7 @@ function aiCoachRateLimiter(req, res, next) {
 
   // 3. Check User Daily Quota
   if (userDailyCount >= dailyLimit) {
-    console.warn(`[AI COACH BLOCKED] User '${username}' exceeded daily AI quota (${userDailyCount}/${dailyLimit}).`);
+    logger.warn('[AI COACH BLOCKED] User exceeded daily AI quota', { username, count: userDailyCount, limit: dailyLimit });
     const secondsUntilTomorrow = Math.max(60, Math.ceil((new Date().setUTCHours(24, 0, 0, 0) - Date.now()) / 1000));
     res.setHeader('Retry-After', secondsUntilTomorrow);
     return res.status(429).json({
@@ -585,7 +626,7 @@ function aiCoachRateLimiter(req, res, next) {
   const globalAlertKey = `global-80:${monthStr}`;
   if (nextGlobalMonthly >= global80Threshold && !aiCoachAlertsTriggered.has(globalAlertKey)) {
     aiCoachAlertsTriggered.add(globalAlertKey);
-    console.warn(`[AI COACH ALERT] ⚠️ Global monthly AI usage has reached 80% of platform cap (${nextGlobalMonthly}/${globalMonthlyCap})!`);
+    logger.warn('[AI COACH ALERT] ⚠️ Global monthly AI usage has reached 80% of platform cap!', { count: nextGlobalMonthly, cap: globalMonthlyCap });
   }
 
   // 80% User Monthly Quota Alert
@@ -593,7 +634,7 @@ function aiCoachRateLimiter(req, res, next) {
   const userMonthlyAlertKey = `user-monthly-80:${username}:${monthStr}`;
   if (nextUserMonthly >= userMonthly80Threshold && !aiCoachAlertsTriggered.has(userMonthlyAlertKey)) {
     aiCoachAlertsTriggered.add(userMonthlyAlertKey);
-    console.warn(`[AI COACH ALERT] ⚠️ User '${username}' has reached 80% of monthly AI quota (${nextUserMonthly}/${monthlyLimit}).`);
+    logger.warn('[AI COACH ALERT] ⚠️ User has reached 80% of monthly AI quota', { username, count: nextUserMonthly, limit: monthlyLimit });
   }
 
   // 80% User Daily Quota Alert
@@ -601,7 +642,7 @@ function aiCoachRateLimiter(req, res, next) {
   const userDailyAlertKey = `user-daily-80:${username}:${dateStr}`;
   if (nextUserDaily >= userDaily80Threshold && !aiCoachAlertsTriggered.has(userDailyAlertKey)) {
     aiCoachAlertsTriggered.add(userDailyAlertKey);
-    console.warn(`[AI COACH ALERT] ⚠️ User '${username}' has reached 80% of daily AI quota (${nextUserDaily}/${dailyLimit}).`);
+    logger.warn('[AI COACH ALERT] ⚠️ User has reached 80% of daily AI quota', { username, count: nextUserDaily, limit: dailyLimit });
   }
 
   // Commit updated usage
@@ -822,14 +863,28 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
   }
 
   // O(1) Asynchronous User and Email Check
-  const existingUser = await dbAdapter.getUser(normalizedUser);
+  const existingUser = await dbAdapter.getUser(normalizedUser, { includeDeleted: true });
   if (existingUser) {
+    if (existingUser.isDeleted) {
+      return res.status(409).json({
+        error: 'This username belongs to a deactivated account pending deletion. You can restore your account within the 30-day recovery window instead of registering again.',
+        code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
+        canRestore: true
+      });
+    }
     return res.status(409).json({ error: 'This username is already taken. Please try another one.' });
   }
 
   if (rawEmail && rawEmail.includes('@')) {
-    const emailUser = await dbAdapter.getUserByEmail(rawEmail);
+    const emailUser = await dbAdapter.getUserByEmail(rawEmail, { includeDeleted: true });
     if (emailUser) {
+      if (emailUser.isDeleted) {
+        return res.status(409).json({
+          error: 'An account with this email is deactivated and pending deletion. You can restore your account within the 30-day recovery window instead of registering again.',
+          code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
+          canRestore: true
+        });
+      }
       return res.status(400).json({ error: 'An account with this email is already registered!' });
     }
   }
@@ -846,6 +901,7 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
   });
 
   const token = await createSession(normalizedUser);
+  logger.setUser(normalizedUser);
 
   res.json({
     success: true,
@@ -878,8 +934,17 @@ app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
     });
   }
 
-  const user = await dbAdapter.getUser(normalizedUser);
+  const user = await dbAdapter.getUser(normalizedUser, { includeDeleted: true });
   if (user) {
+    if (user.isDeleted) {
+      return res.json({
+        available: false,
+        username: normalizedUser,
+        isDeactivated: true,
+        canRestore: true,
+        error: 'This username belongs to a deactivated account pending deletion. You can restore it within the 30-day recovery window.'
+      });
+    }
     return res.json({
       available: false,
       username: normalizedUser,
@@ -935,6 +1000,7 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
   }
 
   const token = await createSession(matchedUser);
+  logger.setUser(matchedUser);
 
   if (user.firebase_uid || user.firebaseUid) {
     backfillFirestoreUserUid(matchedUser, user.firebase_uid || user.firebaseUid, user.email).catch(() => {});
@@ -981,6 +1047,124 @@ app.get('/api/config', (req, res) => {
   });
 });
 
+// Helper to cryptographically verify Google ID Token (strictly enforced in all non-test environments; mocked only in NODE_ENV=test)
+async function verifyGoogleIdToken(credential) {
+  if (!credential || typeof credential !== 'string') {
+    return { ok: false, status: 400, error: 'A valid cryptographic Google ID token (credential) is required.' };
+  }
+
+  const parts = credential.split('.');
+  if (parts.length !== 3) {
+    return { ok: false, status: 400, error: 'Malformed Google authentication token structure.' };
+  }
+
+  const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const configuredAndroidId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
+
+  // When NODE_ENV is not 'test' and neither client ID is configured (e.g. production, staging, development, or unset),
+  // reject every Google token with 401 to prevent unvalidated audience vulnerabilities
+  if (process.env.NODE_ENV !== 'test' && !configuredWebId && !configuredAndroidId) {
+    return { ok: false, status: 401, error: 'Google Client ID is not configured. Authentication rejected.' };
+  }
+
+  let payload = null;
+
+  // Mock unsigned token decoding is strictly permitted ONLY in automated test mode (NODE_ENV === 'test').
+  // In ALL other environments (production, staging, development, or unset/undefined), real cryptographic
+  // verification (via Firebase Admin SDK or Google tokeninfo endpoint) is mandatory.
+  if (process.env.NODE_ENV !== 'test') {
+    let verified = false;
+    if (firebaseAdminAuth) {
+      try {
+        const decoded = await firebaseAdminAuth.verifyIdToken(credential);
+        if (decoded && decoded.email) {
+          payload = decoded;
+          verified = true;
+        }
+      } catch (fbErr) {
+        // Fall back to Google OAuth2 tokeninfo endpoint
+      }
+    }
+
+    if (!verified) {
+      try {
+        const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+        if (verifyRes.ok) {
+          payload = await verifyRes.json();
+          verified = true;
+        } else {
+          const errBody = await verifyRes.json().catch(() => ({}));
+          return {
+            ok: false,
+            status: 401,
+            error: 'Google cryptographic token verification failed: ' + (errBody.error_description || errBody.error || 'Invalid signature.')
+          };
+        }
+      } catch (netErr) {
+        return {
+          ok: false,
+          status: 401,
+          error: 'Google authentication service unreachable for cryptographic verification.'
+        };
+      }
+    }
+
+    if (!verified || !payload) {
+      return { ok: false, status: 401, error: 'Cryptographic Google ID token verification failed.' };
+    }
+  } else {
+    // Automated test mock: strictly active ONLY when NODE_ENV === 'test'
+    try {
+      payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
+    } catch (e) {
+      return { ok: false, status: 400, error: 'Invalid Google token payload encoding.' };
+    }
+  }
+
+  // 1. Validate Google Issuer
+  const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
+  if (!payload.iss || !validIssuers.includes(payload.iss)) {
+    return { ok: false, status: 400, error: 'Untrusted or invalid token issuer.' };
+  }
+
+  // 2. Validate Token Expiration
+  if (payload.exp && payload.exp * 1000 < Date.now()) {
+    return { ok: false, status: 400, error: 'Google authentication token has expired.' };
+  }
+
+  // 3. Validate Audience if Client ID is configured
+  if (configuredWebId || configuredAndroidId) {
+    const allowedAuds = [configuredWebId, configuredAndroidId].filter(Boolean);
+    const tokenAud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    const audMatch = allowedAuds.some(allowed => tokenAud.includes(allowed));
+    if (!audMatch) {
+      return { ok: false, status: 400, error: 'Google authentication token audience mismatch.' };
+    }
+  }
+
+  // 4. Verify Email Address (strict boolean check: must be explicitly true or 'true')
+  const isEmailVerified = payload.email_verified === true || payload.email_verified === 'true';
+  if (!isEmailVerified) {
+    return { ok: false, status: 400, error: 'Google email address is not verified.' };
+  }
+
+  const email = (payload.email || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return { ok: false, status: 400, error: 'Valid email could not be obtained from Google token.' };
+  }
+
+  const name = (payload.name || payload.given_name || '').trim();
+  const googleSub = payload.sub || '';
+
+  return {
+    ok: true,
+    payload,
+    email,
+    name,
+    googleSub
+  };
+}
+
 // Google Sign-In Endpoint with Strict Cryptographic Token Verification
 app.post('/api/auth/google', authRateLimiter, async (req, res) => {
   try {
@@ -990,58 +1174,13 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
     let googleSub = '';
 
     if (credential) {
-      if (typeof credential !== 'string') {
-        return res.status(400).json({ error: 'A valid cryptographic Google ID token (credential) is required.' });
+      const verification = await verifyGoogleIdToken(credential);
+      if (!verification.ok) {
+        return res.status(verification.status).json({ error: verification.error });
       }
-
-    const parts = credential.split('.');
-    if (parts.length !== 3) {
-      return res.status(400).json({ error: 'Malformed Google authentication token structure.' });
-    }
-
-    let payload;
-    try {
-      payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-    } catch (e) {
-      return res.status(400).json({ error: 'Invalid Google token payload encoding.' });
-    }
-
-    // 1. Validate Google Issuer
-    const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
-    if (!payload.iss || !validIssuers.includes(payload.iss)) {
-      return res.status(400).json({ error: 'Untrusted or invalid token issuer.' });
-    }
-
-    // 2. Validate Token Expiration
-    if (payload.exp && payload.exp * 1000 < Date.now()) {
-      return res.status(400).json({ error: 'Google authentication token has expired.' });
-    }
-
-    // 3. Validate Audience if Client ID is configured
-    const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-    const configuredAndroidId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
-    if (configuredWebId || configuredAndroidId) {
-      const allowedAuds = [configuredWebId, configuredAndroidId].filter(Boolean);
-      const tokenAud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-      const audMatch = allowedAuds.some(allowed => tokenAud.includes(allowed));
-      if (!audMatch) {
-        return res.status(400).json({ error: 'Google authentication token audience mismatch.' });
-      }
-    }
-
-    // 4. Verify Email Address
-    email = (payload.email || '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      return res.status(400).json({ error: 'Valid email could not be obtained from Google token.' });
-    }
-
-    if (payload.email_verified === false) {
-      return res.status(400).json({ error: 'Google email address is not verified.' });
-    }
-
-    name = (payload.name || payload.given_name || '').trim();
-    googleSub = payload.sub || '';
-    
+      email = verification.email;
+      name = verification.name;
+      googleSub = verification.googleSub;
     } else if (access_token) {
       // Verify via Google's userinfo endpoint using access token
       try {
@@ -1060,7 +1199,44 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'A valid cryptographic Google credential (ID token) or access_token is required.' });
     }
 
-    let userObj = await dbAdapter.getUserByEmail(email);
+    let userObj = await dbAdapter.getUserByEmail(email, { includeDeleted: true });
+    if (userObj && userObj.isDeleted) {
+      const targetUser = (userObj.username || userObj.fullName).toLowerCase().trim();
+      if (userObj.deletionScheduledAt && new Date(userObj.deletionScheduledAt) < new Date()) {
+        return res.status(410).json({ error: 'The 30-day recovery window for this account has expired.' });
+      }
+
+      if (req.body && req.body.restoreAccount === true) {
+        const friendsToInvalidate = [targetUser, ...(Array.isArray(userObj.friends) ? userObj.friends : [])];
+        await dbAdapter.restoreUser(targetUser);
+        invalidateLeaderboardCache(friendsToInvalidate);
+        const token = await createSession(targetUser);
+        logger.setUser(targetUser);
+
+        if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
+          backfillFirestoreUserUid(targetUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
+        }
+
+        return res.json({
+          success: true,
+          restored: true,
+          message: 'Account restored successfully! Welcome back.',
+          username: targetUser,
+          email,
+          token,
+          plan: userObj.plan || 'free',
+          profileName: userObj.fullName || name || targetUser
+        });
+      }
+
+      return res.status(409).json({
+        error: 'This Google account was deactivated and is pending permanent deletion. You can restore your account within the 30-day recovery window.',
+        code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
+        canRestore: true,
+        username: userObj.username
+      });
+    }
+
     let matchedUser = userObj ? (userObj.username || userObj.fullName) : null;
 
     // If not found, create new username from email prefix
@@ -1068,7 +1244,7 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
       const basePrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'user';
       let candidate = basePrefix;
       let counter = 1;
-      while (await dbAdapter.getUser(candidate)) {
+      while (await dbAdapter.getUser(candidate, { includeDeleted: true })) {
         candidate = `${basePrefix.slice(0, 10)}_${counter++}`;
       }
       matchedUser = candidate;
@@ -1107,7 +1283,7 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
       profileName: userObj.fullName || name || matchedUser
     });
   } catch (err) {
-    console.error('Google auth error:', err.message || 'Unknown auth error');
+    logger.error('Google auth error', { error: err.message || 'Unknown auth error' });
     res.status(500).json({ error: 'Failed to process Google authentication.' });
   }
 });
@@ -1238,6 +1414,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
     }
 
     await dbAdapter.saveUser(effectiveUsername, user);
+    await invalidateLeaderboardCacheForUserAndFriends(effectiveUsername);
 
     res.json({
       success: true,
@@ -1252,25 +1429,118 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       }
     });
   } catch (err) {
-    console.error('Profile update error:', err.message || 'Unknown profile error');
+    logger.error('Profile update error', { error: err.message || 'Unknown profile error' });
     res.status(500).json({ error: 'Failed to update profile.' });
   }
 });
 
 // =============================================
-// ACCOUNT & DATA DELETION API (Right to be Forgotten)
+// ACCOUNT & DATA DELETION API (Soft Delete with 30-Day Recovery Window)
 // =============================================
 app.delete('/api/user/account', requireAuth, async (req, res) => {
   try {
     const currentUsername = req.user;
+    const user = await dbAdapter.getUser(currentUsername, { includeDeleted: true });
+    const friendsToInvalidate = [currentUsername, ...(Array.isArray(user?.friends) ? user.friends : [])];
     await dbAdapter.deleteUser(currentUsername);
+    invalidateLeaderboardCache(friendsToInvalidate);
     res.json({
       success: true,
-      message: 'Your account and all associated personal data have been permanently deleted.'
+      message: 'Your account has been deactivated and scheduled for permanent deletion in 30 days. You may recover it within 30 days.',
+      recoveryWindowDays: 30,
+      status: 'deactivated',
+      deleted_at: new Date().toISOString()
     });
   } catch (err) {
-    console.error('Account deletion error:', err.message || 'Unknown account deletion error');
+    logger.error('Account deletion error', { error: err.message || 'Unknown account deletion error' });
     res.status(500).json({ error: 'Failed to delete account. Please try again later.' });
+  }
+});
+
+// Restore soft-deleted account within 30-day recovery window
+app.post('/api/user/restore', authRateLimiter, async (req, res) => {
+  try {
+    const { username, password, credential, googleCredential } = req.body || {};
+    const googleToken = credential || googleCredential;
+
+    let targetUsername = username ? username.toLowerCase().trim() : null;
+
+    // Handle Google ID token verification if provided
+    let googleEmail = null;
+    if (googleToken) {
+      const verification = await verifyGoogleIdToken(googleToken);
+      if (!verification.ok) {
+        return res.status(verification.status).json({ error: verification.error });
+      }
+      googleEmail = verification.email;
+    }
+
+    if (!targetUsername && googleEmail) {
+      const emailUser = await dbAdapter.getUserByEmail(googleEmail, { includeDeleted: true });
+      if (emailUser) {
+        targetUsername = (emailUser.username || emailUser.fullName).toLowerCase().trim();
+      }
+    }
+
+    if (!targetUsername) {
+      return res.status(400).json({ error: 'Please provide username or valid Google credential.' });
+    }
+
+    const cleanUser = targetUsername.toLowerCase().trim();
+    const user = await dbAdapter.getUser(cleanUser, { includeDeleted: true });
+    if (!user || !user.isDeleted) {
+      return res.status(404).json({ error: 'No deactivated account pending recovery found for this username.' });
+    }
+    if (user.deletionScheduledAt && new Date(user.deletionScheduledAt) < new Date()) {
+      return res.status(410).json({ error: 'The 30-day recovery window for this account has expired.' });
+    }
+
+    const storedPassword = user.password || user.passwordHash;
+    const isGoogleAccount = !storedPassword || user.authProvider === 'google';
+
+    if (googleEmail) {
+      const userEmail = (user.email || '').toLowerCase().trim();
+      if (userEmail !== googleEmail) {
+        return res.status(401).json({ error: 'Google credential email does not match account email.' });
+      }
+    } else if (password) {
+      if (!storedPassword) {
+        return res.status(400).json({
+          error: 'This account was created with Google Sign-In and has no password. Please restore by signing in with Google or providing your Google credential.',
+          code: 'GOOGLE_AUTH_REQUIRED',
+          requiresGoogleAuth: true
+        });
+      }
+      if (!verifyPassword(password.trim(), storedPassword)) {
+        return res.status(401).json({ error: 'Incorrect password.' });
+      }
+    } else {
+      if (isGoogleAccount) {
+        return res.status(400).json({
+          error: 'This account was created with Google Sign-In and has no password. Please restore by signing in with Google or providing your Google credential.',
+          code: 'GOOGLE_AUTH_REQUIRED',
+          requiresGoogleAuth: true
+        });
+      }
+      return res.status(400).json({ error: 'Please provide username and password.' });
+    }
+
+    // Capture friends list BEFORE calling restoreUser for guaranteed cache invalidation
+    const friendsToInvalidate = [cleanUser, ...(Array.isArray(user.friends) ? user.friends : [])];
+    await dbAdapter.restoreUser(cleanUser);
+    invalidateLeaderboardCache(friendsToInvalidate);
+
+    const token = await createSession(cleanUser);
+    logger.setUser(cleanUser);
+    res.json({
+      success: true,
+      message: 'Account restored successfully! Welcome back.',
+      token,
+      username: cleanUser
+    });
+  } catch (err) {
+    logger.error('Account restoration error', { error: err.message || 'Unknown account restoration error' });
+    res.status(500).json({ error: 'Failed to restore account.' });
   }
 });
 
@@ -1337,6 +1607,7 @@ app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, re
   }
 
   await dbAdapter.saveUser(username, user);
+  await invalidateLeaderboardCacheForUserAndFriends(username);
   res.json({
     success: true,
     message: 'Basic habit registry updated.',
@@ -1389,6 +1660,7 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
 
     await dbAdapter.saveUser(username, user);
     await dbAdapter.saveBackup(username, cloudBackup);
+    await invalidateLeaderboardCacheForUserAndFriends(username);
 
     res.json({
       success: true,
@@ -1397,7 +1669,7 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
       habitsCount: habitsList.length
     });
   } catch (err) {
-    console.error('Cloud backup error:', err.message || 'Unknown backup error');
+    logger.error('Cloud backup error', { error: err.message || 'Unknown backup error' });
     res.status(500).json({ error: 'Failed to save cloud backup.' });
   }
 });
@@ -1427,7 +1699,7 @@ app.get('/api/backup', requireAuth, async (req, res) => {
       lastUpdated: backup.exportedAt
     });
   } catch (err) {
-    console.error('Cloud backup retrieval error:', err.message || 'Unknown retrieval error');
+    logger.error('Cloud backup retrieval error', { error: err.message || 'Unknown retrieval error' });
     res.status(500).json({ error: 'Failed to retrieve cloud backup.' });
   }
 });
@@ -1515,7 +1787,7 @@ async function handleUserSearch(req, res) {
 
     res.json({ success: true, users });
   } catch (err) {
-    console.error('User search error:', err.message || 'Unknown search error');
+    logger.error('User search error', { error: err.message || 'Unknown search error' });
     res.status(500).json({ error: 'Failed to search users.' });
   }
 }
@@ -1633,9 +1905,10 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
     }
 
     const token = await createSession(normUser);
+    logger.setUser(normUser);
     res.json({ success: true, username: normUser, token });
   } catch (err) {
-    console.error('Offline account sync error:', err.message || 'Unknown sync error');
+    logger.error('Offline account sync error', { error: err.message || 'Unknown sync error' });
     res.status(500).json({ error: 'Failed to sync offline account.' });
   }
 });
@@ -1648,7 +1921,7 @@ app.get('/api/friends', requireAuth, async (req, res) => {
     const friends = await dbAdapter.getFriends(req.user, limit, offset);
     res.json({ success: true, friends, limit, offset });
   } catch (err) {
-    console.error('Get friends error:', err.message || 'Unknown get friends error');
+    logger.error('Get friends error', { error: err.message || 'Unknown get friends error' });
     res.status(500).json({ error: 'Failed to fetch friends.' });
   }
 });
@@ -1701,7 +1974,7 @@ app.post('/api/friends/add', requireAuth, friendActionRateLimiter, validateBody(
       return res.status(400).json({ error: opErr.message });
     }
   } catch (err) {
-    console.error('Send friend request error:', err.message || 'Unknown add friend error');
+    logger.error('Send friend request error', { error: err.message || 'Unknown add friend error' });
     res.status(500).json({ error: 'Failed to send friend request.' });
   }
 });
@@ -1720,7 +1993,7 @@ app.get('/api/friends/requests', requireAuth, async (req, res) => {
       outgoing
     });
   } catch (err) {
-    console.error('Get friend requests error:', err.message || 'Unknown get requests error');
+    logger.error('Get friend requests error', { error: err.message || 'Unknown get requests error' });
     res.status(500).json({ error: 'Failed to fetch friend requests.' });
   }
 });
@@ -1747,12 +2020,13 @@ app.post('/api/friends/accept', requireAuth, friendActionRateLimiter, validateBo
 
     try {
       const acceptedTarget = await dbAdapter.acceptFriendRequest(currentUsername, trimmedFriend);
+      invalidateLeaderboardCache([currentUsername, trimmedFriend]);
       res.json({ success: true, message: `You are now friends with @${acceptedTarget}!` });
     } catch (opErr) {
       return res.status(400).json({ error: opErr.message });
     }
   } catch (err) {
-    console.error('Accept friend error:', err.message || 'Unknown accept friend error');
+    logger.error('Accept friend error', { error: err.message || 'Unknown accept friend error' });
     res.status(500).json({ error: 'Failed to accept friend request.' });
   }
 });
@@ -1768,9 +2042,10 @@ app.post('/api/friends/reject', requireAuth, friendActionRateLimiter, validateBo
     }
 
     await dbAdapter.rejectFriendRequest(currentUsername, friendUsername.trim());
+    invalidateLeaderboardCache([currentUsername, friendUsername.trim()]);
     res.json({ success: true, message: 'Friend request rejected.' });
   } catch (err) {
-    console.error('Reject friend error:', err.message || 'Unknown reject friend error');
+    logger.error('Reject friend error', { error: err.message || 'Unknown reject friend error' });
     res.status(500).json({ error: 'Failed to reject friend request.' });
   }
 });
@@ -1792,9 +2067,10 @@ app.post('/api/friends/cancel', requireAuth, friendActionRateLimiter, validateBo
     }
 
     await dbAdapter.cancelFriendRequest(currentUsername, trimmedFriend);
+    invalidateLeaderboardCache([currentUsername, trimmedFriend]);
     res.json({ success: true, message: 'Friend request cancelled.' });
   } catch (err) {
-    console.error('Cancel friend request error:', err.message || 'Unknown cancel friend error');
+    logger.error('Cancel friend request error', { error: err.message || 'Unknown cancel friend error' });
     res.status(500).json({ error: 'Failed to cancel friend request.' });
   }
 });
@@ -1810,9 +2086,10 @@ app.post('/api/friends/remove', requireAuth, friendActionRateLimiter, validateBo
     }
 
     await dbAdapter.removeFriend(currentUsername, friendUsername.trim());
+    invalidateLeaderboardCache([currentUsername, friendUsername.trim()]);
     res.json({ success: true, message: `Removed @${friendUsername.trim()} from friends.` });
   } catch (err) {
-    console.error('Remove friend error:', err.message || 'Unknown remove friend error');
+    logger.error('Remove friend error', { error: err.message || 'Unknown remove friend error' });
     res.status(500).json({ error: 'Failed to remove friend.' });
   }
 });
@@ -1837,7 +2114,7 @@ app.get('/api/friends/:username', requireAuth, async (req, res) => {
 
     res.json(profile);
   } catch (err) {
-    console.error('Fetch friend profile error:', err.message || 'Unknown fetch profile error');
+    logger.error('Fetch friend profile error', { error: err.message || 'Unknown fetch profile error' });
     res.status(500).json({ error: 'Failed to fetch friend profile.' });
   }
 });
@@ -1914,7 +2191,7 @@ async function handleNudge(req, res) {
       message: `You nudged @${trimmedFriend}! ${reactionEmoji}`
     });
   } catch (err) {
-    console.error('Nudge error:', err.message || 'Unknown nudge error');
+    logger.error('Nudge error', { error: err.message || 'Unknown nudge error' });
     res.status(500).json({ error: 'Failed to send nudge.' });
   }
 }
@@ -1960,7 +2237,7 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
       message: `Delivered ${deliveredCount} queued nudge(s).`
     });
   } catch (err) {
-    console.error('Deliver pending nudges error:', err.message || 'Unknown deliver nudges error');
+    logger.error('Deliver pending nudges error', { error: err.message || 'Unknown deliver nudges error' });
     res.status(500).json({ error: 'Failed to deliver queued nudges.' });
   }
 });
@@ -1989,7 +2266,7 @@ app.get('/api/messages/:friendUsername', requireAuth, async (req, res) => {
     if (err.message && err.message.includes('confirmed friends')) {
       return res.status(403).json({ error: err.message });
     }
-    console.error('Fetch messages error:', err.message || 'Unknown fetch messages error');
+    logger.error('Fetch messages error', { error: err.message || 'Unknown fetch messages error' });
     res.status(500).json({ error: 'Failed to retrieve messages.' });
   }
 });
@@ -2019,7 +2296,7 @@ app.post('/api/messages', requireAuth, messageRateLimiter, validateBody(SendMess
       return res.status(403).json({ error: opErr.message });
     }
   } catch (err) {
-    console.error('Send message error:', err.message || 'Unknown send message error');
+    logger.error('Send message error', { error: err.message || 'Unknown send message error' });
     res.status(500).json({ error: 'Failed to send message.' });
   }
 });
@@ -2030,15 +2307,40 @@ app.post('/api/messages', requireAuth, messageRateLimiter, validateBody(SendMess
 app.get('/api/leaderboard', requireAuth, async (req, res) => {
   try {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const userKey = (req.user || '').toLowerCase().trim();
+
+    const cached = leaderboardCache.get(userKey);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now && cached.limit === limit) {
+      return res.json(cached.data);
+    }
+
     const result = await dbAdapter.getLeaderboard(req.user, limit);
-    res.json({
+    const responsePayload = {
       success: true,
       leaderboard: result.leaderboard,
       totalParticipants: result.totalParticipants,
       limit
+    };
+
+    leaderboardCache.set(userKey, {
+      data: responsePayload,
+      limit,
+      expiresAt: now + LEADERBOARD_CACHE_TTL_MS
     });
+
+    // Prune stale cache entries if cache size grows beyond 500
+    if (leaderboardCache.size > 500) {
+      for (const [key, entry] of leaderboardCache.entries()) {
+        if (entry.expiresAt <= now) {
+          leaderboardCache.delete(key);
+        }
+      }
+    }
+
+    res.json(responsePayload);
   } catch (err) {
-    console.error('Leaderboard error:', err.message || 'Unknown leaderboard error');
+    logger.error('Leaderboard error', { error: err.message || 'Unknown leaderboard error' });
     res.status(500).json({ error: 'Failed to generate leaderboard.' });
   }
 });
@@ -2102,7 +2404,7 @@ app.post('/api/ai/coach', requireAuth, aiCoachBurstLimiter, aiCoachRateLimiter, 
           }
         }
       } catch (geminiErr) {
-        console.warn('Gemini API call failed, falling back to local coach engine:', geminiErr.message);
+        logger.warn('Gemini API call failed, falling back to local coach engine', { error: geminiErr.message });
       }
     }
 
@@ -2114,7 +2416,7 @@ app.post('/api/ai/coach', requireAuth, aiCoachBurstLimiter, aiCoachRateLimiter, 
       source: 'offline-coach-engine'
     });
   } catch (err) {
-    console.error('AI Coach error:', err.message);
+    logger.error('AI Coach error', { error: err.message });
     res.status(500).json({ error: 'Failed to generate habit coaching advice.' });
   }
 });
@@ -2614,7 +2916,7 @@ app.all('/api/*', (req, res) => {
 // =============================================
 app.use((err, req, res, next) => {
   // Log message safely on server side without dumping raw request bodies or auth headers
-  console.error('Unhandled server error:', err.message || 'Unknown error');
+  logger.error('Unhandled server error', { error: err.message || 'Unknown error', status: err.status || 500 });
   if (res.headersSent) {
     return next(err);
   }
@@ -2629,40 +2931,44 @@ app.validateSecretsConfig = validateSecretsConfig;
 app._rateLimitBuckets = rateLimitBuckets;
 app._aiCoachUsageRecords = aiCoachUsageRecords;
 app._aiCoachAlertsTriggered = aiCoachAlertsTriggered;
+app._leaderboardCache = leaderboardCache;
+app._invalidateLeaderboardCache = invalidateLeaderboardCache;
+app._invalidateLeaderboardCacheForUserAndFriends = invalidateLeaderboardCacheForUserAndFriends;
 app._resetAllRateLimits = () => {
   rateLimitBuckets.clear();
   aiCoachUsageRecords.clear();
   aiCoachAlertsTriggered.clear();
+  leaderboardCache.clear();
 };
 module.exports = app;
 
 if (require.main === module) {
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`HabbitTracker Server running at http://0.0.0.0:${PORT}`);
-    console.log(`Security: x-powered-by disabled, environment secrets active, error masking enabled.`);
+    logger.info('HabbitTracker Server running', { port: PORT, host: '0.0.0.0' });
+    logger.info('Security: x-powered-by disabled, environment secrets active, error masking enabled.');
   });
 
   // Graceful shutdown handling for Render / container deployments (SIGTERM & SIGINT)
   const handleShutdown = (signal) => {
-    console.log(`\n[Shutdown] Received ${signal}. Starting graceful shutdown...`);
+    logger.info('[Shutdown] Received shutdown signal. Starting graceful shutdown...', { signal });
     server.close(async () => {
-      console.log('[Shutdown] HTTP server closed. In-flight requests drained.');
+      logger.info('[Shutdown] HTTP server closed. In-flight requests drained.');
       try {
         if (dbAdapter && typeof dbAdapter.persistAsync === 'function') {
-          console.log('[Shutdown] Persisting local database state...');
+          logger.info('[Shutdown] Persisting local database state...');
           await dbAdapter.persistAsync();
         }
-        console.log('[Shutdown] Cleanup complete. Exiting cleanly.');
+        logger.info('[Shutdown] Cleanup complete. Exiting cleanly.');
         process.exit(0);
       } catch (err) {
-        console.error('[Shutdown] Error persisting database state:', err);
+        logger.error('[Shutdown] Error persisting database state', { error: err.message });
         process.exit(1);
       }
     });
 
     // Force exit if connections take longer than 10 seconds to close
     setTimeout(() => {
-      console.error('[Shutdown] Graceful shutdown timeout (10s) reached. Forcing process exit.');
+      logger.error('[Shutdown] Graceful shutdown timeout (10s) reached. Forcing process exit.');
       process.exit(1);
     }, 10000).unref();
   };
