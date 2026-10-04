@@ -3,18 +3,6 @@
 # proguardFiles setting in build.gradle.kts.
 
 # =============================================
-# WebView JavaScript Bridge (CRITICAL)
-# =============================================
-# Keep the AndroidBridge class and all its @JavascriptInterface methods
-# so the JS in index.html can call them via window.AndroidBridge.*
--keepclassmembers class com.example.habittracker.MainActivity$AndroidBridge {
-    @android.webkit.JavascriptInterface *;
-}
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface *;
-}
-
-# =============================================
 # Kotlin & Coroutines
 # =============================================
 -keepclassmembers class kotlinx.coroutines.** { *; }

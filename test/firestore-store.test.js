@@ -137,8 +137,8 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     const res1 = await makeRequest('POST', '/api/auth/register', {
       username: user1,
       password: user1Pass,
-      email: `fs1_${testId}@example.com`,
-      fullName: 'Firestore User One'
+      fullName: 'Firestore User One',
+      className: 'Class 10A'
     });
     assert.ok([200, 201].includes(res1.statusCode), `Register failed: ${JSON.stringify(res1.data)}`);
     assert.ok(res1.data.token, 'Must return token');
@@ -148,8 +148,8 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     const res2 = await makeRequest('POST', '/api/auth/register', {
       username: user2,
       password: user2Pass,
-      email: `fs2_${testId}@example.com`,
-      fullName: 'Firestore User Two'
+      fullName: 'Firestore User Two',
+      className: 'Class 9B'
     });
     assert.ok([200, 201].includes(res2.statusCode), `Register failed: ${JSON.stringify(res2.data)}`);
     assert.ok(res2.data.token, 'Must return token');
@@ -159,6 +159,7 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     const userDocSnap = await db.firestore.collection('users').doc(user1.toLowerCase()).get();
     assert.strictEqual(userDocSnap.exists, true, 'User document must physically exist in Firestore users collection');
     assert.strictEqual(userDocSnap.data().username, user1.toLowerCase());
+    assert.strictEqual(userDocSnap.data().className, 'Class 10A');
 
     // Verify Session document physically exists in Firestore collection 'sessions'
     // Sessions are keyed by SHA-256(token) — never the raw plaintext token
@@ -385,7 +386,9 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     const user3 = 'fs_u3_' + testId;
     const reg3 = await makeRequest('POST', '/api/auth/register', {
       username: user3,
-      password: 'SecurePassWord3!'
+      password: 'SecurePassWord3!',
+      fullName: 'Firestore User Three',
+      className: 'Class 8'
     });
     assert.strictEqual(reg3.statusCode, 200);
     const user3Token = reg3.data.token;

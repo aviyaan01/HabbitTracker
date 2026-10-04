@@ -2,7 +2,6 @@
   "auth": {
     "providers": {
       "emailPassword": true,
-      "googleSignIn": true,
       "phone": true
     }
   },

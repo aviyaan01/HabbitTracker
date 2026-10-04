@@ -8,7 +8,7 @@ team/organization accounts.
 ## Stack (do not change without asking)
 - Backend: Node.js + Express (server.js)
 - Database: Google Cloud Firestore (production), data/db.json (local dev fallback only)
-- Auth: Custom session tokens (bcrypt passwords) + Firebase Auth (Google Sign-In)
+- Auth: Custom username/password sessions (bcrypt) + Firebase phone auth and Firestore.
 - Frontend: Vanilla JS PWA (index.html, login.html)
 - Android: Kotlin WebView app loading the same web assets (app/src/main/assets/)
 - Hosting: Render (backend)

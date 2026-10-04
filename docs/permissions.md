@@ -129,13 +129,12 @@ This audit evaluates the authentication and authorization model of **HabitTracke
 | Endpoint | Method | Auth Required | Ownership Check Present | Access Control Mechanism | Fix Needed |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `/login` | `GET` | No | N/A | Serves static login interface | None |
-| `/api/config` | `GET` | No | N/A | Public safe config (OAuth client IDs, Firebase public config; zero secrets) | None |
+| `/api/config` | `GET` | No | N/A | Public Firebase client config; zero server secrets | None |
 | `/api/challenges` | `GET` | No | N/A | Public catalog of available habit challenge templates | None |
 | `/api/auth/register` | `POST` | No | N/A | Rate-limited user registration (validates schema, hashes password with bcrypt) | None |
 | `/api/auth/check-username` | `GET` | No | N/A | Rate-limited username collision lookup | None |
 | `/api/auth/login` | `POST` | No | N/A | Rate-limited login (validates credentials with bcrypt, issues 256-bit token) | None |
 | `/api/auth/logout` | `POST` | Optional | **Yes** | Revokes the caller's active session token from the session store | None |
-| `/api/auth/google` | `POST` | No | **Yes** | Verifies Google/Firebase ID token cryptographically; derives email/uid securely | None |
 | `/api/auth/sync-offline-account` | `POST` | No (Proof req) | **Yes** | Rejects account takeover without password verification or Firebase token proof | None |
 | `/api/user/profile` | `GET` | `requireAuth` | **Yes** | Scoped strictly to `req.user`. Returns only authenticated caller's profile | None |
 | `/api/user/profile` | `PUT` | `requireAuth` | **Yes** | Updates `req.user`. Requires valid `currentPassword` to change password | None |

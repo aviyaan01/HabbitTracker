@@ -397,7 +397,7 @@ class DatabaseAdapter {
 
     if (this.mode === 'firestore') {
       // Split into public doc (client-visible) and _private doc (server-only)
-      const PUBLIC_FIELDS = new Set(['username', 'email', 'fullName', 'photo', 'bloodGroup',
+      const PUBLIC_FIELDS = new Set(['username', 'email', 'fullName', 'className', 'photo', 'bloodGroup',
         'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
         'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt']);
       const PRIVATE_FIELDS = new Set(['password', 'passwordHash', 'friends', 'friendRequests',
@@ -1187,6 +1187,7 @@ class DatabaseAdapter {
       isFriend: true,
       username: targetUser.username || target,
       fullName: targetUser.fullName || targetUser.username || target,
+      className: targetUser.className || '',
       photo: targetUser.photo || '',
       bloodGroup: targetUser.bloodGroup || 'Not specified',
       highestStreak: (targetUser.activity && targetUser.activity.highestStreak) || 0,

@@ -2,7 +2,7 @@
 // FULL APP FLOW INTEGRATION TEST SUITE
 // Validates end-to-end user operations:
 // 1. Register & Login
-// 2. Google Login verification
+// 2. Username/password authentication
 // 3. Offline account sync & takeover protection
 // 4. Friends system (add, pending requests, accept, list)
 // 5. Nudge delivery, self-nudge denial & rate limiting
@@ -123,19 +123,20 @@ describe('Full App Flow Integration Tests', () => {
     const res1 = await makeRequest('POST', '/api/auth/register', {
       username: user1,
       password: user1Pass,
-      email: `user1_${testId}@example.com`,
-      fullName: 'Flow User One'
+      fullName: 'Flow User One',
+      className: 'Class 10A'
     });
     assert.ok([200, 201].includes(res1.statusCode), `User 1 register failed: ${JSON.stringify(res1.data)}`);
     assert.ok(res1.data.token, 'Must return session token upon registration');
     assert.strictEqual(res1.data.username, user1);
+    assert.strictEqual(res1.data.className, 'Class 10A');
     user1Token = res1.data.token;
 
     const res2 = await makeRequest('POST', '/api/auth/register', {
       username: user2,
       password: user2Pass,
-      email: `user2_${testId}@example.com`,
-      fullName: 'Flow User Two'
+      fullName: 'Flow User Two',
+      className: 'Class 9B'
     });
     assert.ok([200, 201].includes(res2.statusCode), `User 2 register failed: ${JSON.stringify(res2.data)}`);
     assert.ok(res2.data.token, 'Must return session token upon registration');
@@ -161,16 +162,6 @@ describe('Full App Flow Integration Tests', () => {
       password: 'WrongPassword!'
     });
     assert.strictEqual(failRes.statusCode, 401);
-  });
-
-  // 3. GOOGLE LOGIN VALIDATION
-  test('3. Google Login: Rejects forged/unverified tokens without legitimate credentials', async () => {
-    const res = await makeRequest('POST', '/api/auth/google', {
-      credential: 'fake.jwt.token.that.is.not.signed.by.google',
-      email: 'attacker@gmail.com',
-      name: 'Fake User'
-    });
-    assert.ok([400, 401].includes(res.statusCode), 'Forged Google ID token must be rejected with 400 or 401');
   });
 
   // 4. OFFLINE SYNC
@@ -252,16 +243,16 @@ describe('Full App Flow Integration Tests', () => {
     const foundByName = nameSearchRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
     assert.ok(foundByName, 'Must find User 2 by full name substring');
 
-    // E: Search finds known user by exact email
-    const emailSearchRes = await makeRequest(
+    // E: Search finds known user by exact username
+    const exactUsernameSearch = await makeRequest(
       'GET',
-      `/api/users/search?q=user2_${testId}@example.com`,
+      `/api/users/search?q=${user2}`,
       null,
       { Authorization: `Bearer ${user1Token}` }
     );
-    assert.strictEqual(emailSearchRes.statusCode, 200);
-    const foundByEmail = emailSearchRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
-    assert.ok(foundByEmail, 'Must find User 2 by exact email match');
+    assert.strictEqual(exactUsernameSearch.statusCode, 200);
+    const foundByExactUsername = exactUsernameSearch.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.ok(foundByExactUsername, 'Must find User 2 by exact username');
 
     // F: Exclude caller: User 1 searching their own username must NOT return User 1
     const ownSearchRes = await makeRequest(
@@ -301,6 +292,8 @@ describe('Full App Flow Integration Tests', () => {
     const rateReg = await makeRequest('POST', '/api/auth/register', {
       username: rateUser,
       password: 'RateLimitPassword123!',
+      fullName: 'Rate Limit User',
+      className: 'Class 8',
       fullName: 'Rate Limit Tester'
     });
     assert.strictEqual(rateReg.statusCode, 200);
@@ -352,7 +345,8 @@ describe('Full App Flow Integration Tests', () => {
     const digitEmail = `sdnoyon14_${testId.slice(-4)}@gmail.com`;
     const digitReg = await makeRequest('POST', '/api/auth/register', {
       username: digitUser,
-      email: digitEmail,
+      fullName: 'Digit Test User',
+      className: 'Class 7',
       password: 'DigitPassword123!',
       fullName: 'Shashwoto Das Noyon'
     });

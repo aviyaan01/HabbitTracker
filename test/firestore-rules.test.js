@@ -305,13 +305,13 @@ describe('Firestore Security Rules Unit Tests', () => {
   // ----------------------------------------------------------------
   // 10. Legitimate field updates SUCCEED
   // ----------------------------------------------------------------
-  test('10. Legitimate client-editable fields (fullName, photo, bloodGroup, habits) can update', async () => {
+  test('10. Legitimate client-editable fields (fullName, className, photo, bloodGroup, habits) can update', async () => {
     const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
 
     // Seed Alice's doc via admin
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await ctx.firestore().collection('users').doc('alice').set({
-        uid: 'alice_uid', username: 'alice', fullName: 'Alice', email: 'alice@example.com',
+        uid: 'alice_uid', username: 'alice', fullName: 'Alice', className: 'Class 10A', email: 'alice@example.com',
         bloodGroup: 'O+', photo: '', plan: 'free', basic_habit_names: []
       });
     });
@@ -320,6 +320,11 @@ describe('Firestore Security Rules Unit Tests', () => {
     await assertSucceeds(
       aliceDb.collection('users').doc('alice').update({ fullName: 'Alice Updated' })
     );
+
+    // className is editable but bounded to a short string.
+    await assertSucceeds(aliceDb.collection('users').doc('alice').update({ className: 'Class 11B' }));
+    await assertFails(aliceDb.collection('users').doc('alice').update({ className: 'x'.repeat(31) }));
+    await assertFails(aliceDb.collection('users').doc('alice').update({ className: 123 }));
 
     // photo update must succeed
     await assertSucceeds(

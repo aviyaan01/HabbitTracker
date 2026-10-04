@@ -47,7 +47,7 @@ Establish a transparent and reliable monetization model between the Free and Pro
 1. **Free / Standard Tier (৳0):**
    - Daily habit and task tracking.
    - Basic streak counter and weekly view.
-   - Google Sign-In and cloud backup.
+   - Additional account options and cloud backup.
 2. **Pro Monthly (৳199 / $1.99 per month):**
    - Unlimited habit creation.
    - Full AI Habit Coach (Gemini AI Powered).

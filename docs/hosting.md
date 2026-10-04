@@ -6,7 +6,7 @@
 |---|---|---|---|
 | **Backend API** | [Render](https://render.com) Web Service (`habbittracker-1.onrender.com`) | Free Instance (0.1 CPU, 512 MB RAM) | Oregon, US-West |
 | **Database** | Google Cloud Firestore | Spark Tier (Free Default DB: `(default)`) | `us-central1` |
-| **Authentication** | Firebase Auth (Google Sign-In) + Custom Bcrypt Sessions | Spark Free Tier | Global |
+| **Authentication** | Username/password (bcrypt) + Firebase phone auth | Spark Free Tier | Global |
 | **AI Habit Coach** | Google AI Studio (Gemini 2.5 Flash API) | Free Tier (Rate-limited, 15 RPM) | Global |
 | **Android Client** | Kotlin Native WebView APK | Side-loaded (debug/release APK) | Client Device |
 | **Web PWA** | Static Web Assets on Backend / Netlify / Vercel | Free Tier | Edge CDN |

@@ -149,15 +149,6 @@ function validateSecretsConfig(options = {}) {
     }
   }
 
-  // In production mode, require at least one Google Client ID for secure audience verification
-  if (isProd) {
-    const webClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-    const androidClientId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
-    if (!webClientId && !androidClientId) {
-      errors.push('Neither GOOGLE_CLIENT_ID nor GOOGLE_ANDROID_CLIENT_ID is configured. In production, at least one Google Client ID must be specified.');
-    }
-  }
-
   if (isProd) {
     if (errors.length > 0) {
       errors.forEach(err => logger.error('FATAL SECURITY CONFIGURATION ERROR', { error: err }));
@@ -731,15 +722,14 @@ const UserSearchQuerySchema = z.object({
 });
 
 const RegisterInputSchema = z.object({
-  username: z.string().trim().max(30).optional(),
-  email: z.string().trim().max(120).optional(),
-  fullName: z.string().trim().max(80).optional(),
-  password: z.string().min(4, 'Password must be at least 4 characters long').max(128)
+  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Username must be 3-20 lowercase letters, numbers, or underscores.'),
+  fullName: z.string().trim().min(2, 'Full name must be 2-60 characters.').max(60, 'Full name must be 2-60 characters.'),
+  className: z.string().trim().min(1, 'Class must be 1-30 characters.').max(30, 'Class must be 1-30 characters.'),
+  password: z.string().trim().min(6, 'Password must be at least 6 characters long.').max(128)
 });
 
 const LoginInputSchema = z.object({
-  username: z.string().trim().max(120).optional(),
-  email: z.string().trim().max(120).optional(),
+  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Enter a valid username.'),
   password: z.string().min(1, 'Password is required').max(128)
 });
 
@@ -750,14 +740,20 @@ const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
   message: 'Photo must be an HTTPS URL or a base64 image data URI (jpeg, jpg, png, webp, gif) up to 120KB.'
 }).optional().nullable();
 
+const RestoreInputSchema = z.object({
+  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Enter a valid username.'),
+  password: z.string().min(1, 'Password is required').max(128)
+});
+
 const ProfileUpdateInputSchema = z.object({
-  fullName: z.string().trim().max(80).optional(),
-  username: z.string().trim().min(3).max(30).optional(),
+  fullName: z.string().trim().min(2).max(60).optional(),
+  className: z.string().trim().min(1).max(30).optional(),
+  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/).optional(),
   email: z.string().trim().max(120).optional().nullable(),
   bloodGroup: z.string().trim().max(10).optional(),
   photo: SafePhotoSchema,
   currentPassword: z.string().optional(),
-  newPassword: z.string().min(4).max(128).optional()
+  newPassword: z.string().min(6).max(128).optional()
 }).passthrough();
 
 const SyncInputSchema = z.object({
@@ -834,40 +830,15 @@ const AdminLoginInputSchema = z.object({
 
 // User registration
 app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema), async (req, res) => {
-  const rawEmail = (req.body.email || '').trim().toLowerCase();
-  let rawUsername = (req.body.username || '').trim();
-  const { password } = req.body;
+  const { username, fullName, className, password } = req.body;
+  const normalizedUser = username;
 
-  // Backward compatibility: if username not passed but email is passed
-  if (!rawUsername && req.body.email) {
-    rawUsername = req.body.email;
-  }
-
-  if (!rawUsername || !password) {
-    return res.status(400).json({ error: 'Please provide both username and password!' });
-  }
-
-  let normalizedUser = rawUsername.toLowerCase();
-  if (normalizedUser.includes('@')) {
-    normalizedUser = normalizedUser.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-  }
-  
-  // Username validation (3-15 chars, letters, numbers, underscore)
-  const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
-  if (!usernameRegex.test(normalizedUser)) {
-    return res.status(400).json({ error: 'Username must be 3-15 characters long and contain only English letters, numbers, or underscore.' });
-  }
-
-  if (password.length < 4) {
-    return res.status(400).json({ error: 'Password must be at least 4 characters long!' });
-  }
-
-  // O(1) Asynchronous User and Email Check
+  // Include soft-deleted accounts so their usernames remain reserved during recovery.
   const existingUser = await dbAdapter.getUser(normalizedUser, { includeDeleted: true });
   if (existingUser) {
     if (existingUser.isDeleted) {
       return res.status(409).json({
-        error: 'This username belongs to a deactivated account pending deletion. You can restore your account within the 30-day recovery window instead of registering again.',
+        error: 'This username belongs to a deactivated account pending deletion. Restore it within the 30-day recovery window.',
         code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
         canRestore: true
       });
@@ -875,26 +846,12 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
     return res.status(409).json({ error: 'This username is already taken. Please try another one.' });
   }
 
-  if (rawEmail && rawEmail.includes('@')) {
-    const emailUser = await dbAdapter.getUserByEmail(rawEmail, { includeDeleted: true });
-    if (emailUser) {
-      if (emailUser.isDeleted) {
-        return res.status(409).json({
-          error: 'An account with this email is deactivated and pending deletion. You can restore your account within the 30-day recovery window instead of registering again.',
-          code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
-          canRestore: true
-        });
-      }
-      return res.status(400).json({ error: 'An account with this email is already registered!' });
-    }
-  }
-
-  // Save credentials with secure bcrypt hashing & initialize lightweight user mapping
   await dbAdapter.saveUser(normalizedUser, {
     username: normalizedUser,
-    fullName: (req.body.fullName || '').trim() || normalizedUser,
-    password: hashPassword(password.trim()),
-    email: rawEmail.includes('@') ? rawEmail : null,
+    fullName,
+    className,
+    password: hashPassword(password),
+    email: null,
     basic_habit_names: [],
     plan: 'free',
     createdAt: new Date().toISOString()
@@ -902,83 +859,30 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
 
   const token = await createSession(normalizedUser);
   logger.setUser(normalizedUser);
-
-  res.json({
-    success: true,
-    message: 'Registration successful!',
-    username: normalizedUser,
-    email: rawEmail || null,
-    token,
-    plan: 'free'
-  });
+  res.json({ success: true, message: 'Registration successful!', username: normalizedUser, fullName, className, token, plan: 'free' });
 });
 
 // Live Username Availability Check (lightweight, case-insensitive, O(1))
 app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
-  const rawUsername = (req.query.username || '').trim();
-  if (!rawUsername) {
-    return res.status(400).json({ available: false, error: 'Username query parameter is required.' });
+  const username = (req.query.username || '').trim();
+  if (!username) return res.status(400).json({ available: false, error: 'Username query parameter is required.' });
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    return res.json({ available: false, reason: 'invalid_format', error: 'Username must be 3-20 lowercase letters, numbers, or underscores.' });
   }
-
-  let normalizedUser = rawUsername.toLowerCase();
-  if (normalizedUser.includes('@')) {
-    normalizedUser = normalizedUser.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-  }
-
-  const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
-  if (!usernameRegex.test(normalizedUser)) {
-    return res.json({
-      available: false,
-      reason: 'invalid_format',
-      error: 'Username must be 3-15 characters long (letters, numbers, underscores).'
-    });
-  }
-
-  const user = await dbAdapter.getUser(normalizedUser, { includeDeleted: true });
+  const user = await dbAdapter.getUser(username, { includeDeleted: true });
   if (user) {
-    if (user.isDeleted) {
-      return res.json({
-        available: false,
-        username: normalizedUser,
-        isDeactivated: true,
-        canRestore: true,
-        error: 'This username belongs to a deactivated account pending deletion. You can restore it within the 30-day recovery window.'
-      });
-    }
-    return res.json({
-      available: false,
-      username: normalizedUser,
-      error: 'This username is already taken. Please try another one.'
-    });
+    if (user.isDeleted) return res.json({ available: false, username, isDeactivated: true, canRestore: true, error: 'This username belongs to a deactivated account pending deletion. Restore it within the 30-day recovery window.' });
+    return res.json({ available: false, username, error: 'This username is already taken. Please try another one.' });
   }
-
-  return res.json({
-    available: true,
-    username: normalizedUser
-  });
+  return res.json({ available: true, username });
 });
 
 // User login (Asynchronous & O(1) Lookups)
 app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), async (req, res) => {
-  const rawIdentifier = (req.body.username || req.body.email || '').trim().toLowerCase();
+  const matchedUser = req.body.username;
   const { password } = req.body;
-  if (!rawIdentifier || !password) {
-    return res.status(400).json({ error: 'Please provide username/email and password!' });
-  }
-
-  let user = await dbAdapter.getUser(rawIdentifier);
-  let matchedUser = user ? rawIdentifier : null;
-
-  if (!user && rawIdentifier.includes('@')) {
-    user = await dbAdapter.getUserByEmail(rawIdentifier);
-    if (user) matchedUser = user.username;
-  }
-
-  if (!user && rawIdentifier.includes('@')) {
-    const prefix = rawIdentifier.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-    user = await dbAdapter.getUser(prefix);
-    if (user) matchedUser = prefix;
-  }
+  const user = await dbAdapter.getUser(matchedUser);
+  if (!user) return res.status(401).json({ error: 'Incorrect username or password!' });
 
   if (!user || !matchedUser) {
     return res.status(401).json({ error: 'Incorrect username or password!' });
@@ -1034,8 +938,6 @@ app.post('/api/auth/logout', async (req, res) => {
 // Safe Public Client Configuration (Safe for frontend, exposes NO secrets)
 app.get('/api/config', (req, res) => {
   res.json({
-    googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
-    hasGoogleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim().length > 5),
     firebase: {
       apiKey: (process.env.FIREBASE_API_KEY || '').trim(),
       authDomain: (process.env.FIREBASE_AUTH_DOMAIN || `${process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150'}.firebaseapp.com`).trim(),
@@ -1048,246 +950,6 @@ app.get('/api/config', (req, res) => {
 });
 
 // Helper to cryptographically verify Google ID Token (strictly enforced in all non-test environments; mocked only in NODE_ENV=test)
-async function verifyGoogleIdToken(credential) {
-  if (!credential || typeof credential !== 'string') {
-    return { ok: false, status: 400, error: 'A valid cryptographic Google ID token (credential) is required.' };
-  }
-
-  const parts = credential.split('.');
-  if (parts.length !== 3) {
-    return { ok: false, status: 400, error: 'Malformed Google authentication token structure.' };
-  }
-
-  const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-  const configuredAndroidId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
-
-  // When NODE_ENV is not 'test' and neither client ID is configured (e.g. production, staging, development, or unset),
-  // reject every Google token with 401 to prevent unvalidated audience vulnerabilities
-  if (process.env.NODE_ENV !== 'test' && !configuredWebId && !configuredAndroidId) {
-    return { ok: false, status: 401, error: 'Google Client ID is not configured. Authentication rejected.' };
-  }
-
-  let payload = null;
-
-  // Mock unsigned token decoding is strictly permitted ONLY in automated test mode (NODE_ENV === 'test').
-  // In ALL other environments (production, staging, development, or unset/undefined), real cryptographic
-  // verification (via Firebase Admin SDK or Google tokeninfo endpoint) is mandatory.
-  if (process.env.NODE_ENV !== 'test') {
-    let verified = false;
-    if (firebaseAdminAuth) {
-      try {
-        const decoded = await firebaseAdminAuth.verifyIdToken(credential);
-        if (decoded && decoded.email) {
-          payload = decoded;
-          verified = true;
-        }
-      } catch (fbErr) {
-        // Fall back to Google OAuth2 tokeninfo endpoint
-      }
-    }
-
-    if (!verified) {
-      try {
-        const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
-        if (verifyRes.ok) {
-          payload = await verifyRes.json();
-          verified = true;
-        } else {
-          const errBody = await verifyRes.json().catch(() => ({}));
-          return {
-            ok: false,
-            status: 401,
-            error: 'Google cryptographic token verification failed: ' + (errBody.error_description || errBody.error || 'Invalid signature.')
-          };
-        }
-      } catch (netErr) {
-        return {
-          ok: false,
-          status: 401,
-          error: 'Google authentication service unreachable for cryptographic verification.'
-        };
-      }
-    }
-
-    if (!verified || !payload) {
-      return { ok: false, status: 401, error: 'Cryptographic Google ID token verification failed.' };
-    }
-  } else {
-    // Automated test mock: strictly active ONLY when NODE_ENV === 'test'
-    try {
-      payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-    } catch (e) {
-      return { ok: false, status: 400, error: 'Invalid Google token payload encoding.' };
-    }
-  }
-
-  // 1. Validate Google Issuer
-  const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
-  if (!payload.iss || !validIssuers.includes(payload.iss)) {
-    return { ok: false, status: 400, error: 'Untrusted or invalid token issuer.' };
-  }
-
-  // 2. Validate Token Expiration
-  if (payload.exp && payload.exp * 1000 < Date.now()) {
-    return { ok: false, status: 400, error: 'Google authentication token has expired.' };
-  }
-
-  // 3. Validate Audience if Client ID is configured
-  if (configuredWebId || configuredAndroidId) {
-    const allowedAuds = [configuredWebId, configuredAndroidId].filter(Boolean);
-    const tokenAud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    const audMatch = allowedAuds.some(allowed => tokenAud.includes(allowed));
-    if (!audMatch) {
-      return { ok: false, status: 400, error: 'Google authentication token audience mismatch.' };
-    }
-  }
-
-  // 4. Verify Email Address (strict boolean check: must be explicitly true or 'true')
-  const isEmailVerified = payload.email_verified === true || payload.email_verified === 'true';
-  if (!isEmailVerified) {
-    return { ok: false, status: 400, error: 'Google email address is not verified.' };
-  }
-
-  const email = (payload.email || '').trim().toLowerCase();
-  if (!email || !email.includes('@')) {
-    return { ok: false, status: 400, error: 'Valid email could not be obtained from Google token.' };
-  }
-
-  const name = (payload.name || payload.given_name || '').trim();
-  const googleSub = payload.sub || '';
-
-  return {
-    ok: true,
-    payload,
-    email,
-    name,
-    googleSub
-  };
-}
-
-// Google Sign-In Endpoint with Strict Cryptographic Token Verification
-app.post('/api/auth/google', authRateLimiter, async (req, res) => {
-  try {
-    const { credential, access_token, email: rawEmail, name: rawName } = req.body || {};
-    let email = '';
-    let name = '';
-    let googleSub = '';
-
-    if (credential) {
-      const verification = await verifyGoogleIdToken(credential);
-      if (!verification.ok) {
-        return res.status(verification.status).json({ error: verification.error });
-      }
-      email = verification.email;
-      name = verification.name;
-      googleSub = verification.googleSub;
-    } else if (access_token) {
-      // Verify via Google's userinfo endpoint using access token
-      try {
-        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { 'Authorization': `Bearer ${access_token}` }
-        });
-        if (!userInfoRes.ok) throw new Error('Invalid access token');
-        const payload = await userInfoRes.json();
-        email = (payload.email || '').trim().toLowerCase();
-        name = (payload.name || payload.given_name || '').trim();
-        googleSub = payload.sub || '';
-      } catch (err) {
-        return res.status(401).json({ error: 'Failed to verify Google access token: ' + (err.message || 'Verification error') });
-      }
-    } else {
-      return res.status(400).json({ error: 'A valid cryptographic Google credential (ID token) or access_token is required.' });
-    }
-
-    let userObj = await dbAdapter.getUserByEmail(email, { includeDeleted: true });
-    if (userObj && userObj.isDeleted) {
-      const targetUser = (userObj.username || userObj.fullName).toLowerCase().trim();
-      if (userObj.deletionScheduledAt && new Date(userObj.deletionScheduledAt) < new Date()) {
-        return res.status(410).json({ error: 'The 30-day recovery window for this account has expired.' });
-      }
-
-      if (req.body && req.body.restoreAccount === true) {
-        const friendsToInvalidate = [targetUser, ...(Array.isArray(userObj.friends) ? userObj.friends : [])];
-        await dbAdapter.restoreUser(targetUser);
-        invalidateLeaderboardCache(friendsToInvalidate);
-        const token = await createSession(targetUser);
-        logger.setUser(targetUser);
-
-        if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
-          backfillFirestoreUserUid(targetUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
-        }
-
-        return res.json({
-          success: true,
-          restored: true,
-          message: 'Account restored successfully! Welcome back.',
-          username: targetUser,
-          email,
-          token,
-          plan: userObj.plan || 'free',
-          profileName: userObj.fullName || name || targetUser
-        });
-      }
-
-      return res.status(409).json({
-        error: 'This Google account was deactivated and is pending permanent deletion. You can restore your account within the 30-day recovery window.',
-        code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
-        canRestore: true,
-        username: userObj.username
-      });
-    }
-
-    let matchedUser = userObj ? (userObj.username || userObj.fullName) : null;
-
-    // If not found, create new username from email prefix
-    if (!matchedUser) {
-      const basePrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'user';
-      let candidate = basePrefix;
-      let counter = 1;
-      while (await dbAdapter.getUser(candidate, { includeDeleted: true })) {
-        candidate = `${basePrefix.slice(0, 10)}_${counter++}`;
-      }
-      matchedUser = candidate;
-
-      if (isSystemAccount(matchedUser)) {
-        return res.status(401).json({ error: 'System accounts cannot be logged into via Google.', code: 'SYSTEM_ACCOUNT_LOCKED' });
-      }
-
-      // Register new user
-      userObj = {
-        username: matchedUser,
-        email,
-        basic_habit_names: [],
-        authProvider: 'google',
-        googleSub,
-        fullName: name || matchedUser,
-        plan: 'free',
-        createdAt: new Date().toISOString()
-      };
-
-      await dbAdapter.saveUser(matchedUser, userObj);
-    }
-
-    const token = await createSession(matchedUser);
-
-    if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
-      backfillFirestoreUserUid(matchedUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
-    }
-
-    res.json({
-      success: true,
-      username: matchedUser,
-      email,
-      token,
-      plan: userObj.plan || 'free',
-      profileName: userObj.fullName || name || matchedUser
-    });
-  } catch (err) {
-    logger.error('Google auth error', { error: err.message || 'Unknown auth error' });
-    res.status(500).json({ error: 'Failed to process Google authentication.' });
-  }
-});
-
 // =============================================
 // USER PROFILE API
 // =============================================
@@ -1307,9 +969,9 @@ app.get('/api/user/profile', requireAuth, async (req, res) => {
     username,
     email: user.email || '',
     fullName: user.fullName || weeklyMeta.profileName || '',
+    className: user.className || '',
     bloodGroup: user.bloodGroup || '',
     photo: user.photo || '',
-    isGoogleAuth: Boolean(user.authProvider === 'google'),
     plan: user.plan || userData.plan || 'free'
   });
 });
@@ -1325,6 +987,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
 
     const {
       fullName,
+      className,
       username: newUsernameRaw,
       email: newEmailRaw,
       bloodGroup,
@@ -1340,10 +1003,10 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       const trimmedUser = newUsernameRaw.trim();
       const normalizedNewUser = trimmedUser.toLowerCase();
       if (normalizedNewUser !== currentUsername.toLowerCase()) {
-        const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
+        const usernameRegex = /^[a-z0-9_]{3,20}$/;
         if (!usernameRegex.test(trimmedUser)) {
           return res.status(400).json({
-            error: 'Username must be 3-15 characters long and contain only English letters, numbers, or underscore.'
+            error: 'Username must be 3-20 lowercase letters, numbers, or underscores.'
           });
         }
         // Check uniqueness
@@ -1388,20 +1051,23 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       await dbAdapter.saveUserData(effectiveUsername, uData);
     }
 
-    // 4. Handle Blood Group
+    // 4. Handle Class
+    if (className !== undefined) user.className = className.trim();
+
+    // 5. Handle Blood Group
     if (bloodGroup !== undefined) {
       user.bloodGroup = (bloodGroup || '').trim();
     }
 
-    // 5. Handle Photo
+    // 6. Handle Photo
     if (photo !== undefined) {
       user.photo = (photo || '').trim();
     }
 
-    // 6. Handle Password Update
+    // 7. Handle Password Update
     if (newPassword && typeof newPassword === 'string' && newPassword.trim().length > 0) {
-      if (newPassword.trim().length < 4) {
-        return res.status(400).json({ error: 'New password must be at least 4 characters long.' });
+      if (newPassword.trim().length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
       }
 
       if (user.password) {
@@ -1423,6 +1089,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
         username: effectiveUsername,
         email: user.email || '',
         fullName: user.fullName || '',
+        className: user.className || '',
         bloodGroup: user.bloodGroup || '',
         photo: user.photo || '',
         plan: user.plan || 'free'
@@ -1458,35 +1125,11 @@ app.delete('/api/user/account', requireAuth, async (req, res) => {
 });
 
 // Restore soft-deleted account within 30-day recovery window
-app.post('/api/user/restore', authRateLimiter, async (req, res) => {
+app.post('/api/user/restore', authRateLimiter, validateBody(RestoreInputSchema), async (req, res) => {
   try {
-    const { username, password, credential, googleCredential } = req.body || {};
-    const googleToken = credential || googleCredential;
+    const { username: targetUsername, password } = req.body;
 
-    let targetUsername = username ? username.toLowerCase().trim() : null;
-
-    // Handle Google ID token verification if provided
-    let googleEmail = null;
-    if (googleToken) {
-      const verification = await verifyGoogleIdToken(googleToken);
-      if (!verification.ok) {
-        return res.status(verification.status).json({ error: verification.error });
-      }
-      googleEmail = verification.email;
-    }
-
-    if (!targetUsername && googleEmail) {
-      const emailUser = await dbAdapter.getUserByEmail(googleEmail, { includeDeleted: true });
-      if (emailUser) {
-        targetUsername = (emailUser.username || emailUser.fullName).toLowerCase().trim();
-      }
-    }
-
-    if (!targetUsername) {
-      return res.status(400).json({ error: 'Please provide username or valid Google credential.' });
-    }
-
-    const cleanUser = targetUsername.toLowerCase().trim();
+    const cleanUser = targetUsername;
     const user = await dbAdapter.getUser(cleanUser, { includeDeleted: true });
     if (!user || !user.isDeleted) {
       return res.status(404).json({ error: 'No deactivated account pending recovery found for this username.' });
@@ -1496,33 +1139,11 @@ app.post('/api/user/restore', authRateLimiter, async (req, res) => {
     }
 
     const storedPassword = user.password || user.passwordHash;
-    const isGoogleAccount = !storedPassword || user.authProvider === 'google';
-
-    if (googleEmail) {
-      const userEmail = (user.email || '').toLowerCase().trim();
-      if (userEmail !== googleEmail) {
-        return res.status(401).json({ error: 'Google credential email does not match account email.' });
-      }
-    } else if (password) {
-      if (!storedPassword) {
-        return res.status(400).json({
-          error: 'This account was created with Google Sign-In and has no password. Please restore by signing in with Google or providing your Google credential.',
-          code: 'GOOGLE_AUTH_REQUIRED',
-          requiresGoogleAuth: true
-        });
-      }
-      if (!verifyPassword(password.trim(), storedPassword)) {
-        return res.status(401).json({ error: 'Incorrect password.' });
-      }
-    } else {
-      if (isGoogleAccount) {
-        return res.status(400).json({
-          error: 'This account was created with Google Sign-In and has no password. Please restore by signing in with Google or providing your Google credential.',
-          code: 'GOOGLE_AUTH_REQUIRED',
-          requiresGoogleAuth: true
-        });
-      }
-      return res.status(400).json({ error: 'Please provide username and password.' });
+    if (!storedPassword) {
+      return res.status(401).json({ error: 'This account has no password set and cannot be restored with password sign-in.' });
+    }
+    if (!verifyPassword(password.trim(), storedPassword)) {
+      return res.status(401).json({ error: 'Incorrect password.' });
     }
 
     // Capture friends list BEFORE calling restoreUser for guaranteed cache invalidation

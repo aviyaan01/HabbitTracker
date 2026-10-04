@@ -17,8 +17,6 @@
   </script>
   <!-- Tailwind CSS v3 -->
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-  <!-- Google Identity Services (GIS) -->
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Firebase App, Auth & Cloud Firestore SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
@@ -154,38 +152,18 @@
     <section class="glass-panel rounded-2xl p-6 shadow-glass-card" data-purpose="login-form-container">
       <form id="authForm" class="space-y-4" onsubmit="handleAuthSubmit(event)">
         
-        <!-- Email Input Field Group -->
-        <div data-purpose="field-email">
-          <label id="emailLabel" class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="email">
-            Email or Username
-          </label>
-          <div class="relative flex items-center">
-            <!-- Leading Icon: Envelope -->
-            <div class="absolute left-3.5 pointer-events-none text-ink-muted">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </div>
-            <input class="glass-input w-full h-12 pl-11 pr-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="email" name="email" placeholder="Username or email address" required autocomplete="username" type="text">
-          </div>
-        </div>
-
-        <!-- Username Input Field Group (for Sign Up mode) -->
-        <div id="usernameGroup" class="hidden" data-purpose="field-username">
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="username">
-            Username
-          </label>
-          <div class="relative flex items-center">
-            <!-- Leading Icon: User/Person Outline -->
-            <div class="absolute left-3.5 pointer-events-none text-ink-muted">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </div>
-            <input class="glass-input w-full h-12 pl-11 pr-11 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember transition-all" id="username" name="username" placeholder="Username" autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
-            <div id="login-username-icon" class="absolute right-3.5 hidden items-center justify-center pointer-events-none text-xs"></div>
-          </div>
+        <div data-purpose="field-username">
+          <label id="emailLabel" class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="username">Username</label>
+          <input class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
           <div id="login-username-feedback" class="hidden text-xs mt-1.5 font-medium leading-tight"></div>
+        </div>
+        <div id="fullNameGroup" class="hidden" data-purpose="field-full-name">
+          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="fullName">Full name</label>
+          <input class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary" id="fullName" name="fullName" placeholder="Full name" autocomplete="name" maxlength="60">
+        </div>
+        <div id="classNameGroup" class="hidden" data-purpose="field-class-name">
+          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="className">Class</label>
+          <input class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary" id="className" name="className" placeholder="Class" maxlength="30">
         </div>
 
         <!-- Password Input Field Group -->
@@ -200,34 +178,11 @@
                 <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round"></path>
               </svg>
             </div>
-            <input class="glass-input w-full h-12 pl-11 pr-11 rounded-xl text-sm text-ink-primary tracking-widest placeholder:tracking-normal placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember font-mono" id="password" name="password" placeholder="••••••••••••" required autocomplete="current-password" type="password">
+            <input class="glass-input w-full h-12 pl-11 pr-11 rounded-xl text-sm text-ink-primary tracking-widest placeholder:tracking-normal placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember font-mono" id="password" name="password" placeholder="••••••••••••" required minlength="6" autocomplete="current-password" type="password">
             <!-- Trailing Icon: Toggle Visibility -->
             <button aria-label="Toggle password visibility" class="absolute right-3.5 text-ink-muted hover:text-ink-primary focus:outline-none p-1" data-purpose="password-visibility-toggle" id="togglePassword" type="button">
               <!-- Eye Icon -->
               <svg class="w-5 h-5" fill="none" id="eyeIcon" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
-                <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Confirm Password Field (Only for Sign Up mode) -->
-        <div id="confirmPasswordGroup" class="hidden" data-purpose="field-confirm-password">
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="confirmPassword">
-            Confirm Password
-          </label>
-          <div class="relative flex items-center">
-            <div class="absolute left-3.5 pointer-events-none text-ink-muted">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </div>
-            <input class="glass-input w-full h-12 pl-11 pr-11 rounded-xl text-sm text-ink-primary tracking-widest placeholder:tracking-normal placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember font-mono" id="confirmPassword" name="confirmPassword" placeholder="••••••••••••" autocomplete="new-password" type="password">
-            <!-- Trailing Icon: Toggle Confirm Visibility -->
-            <button aria-label="Toggle confirm password visibility" class="absolute right-3.5 text-ink-muted hover:text-ink-primary focus:outline-none p-1" data-purpose="confirm-password-visibility-toggle" id="toggleConfirmPassword" type="button">
-              <!-- Eye Icon -->
-              <svg class="w-5 h-5" fill="none" id="confirmEyeIcon" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                 <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
                 <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"></path>
               </svg>
@@ -265,19 +220,8 @@
           <div class="flex-grow border-t border-white/[0.08]"></div>
         </div>
 
-        <!-- Social Sign-in Buttons: Google & Phone -->
-        <div class="grid grid-cols-2 gap-3">
-          <button onclick="handleGoogleSignIn()" class="w-full h-12 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
-            <!-- Google G Logo SVG -->
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
-              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
-              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
-              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
-            </svg>
-            <span>Google</span>
-          </button>
-
+        <!-- Phone authentication remains available through Firebase. -->
+        <div>
           <button onclick="openPhoneAuthModal()" class="w-full h-12 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
             <!-- Phone Icon SVG -->
             <svg class="w-4 h-4 text-tide shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -396,7 +340,7 @@
   }
   initLoginFirestore();
 
-  async function syncUserToFirestore(username, email, fullName, photo = '') {
+  async function syncUserToFirestore(username, email, fullName, photo = '', className = '') {
     if (!dbFirestore || !username) return;
     try {
       const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
@@ -405,6 +349,7 @@
         username: username,
         email: email || null,
         fullName: fullName || username,
+        className: className || '',
         photo: photo || '',
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
@@ -622,7 +567,7 @@
       normalizedUser = normalizedUser.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
     }
 
-    const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
+    const usernameRegex = /^[a-z0-9_]{3,20}$/;
     if (!usernameRegex.test(normalizedUser)) {
       inputEl.style.borderColor = '#ef4444';
       inputEl.style.boxShadow = '0 0 0 1px #ef4444';
@@ -634,7 +579,7 @@
       if (feedbackEl) {
         feedbackEl.classList.remove('hidden');
         feedbackEl.className = 'text-xs mt-1.5 font-medium leading-tight text-red-400';
-        feedbackEl.textContent = 'Username must be 3-15 characters (letters, numbers, underscore).';
+        feedbackEl.textContent = 'Username must be 3-20 lowercase letters, numbers, or underscores.';
       }
       return false;
     }
@@ -704,10 +649,9 @@
     const screenTitle = document.getElementById('screenTitle');
     const screenSubtitle = document.getElementById('screenSubtitle');
     const emailLabel = document.getElementById('emailLabel');
-    const emailInput = document.getElementById('email');
-    const usernameGroup = document.getElementById('usernameGroup');
     const usernameInput = document.getElementById('username');
-    const confirmGroup = document.getElementById('confirmPasswordGroup');
+    const fullNameGroup = document.getElementById('fullNameGroup');
+    const classNameGroup = document.getElementById('classNameGroup');
     const optionsRow = document.getElementById('optionsRow');
     const submitBtnText = document.getElementById('submitBtnText');
     const footerPrompt = document.getElementById('footerPrompt');
@@ -716,14 +660,12 @@
     if (authMode === 'register') {
       screenTitle.textContent = 'CREATE ACCOUNT';
       screenSubtitle.textContent = 'Join HabbitTracker. Start building lasting habits.';
-      if (emailLabel) emailLabel.textContent = 'EMAIL';
-      if (emailInput) {
-        emailInput.type = 'email';
-        emailInput.placeholder = 'Email address';
-      }
-      if (usernameGroup) usernameGroup.classList.remove('hidden');
-      if (usernameInput) usernameInput.required = true;
-      confirmGroup.classList.remove('hidden');
+      if (emailLabel) emailLabel.textContent = 'USERNAME';
+      if (usernameInput) { usernameInput.required = true; usernameInput.autocomplete = 'username'; }
+      fullNameGroup.classList.remove('hidden');
+      classNameGroup.classList.remove('hidden');
+      document.getElementById('fullName').required = true;
+      document.getElementById('className').required = true;
       optionsRow.classList.add('hidden');
       submitBtnText.textContent = 'Create Account';
       footerPrompt.textContent = 'Already have an account?';
@@ -731,14 +673,12 @@
     } else {
       screenTitle.textContent = 'WELCOME BACK';
       screenSubtitle.textContent = 'Welcome back! Please enter your details.';
-      if (emailLabel) emailLabel.textContent = 'EMAIL OR USERNAME';
-      if (emailInput) {
-        emailInput.type = 'text';
-        emailInput.placeholder = 'Username or email address';
-      }
-      if (usernameGroup) usernameGroup.classList.add('hidden');
-      if (usernameInput) usernameInput.required = false;
-      confirmGroup.classList.add('hidden');
+      if (emailLabel) emailLabel.textContent = 'USERNAME';
+      if (usernameInput) usernameInput.required = true;
+      fullNameGroup.classList.add('hidden');
+      classNameGroup.classList.add('hidden');
+      document.getElementById('fullName').required = false;
+      document.getElementById('className').required = false;
       optionsRow.classList.remove('hidden');
       submitBtnText.textContent = 'Sign in';
       footerPrompt.textContent = "Don't have an account?";
@@ -758,12 +698,12 @@
 
   // Help modal
   function showHelpModal() {
-    alert("HabbitTracker Support:\n\n• Enter your email and username (3-15 alphanumeric characters) and password.\n• Habits and streaks sync securely across devices when signed in.\n• Click 'Continue as Guest' to track habits offline on this device.");
+    alert("HabbitTracker Support:\n\n• Enter your username (3-20 lowercase letters, numbers, or underscores) and password.\n• Habits and streaks sync securely across devices when signed in.\n• Click 'Continue as Guest' to track habits offline on this device.");
   }
 
   // Forgot Password modal
   function showForgotPassword() {
-    const email = prompt("Enter your username or email to receive reset instructions:");
+    const email = prompt("Enter your username to receive reset instructions:");
     if (email) {
       showToast(`Password reset link sent to ${email} (simulated).`);
     }
@@ -772,119 +712,41 @@
   // Handle Form Submit
   async function handleAuthSubmit(e) {
     e.preventDefault();
-    const emailInput = document.getElementById('email');
-    const usernameInput = document.getElementById('username');
-    const passwordInput = document.getElementById('password');
-    const confirmInput = document.getElementById('confirmPassword');
+    const username = document.getElementById('username').value.trim().toLowerCase();
+    const password = document.getElementById('password').value;
     const submitBtn = document.getElementById('submitBtn');
+    const fullName = document.getElementById('fullName').value.trim();
+    const className = document.getElementById('className').value.trim();
 
-    const email = emailInput.value.trim();
-    const password = passwordInput.value.trim();
-
-    if (!email || !password) {
-      showToast('Please fill in all required fields.');
-      return;
-    }
-
-    let payload = {};
-
+    if (!username || !password) { showToast('Enter your username and password.'); return; }
+    let payload;
     if (authMode === 'register') {
-      const username = usernameInput ? usernameInput.value.trim() : '';
-      if (!email.includes('@')) {
-        showToast('Please enter a valid email address.');
-        return;
-      }
-      if (!username) {
-        showToast('Please enter a username.');
-        return;
-      }
-      const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
-      if (!usernameRegex.test(username)) {
-        showToast('Username must be 3-15 alphanumeric characters or underscore.');
-        return;
-      }
-      if (password.length < 4) {
-        showToast('Password must be at least 4 characters long.');
-        return;
-      }
-      const confirmPass = confirmInput.value.trim();
-      if (password !== confirmPass) {
-        showToast('Passwords do not match!');
-        return;
-      }
-      payload = { email, username, password };
+      if (!/^[a-z0-9_]{3,20}$/.test(username)) { showToast('Username must be 3-20 lowercase letters, numbers, or underscores.'); return; }
+      if (fullName.length < 2 || fullName.length > 60) { showToast('Full name must be 2-60 characters.'); return; }
+      if (className.length < 1 || className.length > 30) { showToast('Class must be 1-30 characters.'); return; }
+      if (password.length < 6) { showToast('Password must be at least 6 characters long.'); return; }
+      payload = { username, fullName, className, password };
     } else {
-      payload = { username: email, password };
+      payload = { username, password };
     }
 
     submitBtn.disabled = true;
     submitBtn.classList.add('opacity-70');
-
     const endpoint = authMode === 'login' ? `${API_BASE}/api/auth/login` : `${API_BASE}/api/auth/register`;
-
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json();
-
-      if (res.ok) {
-        if (data.token) {
-          localStorage.setItem('habbittracker_token', data.token);
-        }
-        localStorage.setItem('habbittracker_user', data.username);
+      if (!res.ok) { showToast(`⚠️ ${data.error || 'Authentication failed.'}`); return; }
+      if (data.token) {
+        localStorage.setItem('habbittracker_token', data.token);
         localStorage.setItem('currentUser', data.username);
-        if (data.plan) {
-          localStorage.setItem('habbittracker_plan', data.plan);
-        }
-        syncUserToFirestore(data.username, email, document.getElementById('username')?.value || data.username);
-        showToast(`🔓 ${authMode === 'login' ? 'Logged in' : 'Account created'} successfully! Redirecting...`);
-        setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
-      } else {
-        if (res.status === 409 && authMode === 'register') {
-          const userInp = document.getElementById('username');
-          const feedback = document.getElementById('login-username-feedback');
-          const icon = document.getElementById('login-username-icon');
-          if (userInp) {
-            userInp.style.borderColor = '#ef4444';
-            userInp.style.boxShadow = '0 0 0 1px #ef4444';
-            userInp.focus();
-          }
-          if (icon) {
-            icon.classList.remove('hidden');
-            icon.classList.add('flex');
-            icon.innerHTML = `<span class="text-red-400 font-bold text-sm">✕</span>`;
-          }
-          if (feedback) {
-            feedback.classList.remove('hidden');
-            feedback.className = 'text-xs mt-1.5 font-medium leading-tight text-red-400';
-            feedback.textContent = data.error || 'Username is already taken';
-          }
-          showToast(`⚠️ ${data.error || 'This username is already taken. Please try another one.'}`);
-          return;
-        }
-        showToast(`⚠️ ${data.error || 'Authentication failed'}`);
+        localStorage.setItem('habbittracker_user', data.username);
+        localStorage.setItem('habbittracker_profile', JSON.stringify({ fullName: data.fullName || fullName, className: data.className || className }));
+        syncUserToFirestore(data.username, '', data.fullName || fullName, '', data.className || className);
       }
+      showToast(`🔓 ${authMode === 'login' ? 'Logged in' : 'Account created'} successfully! Redirecting...`);
+      setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
     } catch (err) {
-      console.warn('Server connection error:', err);
-      // If running on static host (Netlify, GitHub Pages, etc.) without backend server:
-      const isStaticHost = window.location.hostname.includes('netlify.app') || 
-                           window.location.hostname.includes('github.io') || 
-                           window.location.protocol === 'file:' ||
-                           (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' && !window.location.port);
-      if (isStaticHost) {
-        showToast('ℹ️ Offline session started successfully!', 2000);
-        const fallbackRaw = document.getElementById('email')?.value?.trim() || document.getElementById('username')?.value?.trim() || 'habit_user';
-        const fallbackUser = fallbackRaw.includes('@') ? fallbackRaw.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') : fallbackRaw;
-        const cleanUser = fallbackUser || 'habit_user';
-        localStorage.setItem('currentUser', cleanUser);
-        localStorage.setItem('habbittracker_user', cleanUser);
-        localStorage.setItem('habbittracker_token', 'local_offline_' + Date.now());
-        setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
-        return;
-      }
       showToast('⚠️ Network error communicating with server.');
     } finally {
       submitBtn.disabled = false;
@@ -892,250 +754,7 @@
     }
   }
 
-  // Handle Google Sign-in
-  let googleClientInitialized = false;
-  let googleTokenClient = null;
-
-  async function handleGoogleSignIn() {
-    // 1. Check if running inside Android WebView with Native Google Bridge
-    if (window.AndroidBridge && window.AndroidBridge.signInWithGoogle) {
-      window.AndroidBridge.signInWithGoogle();
-      return;
-    }
-
-    try {
-      // 2. Fetch public client configuration from server (reads dynamically from .env)
-      let clientId = '';
-      try {
-        const res = await fetch(`${API_BASE}/api/config`);
-        if (res.ok) {
-          const config = await res.json().catch(() => ({}));
-          if (config.googleClientId) clientId = config.googleClientId;
-        }
-      } catch (cfgErr) {
-        console.warn('Could not fetch server config:', cfgErr);
-      }
-
-      // Fallback for static hosting (Netlify, Vercel, GitHub Pages)
-      if (!clientId) {
-        clientId = '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com';
-      }
-
-      if (!clientId) {
-        showToast('ℹ️ Please configure GOOGLE_CLIENT_ID in your .env file to activate Google Sign-In.');
-        return;
-      }
-
-      // Check for raw IP address access (Google OAuth strictly prohibits IP origins and throws Error 400 origin_mismatch)
-      const hostname = window.location.hostname;
-      const isIpAddress = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(hostname);
-      if (isIpAddress && hostname !== '127.0.0.1') {
-        showToast('⚠️ Google OAuth লোকাল IP (192.168.x.x) সমর্থন করে না। অনুগ্রহ করে Email ও Password দিয়ে Sign in / Sign up করুন।', 8000);
-        return;
-      }
-
-      if (typeof google === 'undefined' || !google.accounts) {
-        showToast('⚠️ Google service is loading. Please check your internet connection.');
-        return;
-      }
-
-      // Initialize One-Tap (GIS)
-      if (google.accounts.id && !googleClientInitialized) {
-        google.accounts.id.initialize({
-          client_id: clientId,
-          callback: handleGoogleCredentialResponse,
-          auto_select: false,
-          cancel_on_tap_outside: true
-        });
-        googleClientInitialized = true;
-      }
-
-      // Initialize OAuth2 Popup Client for explicit button clicks
-      if (google.accounts.oauth2 && !googleTokenClient) {
-        googleTokenClient = google.accounts.oauth2.initTokenClient({
-          client_id: clientId,
-          scope: 'email profile openid',
-          callback: async (tokenResponse) => {
-            if (tokenResponse.error) {
-              console.warn('OAuth2 Popup Error:', tokenResponse.error);
-              if (tokenResponse.error !== 'popup_closed_by_user') {
-                showToast('⚠️ Google sign-in was cancelled or encountered an issue.');
-              }
-              return;
-            }
-            showToast('🔄 Verifying Google profile...');
-            try {
-              const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                headers: { 'Authorization': `Bearer ${tokenResponse.access_token}` }
-              });
-              const userInfo = await userInfoRes.json();
-              if (userInfo && userInfo.email) {
-                await sendVerifiedGoogleAuth({
-                  access_token: tokenResponse.access_token,
-                  email: userInfo.email,
-                  name: userInfo.name || userInfo.given_name || '',
-                  sub: userInfo.sub
-                });
-              } else {
-                showToast('❌ Could not retrieve email from Google.');
-              }
-            } catch (err) {
-              showToast('⚠️ Failed to fetch Google profile.');
-            }
-          }
-        });
-      }
-
-      // Trigger OAuth2 Account Chooser popup on button click
-      if (googleTokenClient) {
-        googleTokenClient.requestAccessToken({ prompt: 'select_account' });
-      } else if (google.accounts.id) {
-        google.accounts.id.prompt();
-      }
-    } catch (err) {
-      console.error('Google Sign-In Error:', err);
-      showToast('⚠️ Could not connect to Google Sign-In service.');
-    }
-  }
-
-  async function sendVerifiedGoogleAuth(authPayload) {
-    showToast('🔄 Signing in with Google...');
-
-    // Extract user identity for offline local-first resilience
-    let userEmail = authPayload.email || '';
-    let userName = authPayload.name || '';
-    if (!userEmail && authPayload.credential && typeof authPayload.credential === 'string') {
-      try {
-        const parts = authPayload.credential.split('.');
-        if (parts.length === 3) {
-          const base64Url = parts[1];
-          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-          const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-          }).join(''));
-          const payloadObj = JSON.parse(jsonPayload);
-          userEmail = payloadObj.email || '';
-          userName = payloadObj.name || payloadObj.given_name || '';
-        }
-      } catch (e) {
-        try {
-          const parts = authPayload.credential.split('.');
-          const payloadObj = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-          userEmail = payloadObj.email || '';
-          userName = payloadObj.name || payloadObj.given_name || '';
-        } catch (e2) {}
-      }
-    }
-
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(authPayload)
-      });
-      const data = await res.json();
-      if (data.success && data.token) {
-        localStorage.setItem('habbittracker_token', data.token);
-        localStorage.setItem('currentUser', data.username);
-        localStorage.setItem('habbittracker_user', data.username);
-        syncUserToFirestore(data.username, userEmail, userName || data.username);
-        showToast(`🎉 Welcome, ${data.username}! Redirecting...`);
-        setTimeout(() => {
-          window.location.replace('index.html?tab=daily');
-        }, 600);
-        return;
-      } else {
-        showToast(`❌ ${data.error || 'Google authentication failed.'}`);
-        return;
-      }
-    } catch (err) {
-      console.warn('Server connection failed during Google auth, attempting local-first offline fallback:', err);
-      if (userEmail) {
-        const localUsername = userEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
-        const offlineToken = 'offline_token_' + btoa(userEmail).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) + '_' + Date.now();
-        localStorage.setItem('habbittracker_token', offlineToken);
-        localStorage.setItem('currentUser', localUsername);
-        localStorage.setItem('habbittracker_user', localUsername);
-        localStorage.setItem('habbittracker_profile', JSON.stringify({
-          fullName: userName || localUsername,
-          email: userEmail,
-          photo: '',
-          bloodGroup: ''
-        }));
-        showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session)`, 3000);
-        setTimeout(() => {
-          window.location.replace('index.html?tab=daily');
-        }, 600);
-        return;
-      }
-      showToast('⚠️ Server connection error. Please start backend with "npm start" on port 3000.');
-    }
-  }
-
-  async function handleGoogleCredentialResponse(response) {
-    if (!response || !response.credential) {
-      showToast('⚠️ Google sign-in was cancelled.');
-      return;
-    }
-    await sendVerifiedGoogleAuth({ credential: response.credential });
-  }
-
-  // Global listener for Android Native Bridge
-  window.onAndroidGoogleSignInSuccess = async function(tokenOrEmail, name, idToken) {
-    showToast('🔄 Syncing Android Google account...');
-    const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
-      ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
-      : 'google_user';
-
-    const fallbackOfflineSession = () => {
-      localStorage.setItem('habbittracker_token', 'android_offline_' + Date.now());
-      localStorage.setItem('currentUser', localUsername);
-      localStorage.setItem('habbittracker_user', localUsername);
-      localStorage.setItem('habbittracker_profile', JSON.stringify({
-        fullName: name || localUsername,
-        email: (tokenOrEmail && tokenOrEmail.includes('@')) ? tokenOrEmail : '',
-        photo: '',
-        bloodGroup: ''
-      }));
-      showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
-      setTimeout(() => {
-        window.location.replace('index.html?tab=daily');
-      }, 500);
-    };
-
-    try {
-      const bodyPayload = { email: tokenOrEmail, name: name || '' };
-      if (idToken) {
-        bodyPayload.credential = idToken;
-      }
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(`${API_BASE}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyPayload),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && data.token) {
-        localStorage.setItem('habbittracker_token', data.token);
-        localStorage.setItem('currentUser', data.username);
-        localStorage.setItem('habbittracker_user', data.username);
-        showToast(`🎉 Welcome, ${data.username}! Redirecting...`);
-        setTimeout(() => {
-          window.location.replace('index.html?tab=daily');
-        }, 500);
-        return;
-      } else {
-        console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
-        fallbackOfflineSession();
-      }
-    } catch (err) {
-      console.warn('Android Google sync server error, fallback to offline:', err);
-      fallbackOfflineSession();
-    }
-  };
+  // Phone authentication and Firestore support remain active.
 </script>
 
 </body>

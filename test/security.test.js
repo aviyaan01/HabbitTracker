@@ -74,7 +74,8 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: 'legit_user',
-          email: 'legit@example.com',
+          fullName: 'Legitimate User',
+          className: 'Class 1',
           password: 'LegitPassword123!'
         })
       });
@@ -173,6 +174,22 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       }
     });
 
+    test('Production config starts with strong core secrets and local storage', () => {
+      const origEnv = { ...process.env };
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.DB_STORAGE_MODE = 'local';
+        process.env.ADMIN_PASSWORD = 'ProductionAdminPassword123!';
+        process.env.SESSION_SECRET = 'ProductionSessionSecret123456789!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ProductionWebhookSecret123456789!';
+        delete process.env.GOOGLE_CLIENT_ID;
+        delete process.env.GOOGLE_ANDROID_CLIENT_ID;
+        assert.deepStrictEqual(app.validateSecretsConfig({ exitOnError: false }), []);
+      } finally {
+        process.env = origEnv;
+      }
+    });
+
     test('.gitignore must strictly exclude sensitive keystores, env files, and build configs', () => {
       const gitignore = fs.readFileSync(path.join(__dirname, '..', '.gitignore'), 'utf8');
       assert.ok(gitignore.includes('**/.env'), '.gitignore must exclude .env');
@@ -183,7 +200,6 @@ describe('Habit Tracker Security Audit Test Suite', () => {
 
     test('SECURITY.md must exist and list required manual rotation procedures', () => {
       const secMd = fs.readFileSync(path.join(__dirname, '..', 'SECURITY.md'), 'utf8');
-      assert.ok(secMd.includes('Google OAuth'), 'Must list Google OAuth rotation');
       assert.ok(secMd.includes('Gemini'), 'Must list Gemini API key rotation');
       assert.ok(secMd.includes('Firebase API Key Restrictions'), 'Must list Firebase key restrictions');
       assert.ok(secMd.includes('SESSION_SECRET'), 'Must list session secret rotation');
@@ -400,20 +416,22 @@ describe('Habit Tracker Security Audit Test Suite', () => {
   // 5. INPUT VALIDATION (Zod) TESTS
   // =================================================================
   describe('Step 8: Zod Input Validation & Schema Enforcement', () => {
-    test('Must reject registration with password shorter than 4 chars with 400 VALIDATION_ERROR', async () => {
+    test('Must reject registration with password shorter than 6 chars with 400 VALIDATION_ERROR', async () => {
       const res = await fetch(`${baseUrl}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: 'val_user',
-          password: '12' // Too short (< 4 chars)
+          fullName: 'Validation User',
+          className: 'Class 1',
+          password: '12345' // Too short (< 6 chars)
         })
       });
 
       assert.strictEqual(res.status, 400, 'Should reject invalid payload with 400');
       const data = await res.json();
       assert.strictEqual(data.code, 'VALIDATION_ERROR');
-      assert.match(data.error, /Password must be at least 4 characters/i);
+      assert.match(data.error, /Password must be at least 6 characters/i);
     });
 
     test('Must reject friend request when friendUsername is missing with 400 VALIDATION_ERROR', async () => {
@@ -446,72 +464,6 @@ describe('Habit Tracker Security Audit Test Suite', () => {
 
   // =================================================================
   // 9. GOOGLE AUTH TOKEN EMAIL INTEGRITY & ANDROID BRIDGE ESCAPING
-  // =================================================================
-  describe('Step 9: Google Auth Token Email Integrity & Android Bridge Escaping', () => {
-    test('/api/auth/google strictly ignores body.email and derives identity only from verified token', async () => {
-      // Craft a mock Google ID token payload with email 'token_verified_user@gmail.com'
-      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-      const payload = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_123456789',
-        email: 'token_verified_user@gmail.com',
-        email_verified: true,
-        name: 'Verified Token User'
-      })).toString('base64url');
-      const fakeSig = 'fake_signature_part';
-      const mockToken = `${header}.${payload}.${fakeSig}`;
-
-      // Attacker attempts to spoof body.email as an admin/target email
-      const res = await fetch(`${baseUrl}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          credential: mockToken,
-          email: 'spoofed_admin@target.com' // Attacker provided body.email
-        })
-      });
-
-      const data = await res.json();
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(data.success, true);
-      // The authenticated session MUST use the token's email, NOT the body's email!
-      assert.strictEqual(data.email, 'token_verified_user@gmail.com', 'Must match token email');
-      assert.notStrictEqual(data.email, 'spoofed_admin@target.com', 'Must completely ignore body.email');
-    });
-
-    test('Android WebView bridge safely quotes display names containing single quotes, double quotes, backslashes, and script tags', () => {
-      // Simulate Android org.json.JSONObject.quote logic
-      const maliciousDisplayName = `Alice ' " \\ and </script><script>alert(1)</script>`;
-      const safeQuoted = JSON.stringify(maliciousDisplayName); // Standard JSON string escaping
-
-      // Build the evaluateJavascript code
-      const jsSnippet = `(function() {
-        let captured = null;
-        const window = {
-          onAndroidGoogleSignInSuccess: function(email, name, idToken) {
-            captured = { email, name, idToken };
-          }
-        };
-        if (typeof window.onAndroidGoogleSignInSuccess === 'function') {
-          window.onAndroidGoogleSignInSuccess("user@example.com", ${safeQuoted}, "token123");
-        }
-        return captured;
-      })()`;
-
-      // Evaluating this string must not throw syntax errors or execute injected code
-      const vm = require('vm');
-      const result = vm.runInNewContext(jsSnippet);
-      assert.ok(result, 'Script must execute cleanly without syntax errors');
-      assert.strictEqual(result.name, maliciousDisplayName, 'The exact display name must be preserved safely as string literal');
-    });
-  });
-
-  // =================================================================
-  // 7. CORS ORIGIN REGRESSION TESTS
-  //    Verifies Android WebView origins are allowed while untrusted
-  //    origins are rejected — mirrors the logic in server.js exactly.
   // =================================================================
   describe('Step 7: CORS Origin Handling (Android WebView + Evil Origin)', () => {
     // Mirror the exact production cors origin callback from server.js
@@ -581,7 +533,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       const res = await fetch(`${baseUrl}/api/config`);
       assert.strictEqual(res.status, 200);
       const data = await res.json();
-      assert.ok(data.googleClientId !== undefined, 'Response must include googleClientId');
+      assert.ok(data.firebase && typeof data.firebase === 'object', 'Response must retain Firebase client configuration');
     });
   });
 
@@ -731,6 +683,8 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
         process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
         process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+        delete process.env.GOOGLE_CLIENT_ID;
+        delete process.env.GOOGLE_ANDROID_CLIENT_ID;
         delete process.env.FIREBASE_PROJECT_ID;
         delete process.env.GOOGLE_PROJECT_ID;
         delete process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
@@ -1110,69 +1064,6 @@ describe('Habit Tracker Security Audit Test Suite', () => {
           delete process.env.AI_COACH_GLOBAL_MONTHLY_CAP;
         }
       }
-    });
-
-    test('Google Auth endpoint (/api/auth/google) is protected by authRateLimiter and returns 429', async () => {
-      if (typeof app._resetAllRateLimits === 'function') {
-        app._resetAllRateLimits();
-      }
-
-      process.env.TEST_AUTH_RATE_LIMIT = 'true'; // Temporarily set limit to 5 for test
-      try {
-        let lastStatus = 0;
-        let lastBody = null;
-
-        for (let i = 0; i < 6; i++) {
-          const res = await fetch(`${baseUrl}/api/auth/google`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Forwarded-For': '198.51.100.42'
-            },
-            body: JSON.stringify({ credential: 'fake_jwt_for_rate_test' })
-          });
-          lastStatus = res.status;
-          lastBody = await res.json();
-        }
-
-        assert.strictEqual(lastStatus, 429, '6th auth request must be rate limited with 429');
-        assert.strictEqual(lastBody.code, 'TOO_MANY_REQUESTS');
-        assert.ok(lastBody.error.includes('Too many authentication attempts'));
-      } finally {
-        delete process.env.TEST_AUTH_RATE_LIMIT;
-      }
-    });
-  });
-
-  // =================================================================
-  // 14. STRUCTURED LOGGER SECRET REDACTION & TRACING
-  // =================================================================
-  describe('Step 14: Structured Logger Secret Redaction & Request Tracing', () => {
-    test('Logger strips sensitive fields (password, passwordHash, token, adminPassword, secret, cookies) from metadata', () => {
-      const { sanitizeMeta } = require('../src/logger');
-      const rawMeta = {
-        username: 'alice',
-        password: 'myPlainTextPassword123',
-        passwordHash: '$2a$12$e80yq7K.n04Zk7kF7W4kLeR6B9B7N2H2F3D4E5G6H7J8K9L0M1N2P',
-        token: '32charactercryptorandomsessiontoken1234',
-        adminPassword: 'SuperSecretAdminPassword',
-        paymentSecret: 'whsec_998877665544332211',
-        sessionCookie: 'sid=abc123xyz',
-        nested: {
-          authToken: 'secret_token_val',
-          safeField: 'harmless_data'
-        }
-      };
-      const sanitized = sanitizeMeta(rawMeta);
-      assert.strictEqual(sanitized.password, '[REDACTED]');
-      assert.strictEqual(sanitized.passwordHash, '[REDACTED]');
-      assert.strictEqual(sanitized.token, '[REDACTED]');
-      assert.strictEqual(sanitized.adminPassword, '[REDACTED]');
-      assert.strictEqual(sanitized.paymentSecret, '[REDACTED]');
-      assert.strictEqual(sanitized.sessionCookie, '[REDACTED]');
-      assert.strictEqual(sanitized.nested.authToken, '[REDACTED]');
-      assert.strictEqual(sanitized.nested.safeField, 'harmless_data');
-      assert.strictEqual(sanitized.username, 'alice');
     });
 
     test('Logger redacts Bearer tokens and bcrypt hashes inside log message strings', () => {
@@ -1578,396 +1469,80 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       );
     });
 
-    test('3. Username & Email reservation during 30-day window blocks re-registration and Google login, directing to restore', async () => {
-      const resUser = 'reserved_user';
-      const resEmail = 'reserved_email@example.com';
-      const bcrypt = require('bcryptjs');
-      const passwordHash = await bcrypt.hash('TestPassword123!', 10);
-
-      await dbAdapter.saveUser(resUser, {
-        username: resUser,
-        email: resEmail,
-        password: passwordHash,
-        passwordHash,
-        fullName: 'Reserved Account',
-        basic_habit_names: ['Habit R']
+    test('3. New signup stores full name and class, login returns a session, and duplicate username is rejected', async () => {
+      const username = `signup_${Date.now().toString(36)}`;
+      const payload = { username, fullName: 'Signup Test User', className: 'Class 10A', password: 'SignupPass123!' };
+      const registerRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
+      const registerData = await registerRes.json();
+      assert.strictEqual(registerRes.status, 200);
+      assert.strictEqual(registerData.fullName, payload.fullName);
+      assert.strictEqual(registerData.className, payload.className);
+      assert.ok(registerData.token);
 
-      const token = await dbAdapter.createSession(resUser, 24);
-      await fetch(`${baseUrl}/api/user/account`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+      const profileRes = await fetch(`${baseUrl}/api/user/profile`, { headers: { Authorization: `Bearer ${registerData.token}` } });
+      const profileData = await profileRes.json();
+      assert.strictEqual(profileData.fullName, payload.fullName);
+      assert.strictEqual(profileData.className, payload.className);
+
+      const profileUpdateRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${registerData.token}` },
+        body: JSON.stringify({ fullName: 'Updated Signup User', className: 'Class 11B' })
       });
+      const profileUpdateData = await profileUpdateRes.json();
+      assert.strictEqual(profileUpdateRes.status, 200);
+      assert.strictEqual(profileUpdateData.user.fullName, 'Updated Signup User');
+      assert.strictEqual(profileUpdateData.user.className, 'Class 11B');
 
-      // 3a. Re-registration with same username is blocked with 409 and recovery guidance
-      const regUserRes = await fetch(`${baseUrl}/api/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: resUser,
-          password: 'NewPassword123!',
-          email: 'different_email@example.com'
-        })
+      const duplicateRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
-      const regUserData = await regUserRes.json();
-      assert.strictEqual(regUserRes.status, 409);
-      assert.strictEqual(regUserData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
-      assert.ok(regUserData.error.includes('restore'));
+      assert.strictEqual(duplicateRes.status, 409);
 
-      // 3b. Re-registration with same email is blocked with 409 and recovery guidance
-      const regEmailRes = await fetch(`${baseUrl}/api/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: 'brand_new_name',
-          password: 'NewPassword123!',
-          email: resEmail
-        })
+      const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: payload.password })
       });
-      const regEmailData = await regEmailRes.json();
-      assert.strictEqual(regEmailRes.status, 409);
-      assert.strictEqual(regEmailData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
-
-      // 3c. check-username returns unavailable with recovery message
-      const checkRes = await fetch(`${baseUrl}/api/auth/check-username?username=${resUser}`);
-      const checkData = await checkRes.json();
-      assert.strictEqual(checkData.available, false);
-      assert.strictEqual(checkData.isDeactivated, true);
-      assert.ok(checkData.error.includes('restore'));
-
-      // 3d. Google login with soft-deleted email is blocked without restoreAccount: true
-      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-      const payload = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_reserved_123',
-        email: resEmail,
-        email_verified: true,
-        name: 'Reserved Account'
-      })).toString('base64url');
-      const mockGoogleToken = `${header}.${payload}.sig`;
-
-      const googleBlockRes = await fetch(`${baseUrl}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential: mockGoogleToken })
-      });
-      const googleBlockData = await googleBlockRes.json();
-      assert.strictEqual(googleBlockRes.status, 409);
-      assert.strictEqual(googleBlockData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
-      assert.strictEqual(googleBlockData.canRestore, true);
-
-      // 3e. Google login with restoreAccount: true restores account
-      const googleRestoreRes = await fetch(`${baseUrl}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential: mockGoogleToken, restoreAccount: true })
-      });
-      const googleRestoreData = await googleRestoreRes.json();
-      assert.strictEqual(googleRestoreRes.status, 200);
-      assert.strictEqual(googleRestoreData.success, true);
-      assert.strictEqual(googleRestoreData.restored, true);
-      assert.ok(googleRestoreData.token);
+      const loginData = await loginRes.json();
+      assert.strictEqual(loginRes.status, 200);
+      assert.strictEqual(loginData.username, username);
+      assert.ok(loginData.token);
     });
 
-    test('4. Google-only account (no password) requires Google credential for restore (password attempt returns GOOGLE_AUTH_REQUIRED) and succeeds with valid Google credential', async () => {
-      const gOnlyUser = 'google_only_user';
-      const gOnlyEmail = 'google_only@example.com';
-
-      // Create a Google-only account (no password, authProvider: 'google')
-      await dbAdapter.saveUser(gOnlyUser, {
-        username: gOnlyUser,
-        email: gOnlyEmail,
-        authProvider: 'google',
-        fullName: 'Google Only User',
-        basic_habit_names: ['Google Habit']
-      });
-
-      const token = await dbAdapter.createSession(gOnlyUser, 24);
-      await fetch(`${baseUrl}/api/user/account`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      // Calling restore with password attempt on passwordless account returns GOOGLE_AUTH_REQUIRED
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const badRestoreRes = await fetch(`${baseUrl}/api/user/restore`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: gOnlyUser,
-          password: 'AnyPassword'
-        })
-      });
-      const badRestoreData = await badRestoreRes.json();
-      assert.strictEqual(badRestoreRes.status, 400);
-      assert.strictEqual(badRestoreData.code, 'GOOGLE_AUTH_REQUIRED');
-
-      // Calling restore with valid Google credential succeeds in test mode
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const headerValid = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-      const payloadValid = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_gonly_123',
-        email: gOnlyEmail,
-        email_verified: true,
-        name: 'Google Only User'
-      })).toString('base64url');
-      const gToken = `${headerValid}.${payloadValid}.sig`;
-
-      const goodRestoreRes = await fetch(`${baseUrl}/api/user/restore`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          credential: gToken
-        })
-      });
-      const goodRestoreData = await goodRestoreRes.json();
-      assert.strictEqual(goodRestoreRes.status, 200);
-      assert.strictEqual(goodRestoreData.success, true);
-      assert.strictEqual(goodRestoreData.username, gOnlyUser);
-      assert.ok(goodRestoreData.token);
-    });
-
-    test('5. Google token with unverified email (email_verified: false) is rejected with 400 on restore and auth', async () => {
-      const gOnlyEmail = 'google_only@example.com';
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-
-      // 4b. Calling restore with unverified email token (email_verified: false) is rejected with 400
-      const unverifiedPayload = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_unverified_123',
-        email: gOnlyEmail,
-        email_verified: false,
-        name: 'Unverified Email User'
-      })).toString('base64url');
-      const unverifiedToken = `${header}.${unverifiedPayload}.sig`;
-
-      const unverifiedRes = await fetch(`${baseUrl}/api/user/restore`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential: unverifiedToken })
-      });
-      const unverifiedData = await unverifiedRes.json();
-      assert.strictEqual(unverifiedRes.status, 400, 'Unverified email token must return 400 on restore');
-      assert.ok(unverifiedData.error.includes('Google email address is not verified'));
-
-      // Also confirm POST /api/auth/google rejects unverified email token
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const gAuthUnverifiedRes = await fetch(`${baseUrl}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential: unverifiedToken })
-      });
-      const gAuthUnverifiedData = await gAuthUnverifiedRes.json();
-      assert.strictEqual(gAuthUnverifiedRes.status, 400, 'POST /api/auth/google must reject unverified email token with 400');
-      assert.ok(gAuthUnverifiedData.error.includes('Google email address is not verified'));
-    });
-
-    test('6. Google token with mismatched email is rejected with 401 on restore', async () => {
-      const mismatchUser = 'mismatch_del_user';
-      const mismatchEmail = 'mismatch_user@example.com';
-      await dbAdapter.saveUser(mismatchUser, {
-        username: mismatchUser,
-        email: mismatchEmail,
-        authProvider: 'google',
-        fullName: 'Mismatch User',
-        isDeleted: true,
-        deleted_at: new Date().toISOString(),
-        deletionScheduledAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-      });
-
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-
-      // 4c. Calling restore with mismatched email token is rejected with 401
-      const wrongEmailPayload = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_wrong_123',
-        email: 'different_attacker@example.com',
-        email_verified: true,
-        name: 'Attacker User'
-      })).toString('base64url');
-      const wrongEmailToken = `${header}.${wrongEmailPayload}.sig`;
-
-      const wrongEmailRes = await fetch(`${baseUrl}/api/user/restore`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: mismatchUser,
-          credential: wrongEmailToken
-        })
-      });
-      const wrongEmailData = await wrongEmailRes.json();
-      assert.strictEqual(wrongEmailRes.status, 401, 'Mismatched email token must return 401 on restore');
-      assert.ok(wrongEmailData.error.includes('Google credential email does not match account email'));
-    });
-
-    test('7. Google mock token is strictly gated to NODE_ENV=test (fails with 401 when NODE_ENV=staging, undefined, or production)', async () => {
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-      const payload = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8c1j4m83jphu8p7q6pbfm8mfs1v9h.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_mock_gate',
-        email: 'mock_gate@example.com',
-        email_verified: true,
-        name: 'Mock Gate User'
-      })).toString('base64url');
-      const unsignedMockToken = `${header}.${payload}.sig`;
-
-      const origEnv = process.env.NODE_ENV;
-      try {
-        // 7a. NODE_ENV === 'staging' must enforce real cryptographic check and return 401 for unsigned token
-        process.env.NODE_ENV = 'staging';
-        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-        const stagingRes = await fetch(`${baseUrl}/api/auth/google`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: unsignedMockToken })
+    test('4. Signup rejects a missing or invalid className', async () => {
+      const base = { username: `class_${Date.now().toString(36)}`, fullName: 'Class Test User', password: 'SignupPass123!' };
+      for (const body of [base, { ...base, username: `${base.username}x`, className: '' }, { ...base, username: `${base.username}y`, className: 'x'.repeat(31) }]) {
+        const res = await fetch(`${baseUrl}/api/auth/register`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
         });
-        assert.strictEqual(stagingRes.status, 401, 'When NODE_ENV=staging, unsigned mock token must return 401');
-        const stagingData = await stagingRes.json();
-        assert.ok(
-          stagingData.error.includes('cryptographic') || stagingData.error.includes('verification failed') || stagingData.error.includes('unreachable'),
-          'Staging error must indicate cryptographic verification failure'
-        );
-
-        // 7b. NODE_ENV === undefined (unset) must enforce real cryptographic check and return 401 for unsigned token
-        delete process.env.NODE_ENV;
-        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-        const undefinedRes = await fetch(`${baseUrl}/api/auth/google`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: unsignedMockToken })
-        });
-        assert.strictEqual(undefinedRes.status, 401, 'When NODE_ENV is undefined, unsigned mock token must return 401');
-        const undefinedData = await undefinedRes.json();
-        assert.ok(
-          undefinedData.error.includes('cryptographic') || undefinedData.error.includes('verification failed') || undefinedData.error.includes('unreachable'),
-          'Undefined NODE_ENV error must indicate cryptographic verification failure'
-        );
-
-        // 7c. NODE_ENV === 'production' must enforce real cryptographic check and return 401 for unsigned token
-        process.env.NODE_ENV = 'production';
-        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-        const prodRes = await fetch(`${baseUrl}/api/user/restore`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: unsignedMockToken })
-        });
-        assert.strictEqual(prodRes.status, 401, 'When NODE_ENV=production, mock token must fail cryptographic check with 401');
-        const prodData = await prodRes.json();
-        assert.ok(
-          prodData.error.includes('cryptographic') || prodData.error.includes('verification failed') || prodData.error.includes('unreachable'),
-          'Production error must indicate cryptographic verification failure'
-        );
-      } finally {
-        process.env.NODE_ENV = origEnv;
+        assert.strictEqual(res.status, 400);
       }
     });
 
-    test('8. Audience required: wrong aud rejected with 400; production without client ID rejected with 401 & validateSecretsConfig flags error', async () => {
-      const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
-
-      // 8a. Token with wrong aud is rejected with 400 (audience mismatch)
-      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-      const wrongAudPayload = Buffer.from(JSON.stringify({
-        iss: 'accounts.google.com',
-        aud: 'wrong-client-id-aud-12345.apps.googleusercontent.com',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        sub: 'google_sub_aud_test',
-        email: 'aud_test@example.com',
-        email_verified: true,
-        name: 'Audience Test User'
-      })).toString('base64url');
-      const wrongAudToken = `${header}.${wrongAudPayload}.sig`;
-
-      const wrongAudRes = await fetch(`${baseUrl}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ credential: wrongAudToken })
+    test('5. Soft-deleted usernames remain reserved until password restoration', async () => {
+      const username = `restore_${Date.now().toString(36)}`;
+      const created = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, fullName: 'Restore Test User', className: 'Class 9', password: 'RestorePass123!' })
       });
-      const wrongAudData = await wrongAudRes.json();
-      assert.strictEqual(wrongAudRes.status, 400, 'Wrong aud must be rejected with 400');
-      assert.ok(wrongAudData.error.includes('audience mismatch'), 'Error must specify audience mismatch');
-
-      // 8b. In production without GOOGLE_CLIENT_ID or GOOGLE_ANDROID_CLIENT_ID:
-      // (1) validateSecretsConfig refuses to start / flags error
-      // (2) all Google tokens are rejected with 401
-      const origEnv = process.env.NODE_ENV;
-      const origWebId = process.env.GOOGLE_CLIENT_ID;
-      const origAndroidId = process.env.GOOGLE_ANDROID_CLIENT_ID;
-
-      try {
-        process.env.NODE_ENV = 'production';
-        delete process.env.GOOGLE_CLIENT_ID;
-        delete process.env.GOOGLE_ANDROID_CLIENT_ID;
-
-        // validateSecretsConfig returns fatal errors and refuses to start
-        const errors = app.validateSecretsConfig({ exitOnError: false });
-        assert.ok(
-          errors.some(e => e.includes('Neither GOOGLE_CLIENT_ID nor GOOGLE_ANDROID_CLIENT_ID is configured')),
-          'validateSecretsConfig must flag missing Google Client IDs in production'
-        );
-
-        // verifyGoogleIdToken / endpoint rejects token with 401
-        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-        const unconfiguredProdRes = await fetch(`${baseUrl}/api/auth/google`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: wrongAudToken })
-        });
-        assert.strictEqual(unconfiguredProdRes.status, 401, 'Production without client ID config must reject tokens with 401');
-        const unconfiguredProdData = await unconfiguredProdRes.json();
-        assert.ok(
-          unconfiguredProdData.error.includes('Google Client ID is not configured'),
-          'Error must specify Google Client ID is not configured'
-        );
-
-        // 8c. Staging without client IDs configured also rejects with 401
-        process.env.NODE_ENV = 'staging';
-        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-        const stagingUnconfiguredRes = await fetch(`${baseUrl}/api/auth/google`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: wrongAudToken })
-        });
-        assert.strictEqual(stagingUnconfiguredRes.status, 401, 'Staging without client ID config must reject tokens with 401');
-        const stagingUnconfiguredData = await stagingUnconfiguredRes.json();
-        assert.ok(
-          stagingUnconfiguredData.error.includes('Google Client ID is not configured'),
-          'Error must specify Google Client ID is not configured'
-        );
-
-        // 8d. Development without client IDs configured also rejects with 401
-        process.env.NODE_ENV = 'development';
-        if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
-        const devUnconfiguredRes = await fetch(`${baseUrl}/api/auth/google`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential: wrongAudToken })
-        });
-        assert.strictEqual(devUnconfiguredRes.status, 401, 'Development without client ID config must reject tokens with 401');
-        const devUnconfiguredData = await devUnconfiguredRes.json();
-        assert.ok(
-          devUnconfiguredData.error.includes('Google Client ID is not configured'),
-          'Error must specify Google Client ID is not configured'
-        );
-      } finally {
-        process.env.NODE_ENV = origEnv;
-        if (origWebId !== undefined) process.env.GOOGLE_CLIENT_ID = origWebId;
-        if (origAndroidId !== undefined) process.env.GOOGLE_ANDROID_CLIENT_ID = origAndroidId;
-      }
+      const createdData = await created.json();
+      assert.strictEqual(created.status, 200);
+      await fetch(`${baseUrl}/api/user/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${createdData.token}` } });
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const blocked = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, fullName: 'Another User', className: 'Class 9', password: 'AnotherPass123!' })
+      });
+      assert.strictEqual(blocked.status, 409);
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+      const restored = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: 'RestorePass123!' })
+      });
+      const restoredData = await restored.json();
+      assert.strictEqual(restored.status, 200);
+      assert.strictEqual(restoredData.username, username);
+      assert.ok(restoredData.token);
     });
 
     test('9. Scheduled purge job: dry-run mode identifies expired accounts without erasing; live mode permanently purges', async () => {

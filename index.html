@@ -33,7 +33,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     rel="stylesheet">
-  <!-- Google Identity Services (GIS) -->
+  <!-- Google Identity Services is used only for Drive app-data backup authorization. -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Firebase App, Auth & Cloud Firestore SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
@@ -6118,40 +6118,23 @@
       </p>
 
       <div class="modal-field">
-        <label id="auth-email-label" for="auth-email"
-          style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);">Email
-          or Username</label>
-        <input type="text" id="auth-email" autocomplete="username" placeholder="Username or email address"
-          class="login-glass-input" style="padding-left:14px;padding-right:14px;" />
+        <label id="auth-email-label" for="auth-username" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);">Username</label>
+        <input type="text" id="auth-username" autocomplete="username" placeholder="Username" class="login-glass-input" style="padding-left:14px;padding-right:14px;" oninput="handleAuthUsernameInput()" onblur="handleAuthUsernameBlur()" />
+        <div id="auth-username-feedback" style="display:none;font-size:11.5px;margin-top:6px;font-weight:600;line-height:1.4;"></div>
       </div>
-      <div id="auth-username-field" class="modal-field" style="margin-top:12px;display:none;">
-        <label for="auth-username"
-          style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);margin-bottom:6px;display:block;">Username</label>
-        <div style="position:relative;display:flex;align-items:center;">
-          <div
-            style="position:absolute;left:14px;pointer-events:none;color:var(--muted);display:flex;align-items:center;">
-            <svg style="width:18px;height:18px;" fill="none" stroke="currentColor" stroke-width="1.8"
-              viewBox="0 0 24 24">
-              <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-linecap="round"
-                stroke-linejoin="round"></path>
-            </svg>
-          </div>
-          <input type="text" id="auth-username" autocomplete="username" placeholder="Username"
-            class="login-glass-input"
-            style="padding-left:42px;padding-right:38px;transition:border-color .2s ease, box-shadow .2s ease;"
-            oninput="handleAuthUsernameInput()" onblur="handleAuthUsernameBlur()" />
-          <div id="auth-username-icon"
-            style="position:absolute;right:14px;display:none;align-items:center;justify-content:center;font-size:14px;pointer-events:none;">
-          </div>
-        </div>
-        <div id="auth-username-feedback"
-          style="display:none;font-size:11.5px;margin-top:6px;font-weight:600;line-height:1.4;"></div>
+      <div id="auth-fullname-field" class="modal-field" style="margin-top:12px;display:none;">
+        <label for="auth-fullname" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);">Full name</label>
+        <input type="text" id="auth-fullname" autocomplete="name" maxlength="60" placeholder="Full name" class="login-glass-input" style="padding-left:14px;padding-right:14px;" />
+      </div>
+      <div id="auth-class-field" class="modal-field" style="margin-top:12px;display:none;">
+        <label for="auth-class" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);">Class</label>
+        <input type="text" id="auth-class" maxlength="30" placeholder="Class" class="login-glass-input" style="padding-left:14px;padding-right:14px;" />
       </div>
       <div class="modal-field" style="margin-top:12px;">
         <label for="auth-password"
           style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);">Password</label>
         <div style="position:relative;display:flex;align-items:center;">
-          <input type="password" id="auth-password" autocomplete="current-password" placeholder="••••••••"
+          <input type="password" id="auth-password" minlength="6" autocomplete="current-password" placeholder="••••••••"
             class="login-glass-input" style="padding-left:14px;padding-right:42px;width:100%;" />
           <button type="button" onclick="togglePasswordVisibility('auth-password', this)"
             style="position:absolute;right:10px;background:none;border:none;color:var(--muted);cursor:pointer;padding:4px;display:flex;align-items:center;justify-content:center;transition:color 0.2s;"
@@ -6421,6 +6404,11 @@
           </div>
         </div>
 
+        <div>
+          <label for="edit-profile-class" style="display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink);margin-bottom:6px;">Class</label>
+          <input type="text" id="edit-profile-class" class="login-glass-input" placeholder="Class" maxlength="30" />
+        </div>
+
         <!-- Username & Blood Group (2 columns) -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
           <div>
@@ -6514,7 +6502,7 @@
                 Password</label>
               <div style="position:relative;display:flex;align-items:center;">
                 <input type="password" id="edit-profile-new-pass" class="login-glass-input"
-                  placeholder="At least 4 characters" style="padding:8px 38px 8px 12px;font-size:13px;width:100%;" />
+                  placeholder="At least 6 characters" style="padding:8px 38px 8px 12px;font-size:13px;width:100%;" />
                 <button type="button" onclick="togglePasswordVisibility('edit-profile-new-pass', this)"
                   style="position:absolute;right:8px;background:none;border:none;color:var(--muted);cursor:pointer;padding:4px;display:flex;align-items:center;justify-content:center;"
                   title="Show Password">
@@ -7634,15 +7622,6 @@
           }
 
           let clientId = '';
-          try {
-            const res = await fetch(`${API_BASE}/api/config`);
-            if (res.ok) {
-              const config = await res.json().catch(() => ({}));
-              if (config && config.googleClientId) clientId = config.googleClientId;
-            }
-          } catch (e) {
-            console.warn('Backend config fetch failed, using configured fallback:', e);
-          }
 
           // Fallback client ID so mobile APK & static deploys never fail with Missing Client ID
           if (!clientId) {
@@ -7657,7 +7636,7 @@
             try {
               const tokenClient = google.accounts.oauth2.initTokenClient({
                 client_id: clientId,
-                scope: 'https://www.googleapis.com/auth/drive.appdata email profile',
+                scope: 'https://www.googleapis.com/auth/drive.appdata',
                 error_callback: (err) => {
                   console.warn('Google Token Client Error:', err);
                   const msg = err && (err.message || err.type) ? (err.message || err.type) : 'POPUP_FAILED';
@@ -7938,19 +7917,11 @@
           document.getElementById('auth-modal-title').textContent = 'Sign In';
           document.getElementById('auth-submit-btn').textContent = 'Sign In';
           document.getElementById('auth-toggle-link').textContent = 'Create new account';
-          const emailLabel = document.getElementById('auth-email-label');
-          const emailInput = document.getElementById('auth-email');
-          const userField = document.getElementById('auth-username-field');
-          const userInput = document.getElementById('auth-username');
-          if (emailLabel) emailLabel.textContent = 'Email or Username';
-          if (emailInput) {
-            emailInput.type = 'text';
-            emailInput.placeholder = 'Username or email address';
-            emailInput.value = '';
-          }
-          if (userField) userField.style.display = 'none';
-          if (userInput) userInput.value = '';
+          document.getElementById('auth-email-label').textContent = 'USERNAME';
+          document.getElementById('auth-username').value = '';
           document.getElementById('auth-password').value = '';
+          document.getElementById('auth-fullname-field').style.display = 'none';
+          document.getElementById('auth-class-field').style.display = 'none';
           const modal = document.getElementById('auth-modal');
           modal.classList.add('active');
           modal.setAttribute('aria-hidden', 'false');
@@ -7994,12 +7965,8 @@
             return;
           }
 
-          let normalizedUser = rawVal.toLowerCase();
-          if (normalizedUser.includes('@')) {
-            normalizedUser = normalizedUser.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-          }
-
-          const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
+          const normalizedUser = rawVal.toLowerCase();
+          const usernameRegex = /^[a-z0-9_]{3,20}$/;
           if (!usernameRegex.test(normalizedUser)) {
             inputEl.style.borderColor = 'var(--danger)';
             inputEl.style.boxShadow = '0 0 0 1px var(--danger)';
@@ -8010,7 +7977,7 @@
             if (feedbackEl) {
               feedbackEl.style.display = 'block';
               feedbackEl.style.color = 'var(--danger)';
-              feedbackEl.textContent = 'Username must be 3-15 characters (letters, numbers, underscore).';
+              feedbackEl.textContent = 'Username must be 3-20 lowercase letters, numbers, or underscores.';
             }
             return false;
           }
@@ -8072,373 +8039,57 @@
         }
 
         function toggleAuthMode() {
-          const emailLabel = document.getElementById('auth-email-label');
-          const emailInput = document.getElementById('auth-email');
-          const userField = document.getElementById('auth-username-field');
-          resetUsernameFeedback('auth-username', 'auth-username-feedback', 'auth-username-icon');
-
-          if (authMode === 'login') {
-            authMode = 'register';
-            document.getElementById('auth-modal-title').textContent = 'Create Account';
-            document.getElementById('auth-submit-btn').textContent = 'Create Account';
-            document.getElementById('auth-toggle-link').textContent = 'Already have an account? Sign in';
-            if (emailLabel) emailLabel.textContent = 'EMAIL';
-            if (emailInput) {
-              emailInput.type = 'email';
-              emailInput.placeholder = 'Email address';
-            }
-            if (userField) userField.style.display = 'block';
-          } else {
-            authMode = 'login';
-            document.getElementById('auth-modal-title').textContent = 'Sign In';
-            document.getElementById('auth-submit-btn').textContent = 'Sign In';
-            document.getElementById('auth-toggle-link').textContent = 'Create new account';
-            if (emailLabel) emailLabel.textContent = 'EMAIL OR USERNAME';
-            if (emailInput) {
-              emailInput.type = 'text';
-              emailInput.placeholder = 'Username or email address';
-            }
-            if (userField) userField.style.display = 'none';
-          }
+          const registering = authMode === 'login';
+          authMode = registering ? 'register' : 'login';
+          document.getElementById('auth-email-label').textContent = 'USERNAME';
+          document.getElementById('auth-fullname-field').style.display = registering ? 'block' : 'none';
+          document.getElementById('auth-class-field').style.display = registering ? 'block' : 'none';
+          document.getElementById('auth-modal-title').textContent = registering ? 'Create Account' : 'Sign In';
+          document.getElementById('auth-submit-btn').textContent = registering ? 'Create Account' : 'Sign In';
+          document.getElementById('auth-toggle-link').textContent = registering ? 'Already have an account? Sign in' : 'Create new account';
         }
 
         async function submitAuth() {
-          const emailEl = document.getElementById('auth-email');
-          const userEl = document.getElementById('auth-username');
-          const passEl = document.getElementById('auth-password');
+          const username = document.getElementById('auth-username').value.trim().toLowerCase();
+          const password = document.getElementById('auth-password').value;
+          const fullName = document.getElementById('auth-fullname').value.trim();
+          const className = document.getElementById('auth-class').value.trim();
           const submitBtn = document.getElementById('auth-submit-btn');
-
-          const email = emailEl ? emailEl.value.trim() : '';
-          const password = passEl ? passEl.value.trim() : '';
-
-          if (!email || !password) {
-            showToast('Please fill in all required fields!');
-            return;
-          }
-
-          let payload = {};
-
+          if (!username || !password) { showToast('Enter your username and password.'); return; }
+          let payload;
           if (authMode === 'register') {
-            const username = userEl ? userEl.value.trim() : '';
-            if (!email.includes('@')) {
-              showToast('Please enter a valid email address.');
-              return;
-            }
-            if (!username) {
-              showToast('Please choose a username.');
-              return;
-            }
-            const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
-            if (!usernameRegex.test(username)) {
-              showToast('Username must be 3-15 alphanumeric characters or underscore.');
-              return;
-            }
-            if (password.length < 4) {
-              showToast('Password must be at least 4 characters long.');
-              return;
-            }
-            payload = { email, username, password };
+            if (!/^[a-z0-9_]{3,20}$/.test(username)) { showToast('Username must be 3-20 lowercase letters, numbers, or underscores.'); return; }
+            if (fullName.length < 2 || fullName.length > 60) { showToast('Full name must be 2-60 characters.'); return; }
+            if (className.length < 1 || className.length > 30) { showToast('Class must be 1-30 characters.'); return; }
+            if (password.length < 6) { showToast('Password must be at least 6 characters long.'); return; }
+            payload = { username, fullName, className, password };
           } else {
-            payload = { username: email, password };
+            payload = { username, password };
           }
-
           submitBtn.disabled = true;
           const originalBtnText = submitBtn.textContent;
           submitBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:6px;"></span> Please wait...`;
           const endpoint = authMode === 'login' ? `${API_BASE}/api/auth/login` : `${API_BASE}/api/auth/register`;
           try {
-            const res = await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
+            const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
             const data = await res.json();
-            if (res.ok) {
-              if (data.token) {
-                localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-              }
-              currentUser = data.username;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              if (data.plan) {
-                currentPlan = data.plan;
-                localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
-              }
-              showToast(`🔓 ${authMode === 'login' ? 'Logged in' : 'Account created'} successfully!`);
-              hideLoginModal();
-              await loadState();
-              await triggerSaveAndSync();
-              await loadFromServer();
-              setTab('daily');
-            } else {
-              if (res.status === 409 && authMode === 'register') {
-                const userInp = document.getElementById('auth-username');
-                const feedback = document.getElementById('auth-username-feedback');
-                const icon = document.getElementById('auth-username-icon');
-                if (userInp) {
-                  userInp.style.borderColor = 'var(--danger)';
-                  userInp.style.boxShadow = '0 0 0 1px var(--danger)';
-                  userInp.focus();
-                }
-                if (icon) {
-                  icon.style.display = 'flex';
-                  icon.innerHTML = `<span style="color:var(--danger);font-weight:900;">✕</span>`;
-                }
-                if (feedback) {
-                  feedback.style.display = 'block';
-                  feedback.style.color = 'var(--danger)';
-                  feedback.textContent = data.error || 'Username is already taken';
-                }
-                showToast(`⚠️ ${data.error || 'This username is already taken. Please try another one.'}`);
-                return;
-              }
-              showToast(`⚠️ ${data.error || 'Authentication failed!'}`);
-            }
+            if (!res.ok) { showToast(`⚠️ ${data.error || 'Authentication failed.'}`); return; }
+            if (data.token) localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
+            currentUser = data.username;
+            localStorage.setItem(STORAGE_USER_KEY, currentUser);
+            if (data.plan) { currentPlan = data.plan; localStorage.setItem(STORAGE_PRO_KEY, currentPlan); }
+            hideLoginModal();
+            await loadState();
+            await triggerSaveAndSync();
+            await loadFromServer();
+            setTab('daily');
           } catch (err) {
-            showToast('⚠️ Cannot communicate with the server!');
+            showToast('⚠️ Cannot reach backend server. Please verify port 3000.');
           } finally {
             submitBtn.disabled = false;
             submitBtn.textContent = originalBtnText;
           }
         }
-
-        let googleClientInitialized = false;
-        let googleTokenClient = null;
-
-        async function handleGoogleSignIn() {
-          // 1. Android Native Bridge Support
-          if (window.AndroidBridge && window.AndroidBridge.signInWithGoogle) {
-            window.AndroidBridge.signInWithGoogle();
-            return;
-          }
-
-          try {
-            // 2. Fetch public client configuration from server (reads dynamically from .env)
-            let clientId = '';
-            try {
-              const res = await fetch(`${API_BASE}/api/config`);
-              if (res.ok) {
-                const config = await res.json().catch(() => ({}));
-                if (config.googleClientId) clientId = config.googleClientId;
-              }
-            } catch (cfgErr) {
-              console.warn('Could not fetch server config:', cfgErr);
-            }
-
-            // Fallback for static hosting (Netlify, Vercel, GitHub Pages)
-            if (!clientId) {
-              clientId = '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com';
-            }
-
-            if (!clientId) {
-              showToast('ℹ️ Please configure GOOGLE_CLIENT_ID in your .env file to activate Google Sign-In.');
-              return;
-            }
-
-            if (typeof google === 'undefined' || !google.accounts) {
-              showToast('⚠️ Google service is loading. Please check your internet connection.');
-              return;
-            }
-
-            // Initialize One-Tap (GIS)
-            if (google.accounts.id && !googleClientInitialized) {
-              google.accounts.id.initialize({
-                client_id: clientId,
-                callback: handleGoogleCredentialResponse,
-                auto_select: false,
-                cancel_on_tap_outside: true
-              });
-              googleClientInitialized = true;
-            }
-
-            // Initialize OAuth2 Popup Client for explicit button clicks
-            if (google.accounts.oauth2 && !googleTokenClient) {
-              googleTokenClient = google.accounts.oauth2.initTokenClient({
-                client_id: clientId,
-                scope: 'email profile openid',
-                callback: async (tokenResponse) => {
-                  if (tokenResponse.error) {
-                    console.warn('OAuth2 Popup Error:', tokenResponse.error);
-                    if (tokenResponse.error !== 'popup_closed_by_user') {
-                      showToast('⚠️ Google sign-in was cancelled or encountered an issue.');
-                    }
-                    return;
-                  }
-                  showToast('🔄 Verifying Google profile...');
-                  try {
-                    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                      headers: { 'Authorization': `Bearer ${tokenResponse.access_token}` }
-                    });
-                    const userInfo = await userInfoRes.json();
-                    if (userInfo && userInfo.email) {
-                      await sendVerifiedGoogleAuth({
-                        access_token: tokenResponse.access_token,
-                        email: userInfo.email,
-                        name: userInfo.name || userInfo.given_name || '',
-                        sub: userInfo.sub
-                      });
-                    } else {
-                      showToast('❌ Could not retrieve email from Google.');
-                    }
-                  } catch (err) {
-                    showToast('⚠️ Failed to fetch Google profile.');
-                  }
-                }
-              });
-            }
-
-            // Trigger OAuth2 popup on button click
-            if (googleTokenClient) {
-              googleTokenClient.requestAccessToken({ prompt: 'select_account' });
-            } else if (google.accounts.id) {
-              google.accounts.id.prompt();
-            }
-          } catch (err) {
-            console.error('Google Sign-In Error:', err);
-            showToast('⚠️ Could not connect to Google Sign-In service.');
-          }
-        }
-
-        async function sendVerifiedGoogleAuth(authPayload) {
-          showToast('🔄 Signing in with Google...');
-
-          // Extract user identity for offline local-first resilience
-          let userEmail = authPayload.email || '';
-          let userName = authPayload.name || '';
-          if (!userEmail && authPayload.credential && typeof authPayload.credential === 'string') {
-            try {
-              const parts = authPayload.credential.split('.');
-              if (parts.length === 3) {
-                const base64Url = parts[1];
-                const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-                const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-                  return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-                }).join(''));
-                const payloadObj = JSON.parse(jsonPayload);
-                userEmail = payloadObj.email || '';
-                userName = payloadObj.name || payloadObj.given_name || '';
-              }
-            } catch (e) {
-              try {
-                const parts = authPayload.credential.split('.');
-                const payloadObj = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-                userEmail = payloadObj.email || '';
-                userName = payloadObj.name || payloadObj.given_name || '';
-              } catch (e2) {}
-            }
-          }
-
-          try {
-            const res = await fetch(`${API_BASE}/api/auth/google`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(authPayload)
-            });
-            const data = await res.json();
-            if (data.success && data.token) {
-              localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-              currentUser = data.username;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              if (data.plan) {
-                currentPlan = data.plan;
-                localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
-              }
-              showToast(`🎉 Welcome, ${data.username}!`);
-              hideLoginModal();
-              // Seamlessly restore existing local habits and sync to logged-in session
-              await loadState();
-              await triggerSaveAndSync();
-              await loadFromServer();
-              setTab('daily');
-              render();
-              return;
-            } else {
-              showToast(`❌ ${data.error || 'Google authentication failed.'}`);
-              return;
-            }
-          } catch (err) {
-            console.warn('Server connection failed during Google auth, fallback to local session:', err);
-            if (userEmail) {
-              const localUsername = userEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
-              const offlineToken = 'offline_token_' + btoa(userEmail).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) + '_' + Date.now();
-              localStorage.setItem(STORAGE_TOKEN_KEY, offlineToken);
-              currentUser = localUsername;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session)`);
-              hideLoginModal();
-              await loadState();
-              setTab('daily');
-              render();
-              return;
-            }
-            showToast('⚠️ Server connection error. Please start backend with "npm start" on port 3000.');
-          }
-        }
-
-        async function handleGoogleCredentialResponse(response) {
-          if (!response || !response.credential) {
-            showToast('⚠️ Google sign-in was cancelled.');
-            return;
-          }
-          await sendVerifiedGoogleAuth({ credential: response.credential });
-        }
-
-        // Android Native Bridge callback
-        window.onAndroidGoogleSignInSuccess = async function (tokenOrEmail, name, idToken) {
-          showToast('🔄 Syncing Android Google account...');
-          const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
-            ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
-            : 'google_user';
-
-          const fallbackOfflineSession = async () => {
-            localStorage.setItem(STORAGE_TOKEN_KEY, 'android_offline_' + Date.now());
-            currentUser = localUsername;
-            localStorage.setItem(STORAGE_USER_KEY, currentUser);
-            showToast(`🎉 Welcome, ${name || localUsername}! (Offline Session)`);
-            hideLoginModal();
-            await loadState();
-            setTab('daily');
-            render();
-          };
-
-          try {
-            const bodyPayload = { email: tokenOrEmail, name: name || '' };
-            if (idToken) {
-              bodyPayload.credential = idToken;
-            }
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 7000);
-            const res = await fetch(`${API_BASE}/api/auth/google`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(bodyPayload),
-              signal: controller.signal
-            });
-            clearTimeout(timeoutId);
-            const data = await res.json().catch(() => ({}));
-            if (res.ok && data.success && data.token) {
-              localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-              currentUser = data.username;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              if (data.plan) {
-                currentPlan = data.plan;
-                localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
-              }
-              hideLoginModal();
-              await loadState();
-              await triggerSaveAndSync();
-              await loadFromServer();
-              setTab('daily');
-              render();
-              return;
-            } else {
-              console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
-              await fallbackOfflineSession();
-            }
-          } catch (err) {
-            console.warn('Android Google sync server error, fallback to offline:', err);
-            await fallbackOfflineSession();
-          }
-        };
 
         function renderApp() {
           render();
@@ -8503,7 +8154,7 @@
             keysToRemove.forEach(k => localStorage.removeItem(k));
           } catch (_) {}
 
-          // 3. Sign out of Firebase Auth and Google OAuth
+          // Sign out of Firebase Auth
           if (typeof firebase !== 'undefined' && firebase.auth) {
             try { firebase.auth().signOut(); } catch (_) { }
           }
@@ -11228,11 +10879,6 @@
         // =============================================
         // ACCOUNT & LOGIN DASHBOARD
         // =============================================
-        function setAccountAuthMode(mode) {
-          accountAuthMode = mode;
-          render();
-        }
-
         function togglePasswordVisibility(inputId, btn) {
           const input = document.getElementById(inputId);
           if (!input) return;
@@ -11246,94 +10892,6 @@
             btn.innerHTML = `<svg style="width:18px;height:18px;" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"></path></svg>`;
             btn.style.color = 'var(--muted)';
             btn.title = 'Show Password';
-          }
-        }
-
-        async function handleAccountFormSubmit(event) {
-          if (event) event.preventDefault();
-          const emailEl = document.getElementById('acc-email');
-          const userEl = document.getElementById('acc-username');
-          const passEl = document.getElementById('acc-password');
-          const confirmEl = document.getElementById('acc-password-confirm');
-          const submitBtn = document.getElementById('acc-submit-btn');
-
-          const email = emailEl ? emailEl.value.trim() : '';
-          const password = passEl ? passEl.value.trim() : '';
-
-          if (!email || !password) {
-            showToast('Please fill in all required fields!');
-            return;
-          }
-
-          let payload = {};
-
-          if (accountAuthMode === 'register') {
-            const username = userEl ? userEl.value.trim() : '';
-            if (!email.includes('@')) {
-              showToast('Please enter a valid email address.');
-              return;
-            }
-            if (!username) {
-              showToast('Please choose a username.');
-              return;
-            }
-            const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
-            if (!usernameRegex.test(username)) {
-              showToast('Username must be 3-15 alphanumeric characters or underscore.');
-              return;
-            }
-            if (password.length < 4) {
-              showToast('Password must be at least 4 characters long.');
-              return;
-            }
-            const confirmPass = confirmEl ? confirmEl.value.trim() : '';
-            if (password !== confirmPass) {
-              showToast('Passwords do not match!');
-              return;
-            }
-            payload = { email, username, password };
-          } else {
-            payload = { username: email, password };
-          }
-
-          if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:6px;"></span> Please wait...`;
-          }
-
-          const endpoint = accountAuthMode === 'login' ? `${API_BASE}/api/auth/login` : `${API_BASE}/api/auth/register`;
-          try {
-            const res = await fetch(endpoint, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-
-            if (res.ok) {
-              if (data.token) {
-                localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-              }
-              currentUser = data.username;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              if (data.plan) {
-                currentPlan = data.plan;
-                localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
-              }
-              showToast(`🔓 ${accountAuthMode === 'login' ? 'Logged in' : 'Account created'} successfully!`);
-              fireConfetti();
-              await loadFromServer();
-              setTab('daily');
-            } else {
-              showToast(`⚠️ ${data.error || 'Authentication failed.'}`);
-            }
-          } catch (err) {
-            showToast('⚠️ Cannot reach backend server. Please verify port 3000.');
-          } finally {
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = accountAuthMode === 'login' ? '🔓 Sign In to Dashboard' : '✨ Create Free Account';
-            }
           }
         }
 
@@ -11358,6 +10916,7 @@
               if (data.success) {
                 userProfile = {
                   fullName: data.fullName || '',
+                  className: data.className || '',
                   email: data.email || '',
                   bloodGroup: data.bloodGroup || '',
                   photo: data.photo || ''
@@ -11385,6 +10944,7 @@
           const nameEl = document.getElementById('edit-profile-fullname');
           const userEl = document.getElementById('edit-profile-username');
           const emailEl = document.getElementById('edit-profile-email');
+          const classEl = document.getElementById('edit-profile-class');
           const bloodEl = document.getElementById('edit-profile-blood');
           const currPassEl = document.getElementById('edit-profile-current-pass');
           const newPassEl = document.getElementById('edit-profile-new-pass');
@@ -11392,6 +10952,7 @@
           if (nameEl) nameEl.value = userProfile.fullName || (weeklyMeta && weeklyMeta.profileName) || '';
           if (userEl) userEl.value = currentUser || '';
           if (emailEl) emailEl.value = userProfile.email || '';
+          if (classEl) classEl.value = userProfile.className || '';
           if (bloodEl) bloodEl.value = userProfile.bloodGroup || '';
           if (currPassEl) currPassEl.value = '';
           if (newPassEl) newPassEl.value = '';
@@ -11479,14 +11040,16 @@
           const nameEl = document.getElementById('edit-profile-fullname');
           const userEl = document.getElementById('edit-profile-username');
           const emailEl = document.getElementById('edit-profile-email');
+          const classEl = document.getElementById('edit-profile-class');
           const bloodEl = document.getElementById('edit-profile-blood');
           const currPassEl = document.getElementById('edit-profile-current-pass');
           const newPassEl = document.getElementById('edit-profile-new-pass');
           const saveBtn = document.getElementById('edit-profile-save-btn');
 
           const fullName = nameEl ? nameEl.value.trim() : '';
-          const newUsername = userEl ? userEl.value.trim() : '';
+          const newUsername = userEl ? userEl.value.trim().toLowerCase() : '';
           const newEmail = emailEl ? emailEl.value.trim() : '';
+          const className = classEl ? classEl.value.trim() : '';
           const bloodGroup = bloodEl ? bloodEl.value.trim() : '';
           const currentPassword = currPassEl ? currPassEl.value : '';
           const newPassword = newPassEl ? newPassEl.value : '';
@@ -11496,9 +11059,9 @@
             showToast('⚠️ Username cannot be empty.');
             return;
           }
-          const usernameRegex = /^[a-zA-Z0-9_]{3,15}$/;
+          const usernameRegex = /^[a-z0-9_]{3,20}$/;
           if (!usernameRegex.test(newUsername)) {
-            showToast('⚠️ Username must be 3-15 alphanumeric characters or underscore.');
+            showToast('⚠️ Username must be 3-20 lowercase letters, numbers, or underscores.');
             return;
           }
 
@@ -11507,14 +11070,15 @@
             return;
           }
 
-          if (newPassword && newPassword.length < 4) {
-            showToast('⚠️ New password must be at least 4 characters long.');
+          if (newPassword && newPassword.length < 6) {
+            showToast('⚠️ New password must be at least 6 characters long.');
             return;
           }
 
           // 1. Immediately update Local-First state so user changes never fail or get lost
           userProfile = {
             fullName: fullName || userProfile.fullName || '',
+            className: className || userProfile.className || '',
             email: newEmail || userProfile.email || '',
             bloodGroup: bloodGroup || userProfile.bloodGroup || '',
             photo: (tempAvatarPhoto !== null) ? tempAvatarPhoto : (userProfile.photo || '')
@@ -11532,6 +11096,7 @@
 
           const payload = {
             fullName,
+            className,
             username: newUsername,
             email: newEmail,
             bloodGroup,
@@ -11569,6 +11134,7 @@
                 const data = await res.json();
                 if (data && data.success && data.user) {
                   userProfile.fullName = data.user.fullName || userProfile.fullName;
+                  userProfile.className = data.user.className || userProfile.className;
                   userProfile.email = data.user.email || userProfile.email;
                   userProfile.bloodGroup = data.user.bloodGroup || userProfile.bloodGroup;
                   userProfile.photo = data.user.photo || userProfile.photo;
@@ -13118,6 +12684,7 @@
           const initial = (currentUser || 'U').charAt(0).toUpperCase();
           const displayName = userProfile.fullName || (weeklyMeta && weeklyMeta.profileName) || currentUser;
           const displayPhoto = userProfile.photo || '';
+          const displayClass = userProfile.className ? `<span style="background:rgba(56,189,248,0.12);color:#7dd3fc;border:1px solid rgba(56,189,248,0.25);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:800;">Class: ${esc(userProfile.className)}</span>` : '';
           const displayBlood = userProfile.bloodGroup ? `<span style="background:rgba(255,90,54,0.14);color:var(--ember);border:1px solid rgba(255,90,54,0.25);padding:2px 8px;border-radius:8px;font-size:11px;font-weight:800;letter-spacing:0.02em;">🩸 ${esc(userProfile.bloodGroup)}</span>` : '';
 
           return `
@@ -13144,6 +12711,7 @@
               <p>Member of HabbitTracker • Local-First &amp; Privacy-First</p>
               <div class="profile-badge-row">
                 ${displayBlood}
+                ${displayClass}
                 <span class="badge-plan" style="background:rgba(255,114,82,0.12);color:var(--ember);border:1px solid rgba(255,114,82,0.3);cursor:pointer;" onclick="document.getElementById('profile-friends-section').scrollIntoView({behavior:'smooth'})" title="View Friends & Partners">👥 ${cachedFriends.length} ${cachedFriends.length === 1 ? 'Friend' : 'Friends'}</span>
               </div>
             </div>

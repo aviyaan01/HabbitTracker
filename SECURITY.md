@@ -10,13 +10,12 @@ Because repository history and local environment files might have contained sens
 
 | Secret Name | Location / Service | Action Required |
 | :--- | :--- | :--- |
-| **Google OAuth Client Secret** | [Google Cloud Console](https://console.cloud.google.com/apis/credentials) | Rotate `GOOGLE_CLIENT_SECRET`. Regenerate client secrets for OAuth 2.0 Web Client `365378782048-q4e8...`. |
 | **Gemini AI API Key** | [Google AI Studio](https://aistudio.google.com/app/apikey) | Revoke previous key `AQ.Ab8...` and generate a new key. Restrict it to Gemini 2.5 Flash API calls. |
 | **Firebase API Key Restrictions** | [Google Cloud Console > Credentials](https://console.cloud.google.com/apis/credentials) | Add API restrictions to `FIREBASE_API_KEY`: restrict to Cloud Firestore API, Identity Toolkit API, and Token Service API. Restrict application to your web domain (e.g. `*.firebaseapp.com`, custom domain) and Android package (`com.example.habittracker`) with your release SHA-1 fingerprint. |
 | **Session Secret (`SESSION_SECRET`)** | Server Host Environment (`.env`) | Generate a fresh 64-character random hex string: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Set in host environment variables. |
 | **Admin Password (`ADMIN_PASSWORD`)** | Server Host Environment (`.env`) | Replace `secret123` with a strong passphrase containing at least 16 alphanumeric & symbol characters. |
 | **Payment Webhook Secret (`PAYMENT_WEBHOOK_SECRET`)** | Server Host & Payment Gateway Dashboard | Generate a cryptographically random secret (e.g. `openssl rand -hex 24`) and register it with your payment gateway's webhook settings. |
-| **Android Release Keystore** | Local machine / CI Secret Vault | Ensure `habbittracker-release.jks` and `keystore.properties` are NEVER committed to git. Keep a secure backup in a password manager or cloud key vault. |
+| **Android Release Keystore** | Local machine / CI Secret Vault | Ensure `habbittracker-new.jks` and `keystore.properties` are NEVER committed to git. Keep a secure backup in a password manager or cloud key vault. Register the SHA-1 fingerprint (`17:83:06:C9:...`) in Firebase Console. |
 
 ---
 
@@ -47,7 +46,6 @@ The following files are strictly ignored and must never be committed:
 The backend initializes `firebase-admin` in two locations depending on functionality:
 
 1. **`server.js` (Token Verification & Identity Proof)**:
-   - Used for authenticating Google Sign-In (`POST /api/auth/google`) and verifying identity during offline account sync (`POST /api/auth/sync-offline-account`).
    - Uses `initializeApp({ projectId, credential: cert(...) })`.
    - **ID Token Verification Mode**: If only `FIREBASE_PROJECT_ID` (or `GOOGLE_PROJECT_ID`) is provided, `firebaseAdminAuth.verifyIdToken(idToken)` cryptographically checks the token signature against Google's public JWKS certificates (`https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com`). No private key is required solely to verify user ID tokens.
    - **Full Admin Mode**: If `FIREBASE_SERVICE_ACCOUNT_KEY` or `GOOGLE_APPLICATION_CREDENTIALS` is present, it is parsed via `cert()` for full privileged Admin operations.
@@ -89,7 +87,7 @@ We evaluated Cloud Firestore against PostgreSQL as the single source of truth:
 | Criteria | Cloud Firestore (Selected) | PostgreSQL |
 | :--- | :--- | :--- |
 | **Real-Time Client Sync** | **Native out-of-the-box**: Browser & Android use `onSnapshot` for instant nudge delivery and live streak updates. | **Requires extra infrastructure**: Would need a custom WebSocket server (Socket.io), Redis pub/sub, or Supabase realtime container. |
-| **Identity & Auth Synergy** | **Native integration**: Firebase Auth ID tokens, Google OAuth, and Admin SDK already share the same project (`habbittracker-13150`) and cryptographic security rules. | **Disconnected**: Requires duplicating user tables, custom JWT verification pipelines, and row-level security (RLS) policies. |
+| **Identity & Auth Synergy** | **Native integration**: Firebase Auth ID tokens and Admin SDK already share the same project (`habbittracker-13150`) and cryptographic security rules. | **Disconnected**: Requires duplicating user tables, custom JWT verification pipelines, and row-level security (RLS) policies. |
 | **Data Model Fit** | **Native document maps**: Habits, completion matrices, daily tasks, and flexible backup snapshots map directly to Firestore documents and subcollections without schema friction. | **Relational impedance mismatch**: Requires extensive JSONB wrappers or relational normalization with schema migration tooling (`flyway`/`knex`). |
 | **Operational Simplicity** | **Zero server management**: Fully managed serverless datastore with automatic scaling, global replication, and high availability. | **Infrastructure overhead**: Requires provisioning Cloud SQL / RDS instances, VPC peering, SSL certificates, connection poolers, and maintenance windows. |
 

@@ -56,7 +56,7 @@ service cloud.firestore {
 
     // On UPDATE the diff must touch only genuinely client-editable keys
     function onlyClientEditableKeys() {
-      let allowed = ['fullName', 'photo', 'bloodGroup',
+      let allowed = ['fullName', 'className', 'photo', 'bloodGroup',
                      'basic_habit_names', 'habits', 'activity', 'habitHistory',
                      'updatedAt'];
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
@@ -95,6 +95,7 @@ service cloud.firestore {
              request.resource.data.uid == request.auth.uid))
         && isValidUsername(userId)
         && isSafeString(request.resource.data.get('fullName', null), 80)
+        && isSafeString(request.resource.data.get('className', null), 30)
         && isSafeString(request.resource.data.get('email', null), 120)
         && isSafeString(request.resource.data.get('photo', null), 120000)
         && isSafeString(request.resource.data.get('bloodGroup', null), 10)
@@ -108,6 +109,7 @@ service cloud.firestore {
         && request.resource.data.uid == resource.data.uid
         && isValidUsername(userId)
         && isSafeString(request.resource.data.get('fullName', null), 80)
+        && isSafeString(request.resource.data.get('className', null), 30)
         && isSafeString(request.resource.data.get('photo', null), 120000)
         && isSafeString(request.resource.data.get('bloodGroup', null), 10)
         && onlyClientEditableKeys();

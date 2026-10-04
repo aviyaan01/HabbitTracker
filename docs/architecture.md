@@ -25,9 +25,7 @@ flowchart TB
 
         subgraph Android_App ["Android Native Container (Kotlin)"]
             MAIN_ACT["MainActivity.kt\n(WebViewAssetLoader)"]
-            BRIDGE["AndroidBridge\n(JS CredentialManager Interface)"]
             ASSETS["app/src/main/assets/\n(Byte-identical web mirror)"]
-            MAIN_ACT --- BRIDGE
             MAIN_ACT --- ASSETS
         end
     end
@@ -42,7 +40,7 @@ flowchart TB
     end
 
     subgraph External_Auth ["Identity & External Integrations"]
-        GIS["Google Identity Services (GIS)\nGoogle OAuth 2.0 Token Verification"]
+        DRIVE["Google Drive API\nPrivate app-data backup authorization"]
         GEMINI["Google Gemini AI API\n(gemini-1.5-flash / gemini-2.5-flash)\nFallback: Rule-Based Behavioral Engine"]
     end
 
@@ -100,11 +98,10 @@ flowchart TB
 | Component | Path / Location | Current Role | Lifecycle Classification | Detailed Assessment & Action Plan |
 | :--- | :--- | :--- | :--- | :--- |
 | **Web PWA** | `index.html`, `login.html`, `sw.js` | Primary UI, local habit state engine, offline caching | **Production-Ready (Needs Refactor)** | Highly functional, responsive, and dependency-free. However, maintaining a single 558 KB file with embedded CSS and JS creates high cognitive load and code churn risk. |
-| **Android WebView App** | `app/src/main/` | Native Android wrapper with asset loader | **Production-Ready** | Clean implementation using AndroidX `WebViewAssetLoader`, Android Credential Manager, and back navigation callbacks. |
+| **Android WebView App** | `app/src/main/` | Native Android wrapper with asset loader | **Production-Ready** | Clean implementation using AndroidX `WebViewAssetLoader and back navigation callbacks. |
 | **Express Backend** | `server.js` | REST API, authentication, validation, rate limiting | **Production-Ready** | Well hardened with Helmet, strict CORS, Zod schema validation, sanitized error logging, and constant-time secret checks. |
 | **Database Adapter (Firestore Mode)** | `src/database.js` | Production persistence abstraction | **Production-Ready** | Uses official `firebase-admin` SDK; manages collections (`users`, `sessions`, `activity`, `friends`, `backups`) properly. |
 | **Database Adapter (Local Mode)** | `src/database.js` (`async-local`) + `data/db.json` | In-memory cache + atomic file write fallback | **Dev-Only** | Excellent for zero-config offline hacking, but **unsafe for production** due to concurrency bottlenecks and ephemeral storage resets. |
-| **Google Identity Services (GIS)** | `/api/auth/google` | SSO verification | **Production-Ready** | Validates Google ID tokens against Google's OAuth2 certs; auto-links accounts safely. |
 | **Gemini AI Habit Coach** | `POST /api/ai/coach` | Behavioral habit coaching | **Production-Ready (Hybrid)** | Gracefully calls `gemini-1.5-flash` / `gemini-2.5-flash` via API key, falling back to a deterministic rule-based behavioral engine if offline or rate-limited. |
 | **Duplicate `habbit-tracker/` Folder** | `c:\Users\ASUS\Desktop\HabbitTracker\habbit-tracker\` | Inactive Firebase Functions boilerplate | **Should Be Retired (DELETE)** | Contains a duplicate `.eslintrc.js`, stale `package.json`, and empty stubs marked with `DEPRECATED.md`. It causes confusion for developers and IDEs. |
 | **`scratch/` Directory** | `c:\Users\ASUS\Desktop\HabbitTracker\scratch\` | Historical ad-hoc verification scripts | **Dev-Only (Retire or Gitignore)** | 14 ad-hoc testing scripts (`verify_e2e_api.js`, `test_profile_api.js`). These are not wired into `npm test` or CI. Should be moved to `test/manual/` or added to `.gitignore`. |

@@ -47,7 +47,7 @@ Habit builders need an immediate, lightweight, friction-free personal tracker pa
 ```mermaid
 flowchart TD
     A[Launch App / PWA] --> B{Authenticated?}
-    B -->|No| C[Auth Flow: Native Login / Google SSO]
+    B -->|No| C[Username / Password Login]
     C --> D[Initialize Session & Sync Profile]
     B -->|Yes| D
     D --> E[Dashboard: Today's Habits & Streaks]
@@ -72,9 +72,7 @@ flowchart TD
 
 ### 3.1 Flow 1: Onboarding & Authentication
 1. User enters via Web or Android WebView (`login.html`).
-2. Authentication supports dual paths:
-   - **Native**: Username/password with client-side validation and server-side `bcryptjs` verification.
-   - **Google SSO**: One-tap/popup via Google Identity Services (`/api/auth/google`), verified server-side.
+2. Authentication uses username and password, with client-side validation and server-side `bcryptjs` verification.
 3. Upon success, a secure, cryptographically random session token is issued and stored in client storage.
 4. Client reconciles local storage cache with cloud profile state.
 
@@ -228,7 +226,7 @@ flowchart TD
 |  |  - Zod Request Schema Validation                                  |  |
 |  |                                                                   |  |
 |  | [API Modules]                                                     |  |
-|  |  - /api/auth     : Native & Google Identity SSO                   |  |
+|  |  - /api/auth     : Username/password sessions                   |  |
 |  |  - /api/sync     : Lightweight Habit Metrics Sync                 |  |
 |  |  - /api/friends  : Mutual Social Graph, Leaderboards & Nudges     |  |
 |  |  - /api/backup   : Zero-OAuth Cloud Account Backup Engine         |  |
@@ -250,7 +248,7 @@ flowchart TD
 ### 6.1 Stack Invariants (Non-Negotiable)
 * **Backend**: Node.js + Express (`server.js`)
 * **Database**: Google Cloud Firestore (production), `data/db.json` (local dev fallback only)
-* **Auth**: Custom session tokens (bcrypt passwords) + Firebase Auth (Google Sign-In)
+* **Auth**: Custom session tokens (bcrypt passwords) + Firebase Phone Auth
 * **Frontend**: Vanilla JS PWA (`index.html`, `login.html`)
 * **Android**: Kotlin WebView app loading the exact same web assets (`app/src/main/assets/`)
 * **Hosting**: Render (backend)

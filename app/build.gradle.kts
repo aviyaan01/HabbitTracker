@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.android)
@@ -18,13 +21,25 @@ android {
         versionName = "1.0"
     }
 
+    val keystorePropertiesFile = rootProject.file("keystore.properties")
+    val keystoreProperties = Properties()
+    if (keystorePropertiesFile.exists()) {
+        keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+    }
+
     signingConfigs {
         create("release") {
-            val keystoreFile = file("../habbittracker-release.jks")
-            storeFile = if (keystoreFile.exists()) keystoreFile else null
-            storePassword = "HabbitTracker2026!"
-            keyAlias = "habbittracker"
-            keyPassword = "HabbitTracker2026!"
+            val keyStorePath = System.getenv("KEYSTORE_FILE") ?: keystoreProperties.getProperty("storeFile")
+            storeFile = if (!keyStorePath.isNullOrBlank()) {
+                val f = file(keyStorePath)
+                if (f.exists()) f else file("../$keyStorePath")
+            } else {
+                val defaultKeystore = file("../habbittracker-release.jks")
+                if (defaultKeystore.exists()) defaultKeystore else null
+            }
+            storePassword = System.getenv("KEYSTORE_STORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
+            keyAlias = System.getenv("KEYSTORE_KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
+            keyPassword = System.getenv("KEYSTORE_KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
         }
     }
 
@@ -130,10 +145,6 @@ dependencies {
   // Material Icons Extended
   implementation(libs.androidx.compose.material.icons.extended)
 
-  // Google Credential Manager & Identity
-  implementation("androidx.credentials:credentials:1.3.0")
-  implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
-  implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
   // AndroidX WebKit for WebViewAssetLoader & modern secure WebView asset serving
   implementation("androidx.webkit:webkit:1.12.1")
