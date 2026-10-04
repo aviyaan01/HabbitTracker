@@ -340,15 +340,14 @@ describe('Full App Flow Integration Tests', () => {
       );
     }
 
-    // K: Regression Test: Digit-containing username (e.g. sdnoyon14) & email prefix search
-    const digitUser = `sdnoyon14_${testId.slice(-4)}`;
-    const digitEmail = `sdnoyon14_${testId.slice(-4)}@gmail.com`;
+    // K: Regression Test: Digit-containing username & email prefix search
+    const digitUser = `digituser14_${testId.slice(-4)}`;
+    const digitEmail = `digituser14_${testId.slice(-4)}@test.com`;
     const digitReg = await makeRequest('POST', '/api/auth/register', {
       username: digitUser,
       fullName: 'Digit Test User',
       className: 'Class 7',
-      password: 'DigitPassword123!',
-      fullName: 'Shashwoto Das Noyon'
+      password: 'DigitPassword123!'
     });
     assert.strictEqual(digitReg.statusCode, 200, 'Must register digit-containing user successfully');
 
@@ -362,12 +361,12 @@ describe('Full App Flow Integration Tests', () => {
     assert.strictEqual(digitSearchRes.statusCode, 200);
     const foundDigitUser = digitSearchRes.data.users.find(u => u.username.toLowerCase() === digitUser.toLowerCase());
     assert.ok(foundDigitUser, 'Must find user by digit-containing username');
-    assert.strictEqual(foundDigitUser.fullName, 'Shashwoto Das Noyon');
+    assert.strictEqual(foundDigitUser.fullName, 'Digit Test User');
 
-    // 2. Search by substring containing digits (e.g. "sdnoyon14")
+    // 2. Search by substring containing digits (e.g. "digituser14")
     const subDigitSearchRes = await makeRequest(
       'GET',
-      '/api/users/search?q=sdnoyon14',
+      '/api/users/search?q=digituser14',
       null,
       { Authorization: `Bearer ${user1Token}` }
     );
