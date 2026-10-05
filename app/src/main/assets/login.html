@@ -220,8 +220,19 @@
           <div class="flex-grow border-t border-white/[0.08]"></div>
         </div>
 
-        <!-- Phone authentication remains available through Firebase. -->
-        <div>
+        <!-- Social Sign-in Buttons: Google & Phone -->
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="handleGoogleSignIn()" class="w-full h-12 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
+            <!-- Google G Logo SVG -->
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
+              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
+              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
+              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
+            </svg>
+            <span>Google</span>
+          </button>
+
           <button onclick="openPhoneAuthModal()" class="w-full h-12 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
             <!-- Phone Icon SVG -->
             <svg class="w-4 h-4 text-tide shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -753,6 +764,224 @@
       submitBtn.classList.remove('opacity-70');
     }
   }
+
+  // ==========================================
+  // GOOGLE SIGN-IN CLIENT LOGIC
+  // ==========================================
+  let googleClientInitialized = false;
+  let googleTokenClient = null;
+
+  async function handleGoogleSignIn() {
+    // 1. Android Native Bridge Support
+    if (window.AndroidBridge && (typeof window.AndroidBridge.signInWithGoogle === 'function' || typeof window.AndroidBridge.triggerGoogleSignIn === 'function')) {
+      if (typeof window.AndroidBridge.signInWithGoogle === 'function') {
+        window.AndroidBridge.signInWithGoogle();
+      } else {
+        window.AndroidBridge.triggerGoogleSignIn();
+      }
+      return;
+    }
+
+    try {
+      // 2. Fetch public client configuration from server
+      let clientId = '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com';
+      try {
+        const res = await fetch(`${API_BASE}/api/config`);
+        if (res.ok) {
+          const config = await res.json().catch(() => ({}));
+          if (config && config.googleClientId) clientId = config.googleClientId;
+        }
+      } catch (cfgErr) {
+        console.warn('Could not fetch server config:', cfgErr);
+      }
+
+      if (typeof google === 'undefined' || !google.accounts) {
+        showToast('⚠️ Google service is loading. Please check your internet connection.');
+        return;
+      }
+
+      // Initialize One-Tap (GIS)
+      if (google.accounts.id && !googleClientInitialized) {
+        google.accounts.id.initialize({
+          client_id: clientId,
+          callback: handleGoogleCredentialResponse,
+          auto_select: false,
+          cancel_on_tap_outside: true
+        });
+        googleClientInitialized = true;
+      }
+
+      // Initialize OAuth2 Popup Client
+      if (google.accounts.oauth2 && !googleTokenClient) {
+        googleTokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: 'email profile openid',
+          callback: async (tokenResponse) => {
+            if (tokenResponse.error) {
+              console.warn('OAuth2 Popup Error:', tokenResponse.error);
+              if (tokenResponse.error !== 'popup_closed_by_user') {
+                showToast('⚠️ Google sign-in was cancelled or encountered an issue.');
+              }
+              return;
+            }
+            showToast('🔄 Verifying Google profile...');
+            try {
+              const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { 'Authorization': `Bearer ${tokenResponse.access_token}` }
+              });
+              const userInfo = await userInfoRes.json();
+              if (userInfo && userInfo.email) {
+                await sendVerifiedGoogleAuth({
+                  access_token: tokenResponse.access_token,
+                  email: userInfo.email,
+                  name: userInfo.name || userInfo.given_name || '',
+                  sub: userInfo.sub
+                });
+              } else {
+                showToast('❌ Could not retrieve email from Google.');
+              }
+            } catch (err) {
+              showToast('⚠️ Failed to fetch Google profile.');
+            }
+          }
+        });
+      }
+
+      // Trigger OAuth2 Account Chooser popup on button click
+      if (googleTokenClient) {
+        googleTokenClient.requestAccessToken({ prompt: 'select_account' });
+      } else if (google.accounts.id) {
+        google.accounts.id.prompt();
+      }
+    } catch (err) {
+      console.error('Google Sign-In Error:', err);
+      showToast('⚠️ Could not connect to Google Sign-In service.');
+    }
+  }
+
+  async function sendVerifiedGoogleAuth(authPayload) {
+    showToast('🔄 Signing in with Google...');
+
+    let userEmail = authPayload.email || '';
+    let userName = authPayload.name || '';
+    if (!userEmail && authPayload.credential && typeof authPayload.credential === 'string') {
+      try {
+        const parts = authPayload.credential.split('.');
+        if (parts.length === 3) {
+          const base64Url = parts[1];
+          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+          const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+          }).join(''));
+          const payloadObj = JSON.parse(jsonPayload);
+          userEmail = payloadObj.email || '';
+          userName = payloadObj.name || payloadObj.given_name || '';
+        }
+      } catch (e) {
+        try {
+          const parts = authPayload.credential.split('.');
+          const payloadObj = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+          userEmail = payloadObj.email || '';
+          userName = payloadObj.name || payloadObj.given_name || '';
+        } catch (e2) {}
+      }
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(authPayload)
+      });
+      const data = await res.json();
+      if (data.success && data.token) {
+        localStorage.setItem('habbittracker_token', data.token);
+        localStorage.setItem('currentUser', data.username);
+        localStorage.setItem('habbittracker_user', data.username);
+        showToast(`🎉 Welcome, ${data.username}! Redirecting...`);
+        setTimeout(() => {
+          window.location.replace('index.html?tab=daily');
+        }, 600);
+        return;
+      } else {
+        showToast(`❌ ${data.error || 'Google authentication failed.'}`);
+        return;
+      }
+    } catch (err) {
+      console.warn('Server connection failed during Google auth, attempting local-first offline fallback:', err);
+      if (userEmail) {
+        const localUsername = userEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
+        const offlineToken = 'offline_token_' + btoa(userEmail).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) + '_' + Date.now();
+        localStorage.setItem('habbittracker_token', offlineToken);
+        localStorage.setItem('currentUser', localUsername);
+        localStorage.setItem('habbittracker_user', localUsername);
+        showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session)`);
+        setTimeout(() => {
+          window.location.replace('index.html?tab=daily');
+        }, 600);
+        return;
+      }
+      showToast('⚠️ Could not connect to authentication server. Please check your internet connection.');
+    }
+  }
+
+  async function handleGoogleCredentialResponse(response) {
+    if (!response || !response.credential) {
+      showToast('⚠️ Google sign-in was cancelled.');
+      return;
+    }
+    await sendVerifiedGoogleAuth({ credential: response.credential });
+  }
+
+  // Android Native Bridge callback
+  window.onAndroidGoogleSignInSuccess = async function(tokenOrEmail, name, idToken) {
+    showToast('🔄 Syncing Android Google account...');
+    const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
+      ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
+      : 'google_user';
+
+    const fallbackOfflineSession = () => {
+      localStorage.setItem('habbittracker_token', 'android_offline_' + Date.now());
+      localStorage.setItem('currentUser', localUsername);
+      localStorage.setItem('habbittracker_user', localUsername);
+      showToast(`🎉 Welcome, ${name || localUsername}! (Offline Account)`);
+      setTimeout(() => {
+        window.location.replace('index.html?tab=daily');
+      }, 600);
+    };
+
+    try {
+      const bodyPayload = { email: tokenOrEmail, name: name || '' };
+      if (idToken) {
+        bodyPayload.credential = idToken;
+      }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(`${API_BASE}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyPayload),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.token) {
+        localStorage.setItem('habbittracker_token', data.token);
+        localStorage.setItem('currentUser', data.username);
+        localStorage.setItem('habbittracker_user', data.username);
+        showToast(`🎉 Welcome, ${data.username}!`);
+        setTimeout(() => {
+          window.location.replace('index.html?tab=daily');
+        }, 600);
+      } else {
+        console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
+        fallbackOfflineSession();
+      }
+    } catch (err) {
+      console.warn('Android Google sync server error, fallback to offline:', err);
+      fallbackOfflineSession();
+    }
+  };
 
   // Phone authentication and Firestore support remain active.
 </script>

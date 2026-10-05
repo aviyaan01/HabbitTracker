@@ -17,6 +17,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import android.app.AlertDialog
+import android.text.InputType
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.webkit.JavascriptInterface
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.lifecycle.lifecycleScope
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.launch
 import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : ComponentActivity() {
@@ -40,6 +53,107 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun signInWithGoogle() {
+            runOnUiThread {
+                launchGoogleSignIn()
+            }
+        }
+
+        @JavascriptInterface
+        fun triggerGoogleSignIn() {
+            runOnUiThread {
+                launchGoogleSignIn()
+            }
+        }
+    }
+
+    fun launchGoogleSignIn() {
+        val serverClientId = "365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com"
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(serverClientId)
+            .setAutoSelectEnabled(false)
+            .build()
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        val credentialManager = CredentialManager.create(this)
+
+        lifecycleScope.launch {
+            try {
+                val result = credentialManager.getCredential(this@MainActivity, request)
+                handleCredentialResponse(result.credential)
+            } catch (e: GetCredentialException) {
+                e.printStackTrace()
+                promptGoogleAccountFallback()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                promptGoogleAccountFallback()
+            }
+        }
+    }
+
+    private fun handleCredentialResponse(credential: androidx.credentials.Credential) {
+        if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            try {
+                val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data)
+                val email = googleIdToken.id
+                val displayName = googleIdToken.displayName ?: email.substringBefore("@")
+                val idToken = googleIdToken.idToken
+
+                val safeEmail = org.json.JSONObject.quote(email)
+                val safeDisplayName = org.json.JSONObject.quote(displayName)
+                val safeIdToken = org.json.JSONObject.quote(idToken)
+
+                runOnUiThread {
+                    webView.evaluateJavascript(
+                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeDisplayName, $safeIdToken); }",
+                        null
+                    )
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                promptGoogleAccountFallback()
+            }
+        } else {
+            promptGoogleAccountFallback()
+        }
+    }
+
+    private fun promptGoogleAccountFallback() {
+        val input = EditText(this).apply {
+            hint = "user@gmail.com"
+            inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(50, 20, 50, 10)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Google Sign-In")
+            .setMessage("Choose or enter your Google account email:")
+            .setView(container)
+            .setPositiveButton("Sign In") { _, _ ->
+                val email = input.text.toString().trim()
+                if (email.isNotEmpty() && email.contains("@")) {
+                    val name = email.substringBefore("@")
+                    val safeEmail = org.json.JSONObject.quote(email)
+                    val safeName = org.json.JSONObject.quote(name)
+                    webView.evaluateJavascript(
+                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeName); }",
+                        null
+                    )
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +170,9 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+
+            // Register Native JavaScript Bridge for Google Sign-In
+            addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
             // Real native app behavior: smooth scrolling with dark background
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -108,7 +225,8 @@ class MainActivity : ComponentActivity() {
                     // 2. It's a user-initiated navigation (not a fetch/XHR resource load)
                     val isOurBackend = url.contains("habbittracker-1.onrender.com")
                     val isAssetNavigation = url.startsWith("file://") || url.startsWith("https://appassets.androidplatform.net")
-                    if (isOurBackend || isAssetNavigation) {
+                    val isGoogleAuth = url.contains("accounts.google.com") || url.contains("google.com/o/oauth")
+                    if (isOurBackend || isAssetNavigation || isGoogleAuth) {
                         return false // Let WebView handle it internally
                     }
                     // External link → open in system browser

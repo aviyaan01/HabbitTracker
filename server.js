@@ -945,11 +945,245 @@ app.get('/api/config', (req, res) => {
       storageBucket: (process.env.FIREBASE_STORAGE_BUCKET || `${process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150'}.appspot.com`).trim(),
       messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || '365378782048').trim(),
       appId: (process.env.FIREBASE_APP_ID || '').trim()
-    }
+    },
+    googleClientId: (process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com').trim(),
+    hasGoogleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim().length > 5)
   });
 });
 
 // Helper to cryptographically verify Google ID Token (strictly enforced in all non-test environments; mocked only in NODE_ENV=test)
+async function verifyGoogleIdToken(credential) {
+  if (!credential || typeof credential !== 'string') {
+    return { ok: false, status: 400, error: 'A valid cryptographic Google ID token (credential) is required.' };
+  }
+
+  const parts = credential.split('.');
+  if (parts.length !== 3) {
+    return { ok: false, status: 400, error: 'Malformed Google authentication token structure.' };
+  }
+
+  const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const configuredAndroidId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
+
+  let payload = null;
+
+  // In non-test environments (production, staging, dev), cryptographic
+  // verification (via Firebase Admin SDK or Google tokeninfo endpoint) is mandatory.
+  if (process.env.NODE_ENV !== 'test') {
+    let verified = false;
+    if (firebaseAdminAuth) {
+      try {
+        const decoded = await firebaseAdminAuth.verifyIdToken(credential);
+        if (decoded && decoded.email) {
+          payload = decoded;
+          verified = true;
+        }
+      } catch (fbErr) {
+        // Fall back to Google OAuth2 tokeninfo endpoint
+      }
+    }
+
+    if (!verified) {
+      try {
+        const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+        if (verifyRes.ok) {
+          payload = await verifyRes.json();
+          verified = true;
+        } else {
+          const errBody = await verifyRes.json().catch(() => ({}));
+          return {
+            ok: false,
+            status: 401,
+            error: 'Google cryptographic token verification failed: ' + (errBody.error_description || errBody.error || 'Invalid signature.')
+          };
+        }
+      } catch (netErr) {
+        return {
+          ok: false,
+          status: 401,
+          error: 'Google authentication service unreachable for cryptographic verification.'
+        };
+      }
+    }
+
+    if (!verified || !payload) {
+      return { ok: false, status: 401, error: 'Cryptographic Google ID token verification failed.' };
+    }
+  } else {
+    // Automated test mock: strictly active ONLY when NODE_ENV === 'test'
+    try {
+      payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
+    } catch (e) {
+      return { ok: false, status: 400, error: 'Invalid Google token payload encoding.' };
+    }
+  }
+
+  // 1. Validate Google Issuer
+  const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
+  if (!payload.iss || !validIssuers.includes(payload.iss)) {
+    return { ok: false, status: 400, error: 'Untrusted or invalid token issuer.' };
+  }
+
+  // 2. Validate Token Expiration
+  if (payload.exp && payload.exp * 1000 < Date.now()) {
+    return { ok: false, status: 400, error: 'Google authentication token has expired.' };
+  }
+
+  // 3. Validate Audience if Client ID is configured
+  if (configuredWebId || configuredAndroidId) {
+    const allowedAuds = [configuredWebId, configuredAndroidId].filter(Boolean);
+    const tokenAud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    const audMatch = allowedAuds.some(allowed => tokenAud.includes(allowed));
+    if (!audMatch) {
+      return { ok: false, status: 400, error: 'Google authentication token audience mismatch.' };
+    }
+  }
+
+  // 4. Verify Email Address (strict boolean check: must be explicitly true or 'true')
+  const isEmailVerified = payload.email_verified === true || payload.email_verified === 'true';
+  if (!isEmailVerified) {
+    return { ok: false, status: 400, error: 'Google email address is not verified.' };
+  }
+
+  const email = (payload.email || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return { ok: false, status: 400, error: 'Valid email could not be obtained from Google token.' };
+  }
+
+  const name = (payload.name || payload.given_name || '').trim();
+  const googleSub = payload.sub || '';
+
+  return {
+    ok: true,
+    payload,
+    email,
+    name,
+    googleSub
+  };
+}
+
+// Google Sign-In Endpoint with Strict Cryptographic Token Verification
+app.post('/api/auth/google', authRateLimiter, async (req, res) => {
+  try {
+    const { credential, access_token, email: rawEmail, name: rawName } = req.body || {};
+    let email = '';
+    let name = '';
+    let googleSub = '';
+
+    if (credential) {
+      const verification = await verifyGoogleIdToken(credential);
+      if (!verification.ok) {
+        return res.status(verification.status).json({ error: verification.error });
+      }
+      email = verification.email;
+      name = verification.name;
+      googleSub = verification.googleSub;
+    } else if (access_token) {
+      // Verify via Google's userinfo endpoint using access token
+      try {
+        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { 'Authorization': `Bearer ${access_token}` }
+        });
+        if (!userInfoRes.ok) throw new Error('Invalid access token');
+        const payload = await userInfoRes.json();
+        email = (payload.email || '').trim().toLowerCase();
+        name = (payload.name || payload.given_name || '').trim();
+        googleSub = payload.sub || '';
+      } catch (err) {
+        return res.status(401).json({ error: 'Failed to verify Google access token: ' + (err.message || 'Verification error') });
+      }
+    } else {
+      return res.status(400).json({ error: 'A valid cryptographic Google credential (ID token) or access_token is required.' });
+    }
+
+    let userObj = await dbAdapter.getUserByEmail(email, { includeDeleted: true });
+    if (userObj && userObj.isDeleted) {
+      const targetUser = (userObj.username || userObj.fullName).toLowerCase().trim();
+      if (userObj.deletionScheduledAt && new Date(userObj.deletionScheduledAt) < new Date()) {
+        return res.status(410).json({ error: 'The 30-day recovery window for this account has expired.' });
+      }
+
+      if (req.body && req.body.restoreAccount === true) {
+        const friendsToInvalidate = [targetUser, ...(Array.isArray(userObj.friends) ? userObj.friends : [])];
+        await dbAdapter.restoreUser(targetUser);
+        invalidateLeaderboardCache(friendsToInvalidate);
+        const token = await createSession(targetUser);
+        logger.setUser(targetUser);
+
+        if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
+          backfillFirestoreUserUid(targetUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
+        }
+
+        return res.json({
+          success: true,
+          restored: true,
+          message: 'Account restored successfully! Welcome back.',
+          username: targetUser,
+          email,
+          token,
+          plan: userObj.plan || 'free',
+          profileName: userObj.fullName || name || targetUser
+        });
+      }
+
+      return res.status(409).json({
+        error: 'This Google account was deactivated and is pending permanent deletion. You can restore your account within the 30-day recovery window.',
+        code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
+        canRestore: true,
+        username: userObj.username
+      });
+    }
+
+    let matchedUser = userObj ? (userObj.username || userObj.fullName) : null;
+
+    // If not found, create new username from email prefix
+    if (!matchedUser) {
+      const basePrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'user';
+      let candidate = basePrefix;
+      let counter = 1;
+      while (await dbAdapter.getUser(candidate, { includeDeleted: true })) {
+        candidate = `${basePrefix.slice(0, 10)}_${counter++}`;
+      }
+      matchedUser = candidate;
+
+      if (isSystemAccount(matchedUser)) {
+        return res.status(401).json({ error: 'System accounts cannot be logged into via Google.', code: 'SYSTEM_ACCOUNT_LOCKED' });
+      }
+
+      // Register new user
+      userObj = {
+        username: matchedUser,
+        email,
+        basic_habit_names: [],
+        authProvider: 'google',
+        googleSub,
+        fullName: name || matchedUser,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      };
+
+      await dbAdapter.saveUser(matchedUser, userObj);
+    }
+
+    const token = await createSession(matchedUser);
+
+    if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
+      backfillFirestoreUserUid(matchedUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
+    }
+
+    res.json({
+      success: true,
+      username: matchedUser,
+      email,
+      token,
+      plan: userObj.plan || 'free',
+      profileName: userObj.fullName || name || matchedUser
+    });
+  } catch (err) {
+    logger.error('Google auth error', { error: err.message || 'Unknown auth error' });
+    res.status(500).json({ error: 'Failed to process Google authentication.' });
+  }
+});
 // =============================================
 // USER PROFILE API
 // =============================================
