@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
                 loadWithOverviewMode = true
                 builtInZoomControls = false
                 displayZoomControls = false
-                cacheMode = WebSettings.LOAD_DEFAULT
+                cacheMode = WebSettings.LOAD_NO_CACHE
                 mediaPlaybackRequiresUserGesture = false
                 // Standard chrome UA supports modern Web features.
                 userAgentString = userAgentString.replace("; wv", "")
@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
         // Remove or gate on BuildConfig.DEBUG before final release.)
         WebView.setWebContentsDebuggingEnabled(true)
 
+        webView.clearCache(true)
         setContentView(webView)
 
         if (savedInstanceState != null) {
