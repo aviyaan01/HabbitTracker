@@ -9735,7 +9735,7 @@
         // =============================================
         function updateTabIndicator(tabName = activeTab, smooth = true) {
           const container = document.getElementById('main-tabs');
-          const activeKey = (tabName === 'friends' || tabName === 'analytics') ? 'account' : tabName;
+          const activeKey = (tabName === 'friends' || tabName === 'analytics' || tabName === 'history') ? 'account' : tabName;
           const activeTabEl = document.getElementById(`tab-${activeKey}`);
           const indicator = document.getElementById('main-tab-indicator');
           if (!container || !activeTabEl || !indicator) return;
@@ -9821,7 +9821,7 @@
 
             // Swipe threshold: 50px horizontally & predominantly horizontal
             if (Math.abs(diffX) >= 50 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
-              const TAB_ORDER = ['daily', 'weekly', 'monthly', 'history', 'account'];
+              const TAB_ORDER = ['daily', 'weekly', 'monthly', 'account'];
               const curIdx = TAB_ORDER.indexOf(activeTab);
               if (diffX < 0) {
                 // Swiped Left -> Advance to next tab
@@ -9851,7 +9851,6 @@
     <div class="tab ${activeTab === 'daily' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'daily'}" id="tab-daily" onclick="setTab('daily')">Daily</div>
     <div class="tab ${activeTab === 'weekly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'weekly'}" id="tab-weekly" onclick="setTab('weekly')">Weekly</div>
     <div class="tab ${activeTab === 'monthly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'monthly'}" id="tab-monthly" onclick="setTab('monthly')">Monthly</div>
-    <div class="tab ${activeTab === 'history' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'history'}" id="tab-history" onclick="setTab('history')">History</div>
     <div class="tab ${activeTab === 'account' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'account'}" id="tab-account" onclick="setTab('account')" title="Account & Profile">${currentUser ? '👤 Profile' : '🔐 Login'}</div>
   </div>`;
         }
@@ -12738,6 +12737,10 @@
             <span>👥 Friends (${cachedFriends.length})</span>
             <span id="profile-friends-incoming-badge" style="${cachedFriendRequests && cachedFriendRequests.length > 0 ? '' : 'display:none;'}background:var(--ember);color:#fff;border-radius:10px;padding:1px 6px;font-size:11px;font-weight:800;margin-left:4px;">${cachedFriendRequests ? cachedFriendRequests.length : 0}</span>
           </button>
+          <button class="data-btn profile-action-btn" onclick="setTab('history')" title="View Habit Activity History & Log" id="profile-history-entry-btn">
+            <span style="color:var(--ember);">📜</span>
+            <span>History</span>
+          </button>
         </div>
       </div>
 
@@ -13228,7 +13231,18 @@
       <div style="font-size:11.5px;color:var(--muted);">Check off "${esc(sel.name)}" on the Daily tab to log completions with real date and timestamp!</div>
     </div>`;
 
-          return `<div class="card section">
+          return `<div class="card section" style="padding:10px 14px;margin-bottom:12px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <button class="data-btn profile-action-btn" onclick="setTab('account')" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;font-weight:700;">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+        <span>Back to Profile</span>
+      </button>
+      <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--ink);">
+        <span>📜 Habit History</span>
+      </div>
+    </div>
+  </div>
+  <div class="card section">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
       <h2 class="stitle" style="margin:0;">Select Habit</h2>
       <span style="font-size:10px;font-weight:700;color:var(--muted);background:rgba(251,243,234,0.05);padding:2px 8px;border-radius:10px;border:1px solid var(--line);">⇅ Scroll Habit List</span>
@@ -13276,11 +13290,11 @@
           // If DOM shell already exists, perform zero-jank update without tearing down DOM
           if (!forceFull && mainContent && mainTabs && topbar) {
             // 1. Update tab active states
-            const tabKeys = ['daily', 'weekly', 'monthly', 'history', 'account'];
+            const tabKeys = ['daily', 'weekly', 'monthly', 'account'];
             tabKeys.forEach(k => {
               const el = document.getElementById(`tab-${k}`);
               if (el) {
-                const isActive = (activeTab === k) || (activeTab === 'friends' && k === 'account') || (activeTab === 'analytics' && k === 'account');
+                const isActive = (activeTab === k) || ((activeTab === 'friends' || activeTab === 'analytics' || activeTab === 'history') && k === 'account');
                 el.classList.toggle('active', isActive);
                 el.setAttribute('aria-selected', isActive ? 'true' : 'false');
               }
@@ -13400,7 +13414,7 @@
             return;
           }
 
-          const TAB_ORDER = ['daily', 'weekly', 'monthly', 'history', 'account'];
+          const TAB_ORDER = ['daily', 'weekly', 'monthly', 'account'];
           const oldIdx = TAB_ORDER.indexOf(activeTab);
           const newIdx = TAB_ORDER.indexOf(t);
           const direction = (newIdx >= oldIdx) ? 'right' : 'left';
