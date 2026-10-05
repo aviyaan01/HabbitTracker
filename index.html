@@ -4728,14 +4728,15 @@
       /* Smooth Touch Ribbon for Tabs (WhatsApp Style) */
       .tabs {
         display: flex;
-        overflow-x: auto;
+        width: 100%;
+        overflow-x: hidden;
         overflow-y: hidden;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: none;
         -ms-overflow-style: none;
         scroll-behavior: smooth;
-        gap: 6px;
-        padding: 6px;
+        gap: 4px;
+        padding: 4px;
         border-radius: var(--radius-2xl);
         margin-bottom: 18px;
         will-change: scroll-position;
@@ -4744,21 +4745,23 @@
         display: none;
       }
       .tabs .tab {
-        flex: 0 0 auto;
+        flex: 1 1 0;
+        min-width: 0;
         white-space: nowrap;
         font-size: 12.5px;
         font-weight: 700;
-        padding: 8px 16px;
+        padding: 8px 4px;
         border-radius: var(--radius-xl);
         min-height: 40px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
+        gap: 4px;
+        text-align: center;
       }
       .tab-indicator-glide {
-        top: 6px;
-        height: calc(100% - 12px);
+        top: 4px;
+        height: calc(100% - 8px);
       }
 
       /* Topbar & User Pill */
@@ -4991,6 +4994,10 @@
     }
 
     @media(max-width:380px) {
+      .tabs .tab {
+        font-size: 11.5px;
+        padding: 8px 2px;
+      }
       .app {
         padding-left: 8px;
         padding-right: 8px;
