@@ -4713,19 +4713,65 @@
       vertical-align: middle;
     }
 
-    /* === UNIVERSAL MOBILE RESPONSIVE ADAPTATION === */
+    /* === UNIVERSAL MOBILE & CROSS-DEVICE RESPONSIVE ADAPTATION === */
+    /* Universal safe-area tokens and hardware touch performance */
+    html, body, button, .tab, .chk, input, select, textarea, .nav-btn, .data-btn, .modal-card, a, .icon-btn, .profile-action-btn, .theme-card, .day-card {
+      touch-action: manipulation;
+    }
+
+    /* Large displays, PC monitors, BlueStacks landscape & tablets (> 768px) */
+    @media (min-width: 769px) {
+      .app {
+        max-width: 660px;
+        margin: 0 auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        border-left: 1px solid rgba(255, 255, 255, 0.06);
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        box-shadow: 0 0 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.03);
+        background: rgba(23, 18, 16, 0.35);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+      }
+      .modal-card {
+        max-width: 500px !important;
+        width: 92% !important;
+        border-radius: var(--radius-3xl) !important;
+        max-height: 86dvh !important;
+        max-height: 86vh !important;
+        margin: auto !important;
+      }
+    }
+
+    /* Tablets and smartphones (<= 768px) */
     @media(max-width:768px) {
       .app {
-        padding: max(20px, calc(env(safe-area-inset-top) + 16px)) 12px max(90px, calc(env(safe-area-inset-bottom) + 70px));
+        padding-top: max(18px, calc(env(safe-area-inset-top, 0px) + 14px));
+        padding-right: max(12px, calc(env(safe-area-inset-right, 0px) + 4px));
+        padding-bottom: max(88px, calc(env(safe-area-inset-bottom, 0px) + 68px));
+        padding-left: max(12px, calc(env(safe-area-inset-left, 0px) + 4px));
         max-width: 100%;
         width: 100%;
         overflow-x: hidden !important;
         box-sizing: border-box !important;
       }
+
+      /* Prevent iOS auto-zoom on form inputs */
+      input[type="text"],
+      input[type="number"],
+      input[type="email"],
+      input[type="password"],
+      input[type="time"],
+      input[type="search"],
+      select,
+      textarea {
+        font-size: 16px !important;
+      }
     }
 
+    /* Standard mobile phones & emulators (<= 600px) */
     @media(max-width:600px) {
-      /* Smooth Touch Ribbon for Tabs (WhatsApp Style) */
+      /* Dynamic Full-Width Tabs Bar */
       .tabs {
         display: flex;
         width: 100%;
@@ -4748,7 +4794,7 @@
         flex: 1 1 0;
         min-width: 0;
         white-space: nowrap;
-        font-size: 12.5px;
+        font-size: clamp(11.5px, 3.1vw, 13px);
         font-weight: 700;
         padding: 8px 4px;
         border-radius: var(--radius-xl);
@@ -4773,7 +4819,7 @@
         gap: 8px;
       }
       .brand h1 {
-        font-size: 16px;
+        font-size: clamp(14px, 4vw, 17px);
       }
       .topbar-user-pill {
         max-width: 140px;
@@ -4815,6 +4861,8 @@
         line-height: 1.35;
         min-width: 0;
         flex: 1;
+        overflow-wrap: break-word;
+        word-break: break-word;
       }
       .reminder-badge,
       .missed-badge,
@@ -4906,17 +4954,21 @@
         align-items: flex-start;
       }
 
-      /* Modals */
+      /* Adaptive Bottom Sheet Modals */
       .modal-overlay {
-        padding: 10px;
-        align-items: flex-end;
+        padding: 0 !important;
+        align-items: flex-end !important;
       }
       .modal-card {
-        padding: 18px 14px;
-        border-radius: 22px 22px 14px 14px;
-        max-height: 92vh;
-        overflow-y: auto;
-        width: 100%;
+        padding: 22px 16px max(24px, calc(env(safe-area-inset-bottom, 0px) + 16px)) 16px !important;
+        border-radius: 26px 26px 0 0 !important;
+        border-bottom: none !important;
+        max-height: 90dvh !important;
+        max-height: 90vh !important;
+        overflow-y: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.82) !important;
       }
 
       /* AI Suggestions */
@@ -4937,9 +4989,10 @@
       }
     }
 
+    /* Medium-small screens (<= 480px) */
     @media(max-width:480px) {
       .brand h1 {
-        font-size: 15px;
+        font-size: clamp(14px, 3.8vw, 15px);
       }
       .brand-mark {
         width: 32px;
@@ -4993,14 +5046,23 @@
       }
     }
 
-    @media(max-width:380px) {
-      .tabs .tab {
-        font-size: 11.5px;
-        padding: 8px 2px;
-      }
+    /* Ultra-compact screens & Fold covers (<= 360px) */
+    @media(max-width:360px) {
       .app {
-        padding-left: 8px;
-        padding-right: 8px;
+        padding-left: max(6px, env(safe-area-inset-left, 0px)) !important;
+        padding-right: max(6px, env(safe-area-inset-right, 0px)) !important;
+      }
+      .brand h1 {
+        font-size: clamp(12.5px, 3.5vw, 14px) !important;
+      }
+      .tabs .tab {
+        font-size: 10.5px !important;
+        padding: 7px 2px !important;
+        letter-spacing: -0.02em;
+      }
+      .profile-action-btn {
+        font-size: 10.5px !important;
+        padding: 7px 4px !important;
       }
       .dash-stats-grid {
         grid-template-columns: 1fr 1fr !important;
@@ -5010,13 +5072,24 @@
         padding: 10px 4px;
       }
       .dash-stat-val {
-        font-size: 18px;
+        font-size: 17px;
       }
       .dash-stat-lbl {
-        font-size: 9px;
+        font-size: 8.5px;
       }
       .stats-grid {
         grid-template-columns: 1fr 1fr;
+      }
+      .stat-card-value {
+        font-size: 16px !important;
+      }
+      .chk {
+        width: 25px !important;
+        height: 25px !important;
+      }
+      .habit-row {
+        padding: 8px 2px !important;
+        gap: 6px !important;
       }
       .challenge-grid {
         grid-template-columns: 1fr;
@@ -5036,6 +5109,37 @@
       .bars {
         gap: 1.5px;
       }
+    }
+
+    /* Landscape Mode & Low-height Displays (Phones turned sideways) */
+    @media (max-height: 520px) and (orientation: landscape) {
+      .app {
+        padding-top: max(10px, calc(env(safe-area-inset-top, 0px) + 6px)) !important;
+        padding-bottom: max(64px, calc(env(safe-area-inset-bottom, 0px) + 40px)) !important;
+      }
+      .topbar {
+        margin-bottom: 10px !important;
+      }
+      .tabs {
+        margin-bottom: 12px !important;
+      }
+      .modal-overlay {
+        align-items: center !important;
+        padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)) !important;
+      }
+      .modal-card {
+        max-height: 92dvh !important;
+        max-height: 92vh !important;
+        border-radius: 18px !important;
+        padding: 14px 18px !important;
+      }
+    }
+
+    /* Universal safe positioning for active alarm toasts and ringing banners */
+    .alarm-toast,
+    .active-ringing-banner,
+    .active-ringing-alarm-banner {
+      top: max(16px, calc(env(safe-area-inset-top, 0px) + 12px)) !important;
     }
 
     /* ===== UPCOMING GEMINI AI COACH SHOWCASE STYLES ===== */
