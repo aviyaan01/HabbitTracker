@@ -746,14 +746,14 @@ const RestoreInputSchema = z.object({
 });
 
 const ProfileUpdateInputSchema = z.object({
-  fullName: z.string().trim().min(2).max(60).optional(),
-  className: z.string().trim().min(1).max(30).optional(),
+  fullName: z.string().trim().max(60).optional().or(z.literal('')),
+  className: z.string().trim().max(30).optional().or(z.literal('')),
   username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/).optional(),
-  email: z.string().trim().max(120).optional().nullable(),
-  bloodGroup: z.string().trim().max(10).optional(),
-  photo: SafePhotoSchema,
-  currentPassword: z.string().optional(),
-  newPassword: z.string().min(6).max(128).optional()
+  email: z.string().trim().max(120).optional().nullable().or(z.literal('')),
+  bloodGroup: z.string().trim().max(20).optional().or(z.literal('')),
+  photo: SafePhotoSchema.optional().or(z.literal('')),
+  currentPassword: z.string().optional().or(z.literal('')),
+  newPassword: z.string().min(6).max(128).optional().or(z.literal(''))
 }).passthrough();
 
 const SyncInputSchema = z.object({
@@ -1298,18 +1298,13 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       user.photo = (photo || '').trim();
     }
 
-    // 7. Handle Password Update
-    if (newPassword && typeof newPassword === 'string' && newPassword.trim().length > 0) {
-      if (newPassword.trim().length < 6) {
-        return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
-      }
-
+    // 7. Handle Password Update (Only when non-empty password is submitted)
+    if (newPassword && typeof newPassword === 'string' && newPassword.trim().length >= 6) {
       if (user.password) {
         if (!currentPassword || !verifyPassword(currentPassword.trim(), user.password)) {
           return res.status(400).json({ error: 'Current password does not match!' });
         }
       }
-
       user.password = hashPassword(newPassword.trim());
     }
 

@@ -6513,9 +6513,12 @@
           aria-label="Close modal">✕</button>
       </div>
 
-      <!-- Modal Body (Scrollable) -->
+      <!-- Modal Form with Scrollable Body and Pinned Sticky Footer -->
       <form id="edit-profile-form" onsubmit="handleEditProfileSubmit(event)"
-        style="padding:20px 24px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:16px;">
+        style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;margin:0;padding:0;">
+
+        <!-- Modal Body (Scrollable) -->
+        <div style="padding:20px 24px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:16px;">
 
         <!-- Profile Photo Row -->
         <div
@@ -6685,20 +6688,21 @@
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Modal Actions -->
-        <div
-          style="display:flex;align-items:center;justify-content:center;gap:14px;margin-top:10px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);">
-          <button type="button" onclick="closeEditProfileModal()" class="modal-btn secondary"
-            style="background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:12px;padding:10px 22px;font-size:13px;font-weight:600;cursor:pointer;">
-            Cancel
-          </button>
-          <button type="submit" id="edit-profile-save-btn" class="modal-btn primary"
-            style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;border-radius:12px;padding:10px 26px;font-size:13px;font-weight:700;letter-spacing:0.02em;box-shadow:0 4px 16px rgba(255,90,54,0.4);cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-            Save Changes
-          </button>
-        </div>
-      </form>
+      <!-- Pinned Modal Footer (Always Visible Without Scrolling) -->
+      <div
+        style="display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:14px 24px;border-top:1px solid rgba(255,255,255,0.08);background:rgba(22,17,14,0.95);backdrop-filter:blur(12px);flex-shrink:0;">
+        <button type="button" onclick="closeEditProfileModal()" class="modal-btn secondary"
+          style="background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:12px;padding:10px 20px;font-size:13px;font-weight:600;cursor:pointer;">
+          Cancel
+        </button>
+        <button type="submit" id="edit-profile-save-btn" class="modal-btn primary"
+          style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;border-radius:12px;padding:10px 24px;font-size:13px;font-weight:700;letter-spacing:0.02em;box-shadow:0 4px 16px rgba(255,90,54,0.4);cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+          Save Changes
+        </button>
+      </div>
+    </form>
     </div>
   </div>
 
@@ -7265,6 +7269,7 @@
               uid: authUser ? authUser.uid : null,
               username: currentUser,
               fullName: userProfile.fullName || currentUser,
+              className: userProfile.className || '',
               email: userProfile.email || null,
               photo: userProfile.photo || '',
               bloodGroup: userProfile.bloodGroup || '',
@@ -7490,7 +7495,7 @@
         let habitHistory = {};
 
         let currentUser = localStorage.getItem(STORAGE_USER_KEY) || null;
-        let userProfile = JSON.parse(localStorage.getItem(STORAGE_PROFILE_KEY) || '{}') || {};
+        let userProfile = JSON.parse(localStorage.getItem(STORAGE_PROFILE_KEY) || localStorage.getItem('habbittracker_profile') || '{}') || {};
         let syncStatus = 'synced';
         let authMode = 'login';
         let accountAuthMode = 'login';
@@ -11296,25 +11301,32 @@
 
         async function loadUserProfile() {
           const token = getAuthToken();
-          if (!token || !currentUser) return;
+          if (!token || !currentUser || token.startsWith('offline_')) return;
           try {
             const res = await fetch(`${API_BASE}/api/user/profile`, {
               headers: { 'Authorization': `Bearer ${token}` }
             });
             if (res.ok) {
               const data = await res.json();
-              if (data.success) {
+              if (data && data.success) {
+                // Merge safely so server empty/null values never overwrite existing valid local data
                 userProfile = {
-                  fullName: data.fullName || '',
-                  className: data.className || '',
-                  email: data.email || '',
-                  bloodGroup: data.bloodGroup || '',
-                  photo: data.photo || ''
+                  fullName: (data.fullName !== undefined && data.fullName !== null && data.fullName !== '') ? data.fullName : (userProfile.fullName || ''),
+                  className: (data.className !== undefined && data.className !== null && data.className !== '') ? data.className : (userProfile.className || ''),
+                  email: (data.email !== undefined && data.email !== null && data.email !== '') ? data.email : (userProfile.email || ''),
+                  bloodGroup: (data.bloodGroup !== undefined && data.bloodGroup !== null && data.bloodGroup !== '') ? data.bloodGroup : (userProfile.bloodGroup || ''),
+                  photo: (data.photo !== undefined && data.photo !== null && data.photo !== '') ? data.photo : (userProfile.photo || '')
                 };
                 localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(userProfile));
+                localStorage.setItem('habbittracker_profile', JSON.stringify(userProfile));
                 if (data.username && data.username !== currentUser) {
                   currentUser = data.username;
                   localStorage.setItem(STORAGE_USER_KEY, currentUser);
+                  localStorage.setItem('currentUser', currentUser);
+                }
+                if (weeklyMeta && userProfile.fullName) {
+                  weeklyMeta.profileName = userProfile.fullName;
+                  localStorage.setItem(STORAGE_META_KEY, JSON.stringify(weeklyMeta));
                 }
               }
             }
@@ -11330,6 +11342,14 @@
           }
           const modal = document.getElementById('edit-profile-modal');
           if (!modal) return;
+
+          // Always ensure latest saved profile is loaded from localStorage
+          try {
+            const savedProf = JSON.parse(localStorage.getItem(STORAGE_PROFILE_KEY) || localStorage.getItem('habbittracker_profile') || '{}');
+            if (savedProf && typeof savedProf === 'object') {
+              userProfile = Object.assign({}, userProfile, savedProf);
+            }
+          } catch (_) {}
 
           const nameEl = document.getElementById('edit-profile-fullname');
           const userEl = document.getElementById('edit-profile-username');
@@ -11441,8 +11461,8 @@
           const newEmail = emailEl ? emailEl.value.trim() : '';
           const className = classEl ? classEl.value.trim() : '';
           const bloodGroup = bloodEl ? bloodEl.value.trim() : '';
-          const currentPassword = currPassEl ? currPassEl.value : '';
-          const newPassword = newPassEl ? newPassEl.value : '';
+          const currentPassword = currPassEl ? currPassEl.value.trim() : '';
+          const newPassword = newPassEl ? newPassEl.value.trim() : '';
 
           // Frontend Validations
           if (!newUsername) {
@@ -11467,34 +11487,46 @@
 
           // 1. Immediately update Local-First state so user changes never fail or get lost
           userProfile = {
-            fullName: fullName || userProfile.fullName || '',
-            className: className || userProfile.className || '',
-            email: newEmail || userProfile.email || '',
-            bloodGroup: bloodGroup || userProfile.bloodGroup || '',
+            fullName: fullName,
+            className: className,
+            email: newEmail,
+            bloodGroup: bloodGroup,
             photo: (tempAvatarPhoto !== null) ? tempAvatarPhoto : (userProfile.photo || '')
           };
           localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(userProfile));
+          localStorage.setItem('habbittracker_profile', JSON.stringify(userProfile));
 
           if (newUsername) {
             currentUser = newUsername;
             localStorage.setItem(STORAGE_USER_KEY, currentUser);
+            localStorage.setItem('currentUser', currentUser);
           }
           if (weeklyMeta) {
             weeklyMeta.profileName = userProfile.fullName || currentUser;
             localStorage.setItem(STORAGE_META_KEY, JSON.stringify(weeklyMeta));
           }
 
+          // Trigger Firestore user sync if available
+          if (typeof firestoreSyncUserData === 'function') {
+            firestoreSyncUserData().catch(console.error);
+          }
+
+          // Construct payload cleanly - only send password fields if user actually entered a new password
           const payload = {
             fullName,
             className,
             username: newUsername,
             email: newEmail,
-            bloodGroup,
-            currentPassword,
-            newPassword
+            bloodGroup
           };
           if (tempAvatarPhoto !== null) {
             payload.photo = tempAvatarPhoto;
+          }
+          if (newPassword && newPassword.length >= 6) {
+            payload.newPassword = newPassword;
+            if (currentPassword) {
+              payload.currentPassword = currentPassword;
+            }
           }
 
           if (saveBtn) {
@@ -11503,11 +11535,11 @@
           }
 
           // 2. Gracefully attempt backend sync if auth token is present
-          let passwordSyncError = null;
+          let backendError = null;
           if (token && !token.startsWith('offline_')) {
             try {
               const controller = new AbortController();
-              const timeoutId = setTimeout(() => controller.abort(), 3500);
+              const timeoutId = setTimeout(() => controller.abort(), 4500);
 
               const res = await fetch(`${API_BASE}/api/user/profile`, {
                 method: 'PUT',
@@ -11520,22 +11552,24 @@
               });
               clearTimeout(timeoutId);
 
-              if (res.ok) {
-                const data = await res.json();
-                if (data && data.success && data.user) {
-                  userProfile.fullName = data.user.fullName || userProfile.fullName;
-                  userProfile.className = data.user.className || userProfile.className;
-                  userProfile.email = data.user.email || userProfile.email;
-                  userProfile.bloodGroup = data.user.bloodGroup || userProfile.bloodGroup;
-                  userProfile.photo = data.user.photo || userProfile.photo;
+              const data = await res.json().catch(() => ({}));
+              if (res.ok && data && data.success) {
+                if (data.user) {
+                  userProfile.fullName = data.user.fullName !== undefined ? data.user.fullName : userProfile.fullName;
+                  userProfile.className = data.user.className !== undefined ? data.user.className : userProfile.className;
+                  userProfile.email = data.user.email !== undefined ? data.user.email : userProfile.email;
+                  userProfile.bloodGroup = data.user.bloodGroup !== undefined ? data.user.bloodGroup : userProfile.bloodGroup;
+                  userProfile.photo = data.user.photo !== undefined ? data.user.photo : userProfile.photo;
                   localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(userProfile));
+                  localStorage.setItem('habbittracker_profile', JSON.stringify(userProfile));
                   if (data.user.username) {
                     currentUser = data.user.username;
                     localStorage.setItem(STORAGE_USER_KEY, currentUser);
+                    localStorage.setItem('currentUser', currentUser);
                   }
-                } else if (data && data.error && (currentPassword || newPassword)) {
-                  passwordSyncError = data.error;
                 }
+              } else {
+                backendError = (data && data.error) ? data.error : 'Server could not update profile.';
               }
             } catch (netErr) {
               console.warn('Profile saved locally; remote sync deferred or offline:', netErr);
@@ -11547,8 +11581,8 @@
             saveBtn.innerHTML = 'Save Changes';
           }
 
-          if (passwordSyncError) {
-            showToast(`⚠️ Profile saved locally, but password update failed: ${passwordSyncError}`);
+          if (backendError) {
+            showToast(`⚠️ Saved on device, but server note: ${backendError}`);
           } else {
             showToast('🎉 Profile updated successfully!');
           }

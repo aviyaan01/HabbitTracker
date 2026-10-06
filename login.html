@@ -633,12 +633,14 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
       localStorage.setItem('habbittracker_token', token);
       localStorage.setItem('currentUser', username);
       localStorage.setItem('habbittracker_user', username);
-      localStorage.setItem('habbittracker_profile', JSON.stringify({
+      const phoneProfile = {
         fullName: 'Phone User (' + phoneNum + ')',
         email: phoneNum,
         photo: '',
         bloodGroup: ''
-      }));
+      };
+      localStorage.setItem('habbittracker_profile', JSON.stringify(phoneProfile));
+      localStorage.setItem('habbittracker_profile_v1', JSON.stringify(phoneProfile));
 
       // Sync profile to Firestore
       await syncUserToFirestore(username, phoneNum, 'Phone User (' + phoneNum + ')');
@@ -920,7 +922,9 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
         localStorage.setItem('habbittracker_token', data.token);
         localStorage.setItem('currentUser', data.username);
         localStorage.setItem('habbittracker_user', data.username);
-        localStorage.setItem('habbittracker_profile', JSON.stringify({ fullName: data.fullName || fullName, className: data.className || className }));
+        const loggedProfile = { fullName: data.fullName || fullName, className: data.className || className };
+        localStorage.setItem('habbittracker_profile', JSON.stringify(loggedProfile));
+        localStorage.setItem('habbittracker_profile_v1', JSON.stringify(loggedProfile));
         syncUserToFirestore(data.username, '', data.fullName || fullName, '', data.className || className);
       }
       showToast(`🔓 ${authMode === 'login' ? 'Logged in' : 'Account created'} successfully! Redirecting...`);
