@@ -93,162 +93,330 @@
       from { opacity: 0; transform: translate(-50%, -10px); }
       to { opacity: 1; transform: translate(-50%, 0); }
     }
+  
+  /* Universal Responsive & Landscape/Widescreen Enhancements (BlueStacks, Tablets & PC) */
+  <style data-purpose="universal-responsive-layout">
+    html, body {
+      min-height: 100%;
+      height: 100%;
+      background-color: #171210;
+    }
+    .ambient-fixed-backdrop {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .universal-page-shell {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      box-sizing: border-box;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .universal-page-shell::-webkit-scrollbar {
+      width: 6px;
+    }
+    .universal-page-shell::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+    }
+    .universal-auth-container {
+      width: 100%;
+      max-width: 440px;
+      margin: auto;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    @media (min-width: 1024px) {
+      .universal-auth-container {
+        max-width: 1060px;
+        display: grid;
+        grid-template-columns: 1.15fr 0.95fr;
+        gap: 48px;
+        align-items: center;
+      }
+    }
+    @media (min-width: 1280px) {
+      .universal-auth-container {
+        max-width: 1140px;
+        gap: 64px;
+      }
+    }
+    /* Compact adaptation for landscape windows with low height */
+    @media (orientation: landscape) and (max-height: 720px) {
+      .universal-page-shell {
+        padding: 8px 16px !important;
+      }
+      .compact-landscape-header {
+        padding-top: 0 !important;
+        margin-bottom: 6px !important;
+      }
+      .compact-hero-title {
+        margin-bottom: 10px !important;
+      }
+      .compact-hero-title h1 {
+        font-size: 22px !important;
+      }
+      .compact-hero-title p {
+        margin-top: 2px !important;
+        font-size: 11.5px !important;
+      }
+      .compact-card-body {
+        padding: 14px 18px !important;
+      }
+      .compact-card-body .glass-input {
+        height: 38px !important;
+        font-size: 12.5px !important;
+      }
+      .compact-card-body #submitBtn {
+        height: 40px !important;
+        font-size: 12.5px !important;
+      }
+      .compact-card-body .social-auth-btn {
+        height: 38px !important;
+        font-size: 11.5px !important;
+      }
+      .compact-landscape-footer {
+        padding-top: 6px !important;
+        padding-bottom: 6px !important;
+      }
+    }
   </style>
+
+</style>
 </head>
-<body class="h-full bg-paper text-ink-primary font-sans antialiased overflow-x-hidden select-none flex flex-col justify-center items-center p-0 m-0">
+<body class="min-h-screen w-full bg-paper text-ink-primary font-sans antialiased overflow-x-hidden select-none p-0 m-0">
+
+<!-- Toast Notification -->
 
 <!-- Toast Notification -->
 <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl text-sm font-semibold glass-panel text-ink-primary shadow-2xl border border-white/10 hidden toast-anim"></div>
 
-<!-- Mobile Screen Shell Container (iOS dimensions matching mobile framing) -->
-<div class="relative w-full min-h-screen max-w-md bg-paper flex flex-col justify-between overflow-hidden shadow-2xl">
-
-  <!-- BEGIN: AmbientArtworkBackground -->
-  <div class="absolute inset-0 pointer-events-none overflow-hidden" data-purpose="dynamic-athlete-backdrop">
-    <div class="absolute inset-0 w-full h-full">
-      <img src="https://lh3.googleusercontent.com/aida-public/AB6AXuC2QJfRjJPnAHF4CWZ8rHm0iYwQBtIAcjpIMnmogOZ9V0K9gi26ALP36ujDTGyKedr_1K1ogs6sRR4xgoEpYZCH0Kt_9QS_bY7gPW_0ngTqTQPkeNFcVQBTwAYYSVXxlDj8eWJ4M8TsVP71py6aEUI2LuWeLEXfNSf-8cnMsoZXRid0sZmHcGkCcpKh5BFtIhawuVwAZl4RUbIyduIB88csk1mLjBQh1cizcWG31HSVOxQfwp1v_P05aK_akFiU92jd" alt="Dynamic Athlete Motion" class="w-full h-full object-cover object-center opacity-40 mix-blend-luminosity transform scale-105">
-    </div>
-    <div class="absolute inset-0 bg-[#120E0C]/60"></div>
-    <div class="absolute inset-0 ember-radial-gradient"></div>
-    <div class="absolute inset-0 tide-radial-gradient"></div>
-    <div class="absolute inset-0 smoke-overlay"></div>
+<!-- Ambient Artwork Background (Full-viewport coverage, no black side bars) -->
+<div class="ambient-fixed-backdrop" data-purpose="dynamic-athlete-backdrop">
+  <div class="absolute inset-0 w-full h-full">
+    <img src="https://lh3.googleusercontent.com/aida-public/AB6AXuC2QJfRjJPnAHF4CWZ8rHm0iYwQBtIAcjpIMnmogOZ9V0K9gi26ALP36ujDTGyKedr_1K1ogs6sRR4xgoEpYZCH0Kt_9QS_bY7gPW_0ngTqTQPkeNFcVQBTwAYYSVXxlDj8eWJ4M8TsVP71py6aEUI2LuWeLEXfNSf-8cnMsoZXRid0sZmHcGkCcpKh5BFtIhawuVwAZl4RUbIyduIB88csk1mLjBQh1cizcWG31HSVOxQfwp1v_P05aK_akFiU92jd" alt="Dynamic Athlete Motion" class="w-full h-full object-cover object-center opacity-40 mix-blend-luminosity transform scale-105">
   </div>
-  <!-- END: AmbientArtworkBackground -->
+  <div class="absolute inset-0 bg-[#120E0C]/65"></div>
+  <div class="absolute inset-0 ember-radial-gradient"></div>
+  <div class="absolute inset-0 tide-radial-gradient"></div>
+  <div class="absolute inset-0 smoke-overlay"></div>
+</div>
 
-  <!-- BEGIN: TopBar & Branding -->
-  <header class="relative z-10 pt-16 px-6 flex items-center justify-between" data-purpose="screen-header">
-    <!-- Spacer for centered logo layout without back escape link -->
-    <div class="w-10 h-10"></div>
-    <!-- Ember Logo Icon Mark -->
-    <div class="flex items-center gap-2" data-purpose="brand-mark">
-      <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-ember to-[#b52603] shadow-[0_0_15px_rgba(255,90,54,0.4)] flex items-center justify-center">
-        <!-- Tick Mark SVG -->
-        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
-          <polyline points="20 6 9 17 4 12"></polyline>
-        </svg>
+<!-- Universal Page Shell (Responsive Widescreen + Mobile View) -->
+<div class="universal-page-shell">
+  <div class="universal-auth-container">
+
+    <!-- Left Hero Column (Displays on Widescreen / Tablets / BlueStacks Landscape) -->
+    <div class="hidden lg:flex flex-col justify-between py-6 pr-4 select-none">
+      <!-- Brand Header -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-ember to-[#b52603] shadow-[0_0_20px_rgba(255,90,54,0.45)] flex items-center justify-center">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </div>
+        <div>
+          <span class="text-sm font-extrabold tracking-[0.25em] uppercase text-ink-primary">HABBIT<span class="text-ember font-black"> &bull; </span>TRACKER</span>
+          <p class="text-[11px] font-semibold text-ink-muted/80 tracking-wider uppercase">Social Consistency &amp; Habit Mastery</p>
+        </div>
       </div>
-      <span class="text-xs font-bold tracking-[0.2em] uppercase text-ink-primary/90">HABBIT<span class="text-ember font-black">·</span>TRACKER</span>
-    </div>
-    <!-- Assistance / Help Quick Touch -->
-    <button onclick="showHelpModal()" class="text-xs font-medium text-ink-muted hover:text-ink-primary transition-colors px-2 py-1" type="button">
-      Help
-    </button>
-  </header>
-  <!-- END: TopBar & Branding -->
 
-  <!-- BEGIN: MainContent Area -->
-  <main class="relative z-10 px-6 pt-6 pb-4 flex-1 flex flex-col justify-center">
-    <!-- Headline & Subtitle Block -->
-    <section class="text-center mb-7" data-purpose="hero-title">
-      <h1 id="screenTitle" class="text-[28px] sm:text-[32px] font-extrabold tracking-[0.14em] uppercase text-ink-primary drop-shadow-sm leading-tight">
-        WELCOME BACK
-      </h1>
-      <p id="screenSubtitle" class="mt-2 text-sm font-normal text-ink-muted max-w-[280px] mx-auto tracking-normal">
-        Welcome back! Please enter your details.
-      </p>
-    </section>
-
-    <!-- Glassmorphic Login Card -->
-    <section class="glass-panel rounded-2xl p-6 shadow-glass-card" data-purpose="login-form-container">
-      <form id="authForm" class="space-y-4" onsubmit="handleAuthSubmit(event)">
-        
-        <div data-purpose="field-username">
-          <label id="emailLabel" class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="username">Username</label>
-          <input class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
-          <div id="login-username-feedback" class="hidden text-xs mt-1.5 font-medium leading-tight"></div>
+      <!-- Hero Message & Feature Highlights -->
+      <div class="my-auto py-8 space-y-6">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-ember/15 border border-ember/30 text-ember text-xs font-semibold">
+          <span>🔥</span>
+          <span>Universal Multi-Device Experience</span>
         </div>
-        <div id="fullNameGroup" class="hidden" data-purpose="field-full-name">
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="fullName">Full name</label>
-          <input class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary" id="fullName" name="fullName" placeholder="Full name" autocomplete="name" maxlength="60">
-        </div>
-        <div id="classNameGroup" class="hidden" data-purpose="field-class-name">
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="className">Class</label>
-          <input class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary" id="className" name="className" placeholder="Class" maxlength="30">
+        <div>
+          <h2 class="text-3xl xl:text-4xl font-extrabold uppercase tracking-wide text-ink-primary leading-tight">
+            Crush Your Goals. <br>
+            <span class="text-transparent bg-clip-text bg-gradient-to-r from-ember via-ember-light to-tide">Build Unbreakable Streaks.</span>
+          </h2>
+          <p class="mt-3 text-sm text-ink-muted leading-relaxed max-w-lg">
+            Stay accountable every day, challenge friends on the live leaderboard, and achieve lifetime consistency with real-time syncing across mobile, tablet, and BlueStacks emulator.
+          </p>
         </div>
 
-        <!-- Password Input Field Group -->
-        <div data-purpose="field-password">
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="password">
-            Password
-          </label>
-          <div class="relative flex items-center">
-            <!-- Leading Icon: Lock -->
-            <div class="absolute left-3.5 pointer-events-none text-ink-muted">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
+        <!-- 3 Feature Cards -->
+        <div class="grid grid-cols-1 gap-3 max-w-lg">
+          <div class="glass-panel p-3.5 rounded-xl flex items-center gap-3.5 border border-white/5 shadow-md">
+            <div class="w-9 h-9 rounded-xl bg-ember/20 text-ember flex items-center justify-center font-bold text-base">⚡</div>
+            <div>
+              <div class="text-xs font-bold text-ink-primary uppercase tracking-wider">Smart Habit Tracking</div>
+              <div class="text-[11px] text-ink-muted">Daily checklist, custom alarms, reminders, and streaks that never reset.</div>
             </div>
-            <input class="glass-input w-full h-12 pl-11 pr-11 rounded-xl text-sm text-ink-primary tracking-widest placeholder:tracking-normal placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember font-mono" id="password" name="password" placeholder="••••••••••••" required minlength="6" autocomplete="current-password" type="password">
-            <!-- Trailing Icon: Toggle Visibility -->
-            <button aria-label="Toggle password visibility" class="absolute right-3.5 text-ink-muted hover:text-ink-primary focus:outline-none p-1" data-purpose="password-visibility-toggle" id="togglePassword" type="button">
-              <!-- Eye Icon -->
-              <svg class="w-5 h-5" fill="none" id="eyeIcon" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
-                <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </button>
+          </div>
+          <div class="glass-panel p-3.5 rounded-xl flex items-center gap-3.5 border border-white/5 shadow-md">
+            <div class="w-9 h-9 rounded-xl bg-tide/20 text-tide flex items-center justify-center font-bold text-base">🏆</div>
+            <div>
+              <div class="text-xs font-bold text-ink-primary uppercase tracking-wider">Social Leaderboards</div>
+              <div class="text-[11px] text-ink-muted">Add friends, compare completion scores, and celebrate milestones together.</div>
+            </div>
+          </div>
+          <div class="glass-panel p-3.5 rounded-xl flex items-center gap-3.5 border border-white/5 shadow-md">
+            <div class="w-9 h-9 rounded-xl bg-white/10 text-ink-primary flex items-center justify-center font-bold text-base">☁️</div>
+            <div>
+              <div class="text-xs font-bold text-ink-primary uppercase tracking-wider">Instant Cloud Backup</div>
+              <div class="text-[11px] text-ink-muted">Seamless cloud sync ensures you never lose your habits or progress.</div>
+            </div>
           </div>
         </div>
+      </div>
 
-        <!-- Options Row: Remember Me Checkbox & Forgot Password Link -->
-        <div id="optionsRow" class="flex items-center justify-between pt-1 pb-1" data-purpose="form-auxiliary-actions">
-          <!-- Custom Styled Checkbox -->
-          <label class="flex items-center space-x-2.5 cursor-pointer select-none">
-            <input class="w-4 h-4 rounded bg-[#1D1714] border-white/20 text-ember focus:ring-ember focus:ring-offset-0 focus:ring-opacity-40 transition-colors" id="remember" name="remember" type="checkbox" checked>
-            <span class="text-xs text-ink-muted hover:text-ink-primary transition-colors">Remember me</span>
-          </label>
-          <!-- Forgot Password Link -->
-          <a onclick="showForgotPassword()" class="text-xs font-medium text-ember hover:text-ember-light hover:underline transition-colors focus:outline-none cursor-pointer" href="#forgot">
-            Forgot password?
-          </a>
-        </div>
+      <!-- Live Sync status -->
+      <div class="text-xs text-ink-muted/70 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span>Cross-device ready &bull; Optimized for BlueStacks, Android &amp; Web</span>
+      </div>
+    </div>
 
-        <!-- Primary Submit Button -->
-        <div class="pt-2">
-          <button id="submitBtn" class="w-full h-12 bg-gradient-to-r from-ember to-ember-light text-ink-primary text-sm font-bold uppercase tracking-wider rounded-xl shadow-ember-btn hover:brightness-110 active:scale-[0.98] transition-all duration-200 flex items-center justify-center gap-2 group" type="submit">
-            <span id="submitBtnText">Sign in</span>
-            <svg class="w-4 h-4 transform group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round"></path>
+    <!-- Right Column: Glassmorphic Auth Card (Mobile & Desktop) -->
+    <div class="w-full max-w-md mx-auto flex flex-col justify-between">
+      <!-- Screen Header -->
+      <header class="relative z-10 pt-2 lg:pt-0 px-2 flex items-center justify-between compact-landscape-header" data-purpose="screen-header">
+        <div class="lg:hidden flex items-center gap-2" data-purpose="brand-mark">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-ember to-[#b52603] shadow-[0_0_15px_rgba(255,90,54,0.4)] flex items-center justify-center">
+            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+              <polyline points="20 6 9 17 4 12"></polyline>
             </svg>
-          </button>
+          </div>
+          <span class="text-xs font-bold tracking-[0.2em] uppercase text-ink-primary/90">HABBIT<span class="text-ember font-black"> &bull; </span>TRACKER</span>
         </div>
+        <div class="hidden lg:block"></div>
+        <button onclick="showHelpModal()" class="text-xs font-medium text-ink-muted hover:text-ink-primary transition-colors px-2 py-1" type="button">
+          Help
+        </button>
+      </header>
 
-        <!-- Divider with Subtle Glow -->
-        <div class="relative flex py-2 items-center">
-          <div class="flex-grow border-t border-white/[0.08]"></div>
-          <span class="flex-shrink mx-3 text-[11px] uppercase tracking-widest text-ink-muted/60">or</span>
-          <div class="flex-grow border-t border-white/[0.08]"></div>
-        </div>
+      <!-- Main Content Block -->
+      <main class="relative z-10 pt-4 pb-2 flex-1 flex flex-col justify-center">
+        <!-- Headline & Subtitle Block -->
+        <section class="text-center mb-5 compact-hero-title" data-purpose="hero-title">
+          <h1 id="screenTitle" class="text-[26px] sm:text-[30px] font-extrabold tracking-[0.14em] uppercase text-ink-primary drop-shadow-sm leading-tight">
+            WELCOME BACK
+          </h1>
+          <p id="screenSubtitle" class="mt-1.5 text-xs sm:text-sm font-normal text-ink-muted max-w-[280px] mx-auto tracking-normal">
+            Welcome back! Please enter your details.
+          </p>
+        </section>
 
-        <!-- Social Sign-in Buttons: Google & Phone -->
-        <div class="grid grid-cols-2 gap-3">
-          <button onclick="handleGoogleSignIn()" class="w-full h-12 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
-            <!-- Google G Logo SVG -->
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
-              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
-              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
-              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
-            </svg>
-            <span>Google</span>
+        <!-- Glassmorphic Login Card -->
+        <section class="glass-panel rounded-2xl p-5 sm:p-6 shadow-glass-card compact-card-body" data-purpose="login-form-container">
+          <form id="authForm" class="space-y-3.5" onsubmit="handleAuthSubmit(event)">
+            
+            <div data-purpose="field-username">
+              <label id="emailLabel" class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="username">Username</label>
+              <input class="glass-input w-full h-11 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
+              <div id="login-username-feedback" class="hidden text-xs mt-1.5 font-medium leading-tight"></div>
+            </div>
+            <div id="fullNameGroup" class="hidden" data-purpose="field-full-name">
+              <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="fullName">Full name</label>
+              <input class="glass-input w-full h-11 px-4 rounded-xl text-sm text-ink-primary" id="fullName" name="fullName" placeholder="Full name" autocomplete="name" maxlength="60">
+            </div>
+            <div id="classNameGroup" class="hidden" data-purpose="field-class-name">
+              <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="className">Class</label>
+              <input class="glass-input w-full h-11 px-4 rounded-xl text-sm text-ink-primary" id="className" name="className" placeholder="Class" maxlength="30">
+            </div>
+
+            <!-- Password Input Field Group -->
+            <div data-purpose="field-password">
+              <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="password">
+                Password
+              </label>
+              <div class="relative flex items-center">
+                <div class="absolute left-3.5 pointer-events-none text-ink-muted">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                </div>
+                <input class="glass-input w-full h-11 pl-10 pr-11 rounded-xl text-sm text-ink-primary tracking-widest placeholder:tracking-normal placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember font-mono" id="password" name="password" placeholder="••••••••••••" required minlength="6" autocomplete="current-password" type="password">
+                <button aria-label="Toggle password visibility" class="absolute right-3.5 text-ink-muted hover:text-ink-primary focus:outline-none p-1" data-purpose="password-visibility-toggle" id="togglePassword" type="button">
+                  <svg class="w-4 h-4" fill="none" id="eyeIcon" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+                    <path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Options Row: Remember Me & Forgot Password -->
+            <div id="optionsRow" class="flex items-center justify-between pt-0.5 pb-0.5" data-purpose="form-auxiliary-actions">
+              <label class="flex items-center space-x-2 cursor-pointer select-none">
+                <input class="w-4 h-4 rounded bg-[#1D1714] border-white/20 text-ember focus:ring-ember focus:ring-offset-0 focus:ring-opacity-40 transition-colors" id="remember" name="remember" type="checkbox" checked>
+                <span class="text-xs text-ink-muted hover:text-ink-primary transition-colors">Remember me</span>
+              </label>
+              <a onclick="showForgotPassword()" class="text-xs font-medium text-ember hover:text-ember-light hover:underline transition-colors focus:outline-none cursor-pointer" href="#forgot">
+                Forgot password?
+              </a>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="pt-1">
+              <button id="submitBtn" class="w-full h-11 bg-gradient-to-r from-ember to-ember-light text-ink-primary text-sm font-bold uppercase tracking-wider rounded-xl shadow-ember-btn hover:brightness-110 active:scale-[0.98] transition-all duration-200 flex items-center justify-center gap-2 group" type="submit">
+                <span id="submitBtnText">Sign in</span>
+                <svg class="w-4 h-4 transform group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Divider with Subtle Glow -->
+            <div class="relative flex py-1.5 items-center">
+              <div class="flex-grow border-t border-white/[0.08]"></div>
+              <span class="flex-shrink mx-3 text-[11px] uppercase tracking-widest text-ink-muted/60">or</span>
+              <div class="flex-grow border-t border-white/[0.08]"></div>
+            </div>
+
+            <!-- Social Sign-in Buttons: Google & Phone -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button onclick="handleGoogleSignIn()" class="social-auth-btn w-full h-11 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
+                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
+                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"></path>
+                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" fill="#EA4335"></path>
+                </svg>
+                <span>Google</span>
+              </button>
+
+              <button onclick="openPhoneAuthModal()" class="social-auth-btn w-full h-11 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
+                <svg class="w-4 h-4 text-tide shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                </svg>
+                <span>Phone SMS</span>
+              </button>
+            </div>
+
+          </form>
+        </section>
+      </main>
+
+      <!-- Footer (Within Card/Right column) -->
+      <footer class="relative z-10 pt-3 pb-2 text-center compact-landscape-footer" data-purpose="screen-footer">
+        <p class="text-xs text-ink-muted">
+          <span id="footerPrompt">Don't have an account?</span>
+          <button id="toggleAuthBtn" onclick="toggleAuthMode()" class="font-semibold text-ember hover:text-ember-light transition-colors ml-1 inline-flex items-center gap-0.5 cursor-pointer underline decoration-ember/40 hover:decoration-ember">
+            Sign up for free!
           </button>
+        </p>
+      </footer>
+    </div>
 
-          <button onclick="openPhoneAuthModal()" class="w-full h-12 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
-            <!-- Phone Icon SVG -->
-            <svg class="w-4 h-4 text-tide shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-            </svg>
-            <span>Phone SMS</span>
-          </button>
-        </div>
+  </div>
+</div>
 
-      </form>
-    </section>
-  </main>
-  <!-- END: MainContent Area -->
-
-  <!-- Phone OTP Modal -->
-  <div id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
+iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="glass-panel w-full max-w-md rounded-2xl p-6 shadow-2xl border border-white/10 relative">
       <button onclick="closePhoneAuthModal()" class="absolute right-4 top-4 text-ink-muted hover:text-white p-1" type="button">✕</button>
       <div class="text-center mb-5">

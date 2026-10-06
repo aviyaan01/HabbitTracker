@@ -4719,10 +4719,10 @@
       touch-action: manipulation;
     }
 
-    /* Large displays, PC monitors, BlueStacks landscape & tablets (> 768px) */
-    @media (min-width: 769px) {
+    /* Tablets and medium displays (769px - 1023px) */
+    @media (min-width: 769px) and (max-width: 1023px) {
       .app {
-        max-width: 660px;
+        max-width: 740px;
         margin: 0 auto;
         min-height: 100vh;
         min-height: 100dvh;
@@ -4739,6 +4739,47 @@
         border-radius: var(--radius-3xl) !important;
         max-height: 86dvh !important;
         max-height: 86vh !important;
+        margin: auto !important;
+      }
+    }
+
+    /* Widescreen, PC monitors, BlueStacks landscape (>= 1024px) */
+    @media (min-width: 1024px) {
+      .app {
+        max-width: min(1120px, 92vw);
+        margin: 0 auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        padding-left: 32px;
+        padding-right: 32px;
+        border-left: 1px solid rgba(255, 255, 255, 0.06);
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        box-shadow: 0 0 70px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.03);
+        background: rgba(23, 18, 16, 0.35);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+      }
+      .tabs {
+        max-width: 720px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      .dash-stats-grid {
+        grid-template-columns: repeat(4, 1fr) !important;
+        gap: 12px !important;
+      }
+      .dash-stat-tile {
+        padding: 14px 10px !important;
+      }
+      .dash-stat-val {
+        font-size: 22px !important;
+      }
+      .modal-card {
+        max-width: 520px !important;
+        width: 90% !important;
+        border-radius: var(--radius-3xl) !important;
+        max-height: 88dvh !important;
+        max-height: 88vh !important;
         margin: auto !important;
       }
     }
@@ -6202,7 +6243,7 @@
   <!-- Auth Modal -->
   <div class="modal-overlay" id="auth-modal" aria-hidden="true" role="dialog">
     <div class="modal-card login-glass-panel"
-      style="max-width:420px;border-radius:24px;border:1px solid rgba(255,255,255,0.1);box-shadow:0 24px 60px rgba(0,0,0,0.6);">
+      style="max-width:440px;border-radius:24px;border:1px solid rgba(255,255,255,0.1);box-shadow:0 24px 60px rgba(0,0,0,0.6);max-height:88vh;overflow-y:auto;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
         <div style="display:flex;align-items:center;gap:8px;">
           <div
