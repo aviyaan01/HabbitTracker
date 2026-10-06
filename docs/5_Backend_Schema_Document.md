@@ -404,8 +404,14 @@ interface ChallengePack {
 
 | Endpoint | Method | Request Schema | Response Schema |
 |----------|--------|---------------|-----------------|
-| `/api/auth/register` | POST | `{ username, password, fullName?, email?, photo? }` | `{ success, message, token }` or `{ error }` |
-| `/api/auth/login` | POST | `{ username, password }` | `{ success, username, token }` or `{ error }` |
+| `/api/auth/register` | POST | `{ username, password, fullName, className, email?, photo? }` | `{ success, message, token, username, fullName, className }` or `{ error }` |
+| `/api/auth/login` | POST | `{ username, password }` | `{ success, username, token, fullName?, className? }` or `{ error }` |
+| `/api/auth/google` | POST | `{ idToken, email?, name?, photoUrl? }` | `{ success, username, token, profileName }` or `{ error }` |
+| `/api/auth/logout` | POST | Auth Header `Bearer <token>` | `{ success, message }` |
+| `/api/user/profile` | GET | Auth Header `Bearer <token>` | `{ success, username, email, fullName, className, bloodGroup, photo, plan }` |
+| `/api/user/profile` | PUT | Auth Header, `{ fullName?, className?, username?, email?, bloodGroup?, photo?, currentPassword?, newPassword? }` | `{ success, message, user: { username, email, fullName, className, bloodGroup, photo, plan } }` |
+| `/api/user/account` | DELETE | Auth Header `Bearer <token>` | `{ success, message: "Account scheduled for deletion. You have 30 days to restore..." }` |
+| `/api/user/restore` | POST | `{ username, password }` | `{ success, message, token, user }` |
 | `/api/sync` | GET | Auth Header `Bearer <token>` | `{ username, basic_habit_names, plan }` |
 | `/api/sync` | POST | Auth Header, `{ basic_habit_names, activity }` | `{ success, message }` |
 | `/api/backup` | POST | Auth Header, Full `BackupPayload` (habits, completions, tasks, meta, challenges) | `{ success, message, lastUpdated, habitsCount }` |
@@ -434,10 +440,14 @@ interface ChallengePack {
 
 | Field | Rule | Error Response |
 |-------|------|----------------|
-| `username` (register) | Regex `^[a-zA-Z0-9_]{3,15}$` | `"Username must be 3-15 characters..."` |
-| `password` (register) | `.length >= 4` | `"Password must be at least 4 characters!"` |
-| `username` (login) | Must exist in `db.users` | `"Incorrect username or password!"` |
-| `password` (login) | Must match stored password | `"Incorrect username or password!"` |
+| `username` (register) | Regex `^[a-zA-Z0-9_]{3,20}$` | `"Username must be 3-20 lowercase letters, numbers, or underscores."` |
+| `password` (register) | `.length >= 6` | `"Password must be at least 6 characters long."` |
+| `className` (register) | `1 <= length <= 30` | `"Class must be 1 to 30 characters long."` |
+| `fullName` (register) | `1 <= length <= 60` | `"Full name must be 1 to 60 characters long."` |
+| `username` (login) | Must exist in active (or recoverable) accounts | `"Invalid username or password."` |
+| `password` (login) | Must verify with salted hash (`crypto.scryptSync`) | `"Invalid username or password."` |
+| `profile` (update) | Flexible Zod schema (`.or(z.literal(''))`) for optional fields; `newPassword` requires min 6 chars | Zod validation error or HTTP 400 with specific message |
+| `account` (soft delete) | Valid bearer session token required | 30-day retention countdown initiates; immediate friend leaderboard cache invalidation |
 | `plan` (upgrade) | Must be `"free"`, `"pro"`, or `"team"` | `"Username and plan required!"` |
 | `challengeId` (start) | Must exist in `CHALLENGE_PACKS[]` | `"Challenge not found!"` |
 

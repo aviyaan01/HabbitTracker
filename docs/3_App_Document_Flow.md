@@ -21,7 +21,8 @@ HabbitTracker (index.html — SPA)
 │   ├── Brand (Tick Mark Brand Icon + "HabbitTracker" + Pro Badge)
 │   ├── Theme Quick Menu (Ember, Sakura, Ocean, Sunset, Matrix)
 │   └── Profile & Alarm Section
-│       ├── Profile Header (Avatar + Username + Blood Group + Friends count)
+│       ├── Profile Header (Avatar + Full Name + Username + Class Badge + Blood Group + Friends count)
+│       ├── 📜 History Quick Action Button (positioned beside Friends count)
 │       └── 🔔 Alarm Bell Button (Active alarm counter badge -> opens Alarm & Ringtone Modal)
 │
 ├── TAB BAR (8 tabs)
@@ -31,26 +32,21 @@ HabbitTracker (index.html — SPA)
 │   ├── [4] History
 │   ├── [5] 🤖 AI Coach
 │   ├── [6] 🏆 Challenges
-│   ├── [7] 📊 Analytics (Codeforces-Style 53-Week Heatmap
-│                         Calendar)
+│   ├── [7] 📊 Analytics (Codeforces-Style 53-Week Heatmap Calendar)
 │   └── [8] 👤 Profile / Account
 │
 ├── ACTIVE RINGING BANNER (Sticky Top: z-index 999999)
 │   ├── 🔔 Pulsing animated ringing bell
 │   ├── Habit/Task Name & "ALARM RINGING (30s)"
 │   ├── Live countdown ("Auto-stopping in 30s...") + Progress bar
-│   └── [🛑 Stop Alarm] Button (Immediate silence + vibration
-│                               stop)
+│   └── [🛑 Stop Alarm] Button (Immediate silence + vibration stop)
 │
 └── OVERLAYS & MODALS (z-index: 100000+)
     ├── Alarm & Ringtone Settings Modal (#ringtone-settings-modal)
-    │   ├── 5 Melodic Synthesizer Presets with 4s audition buttons
-    │   ├── Custom Song Uploader (Phone/Storage) + IndexedDB Cache
-    │   ├── Instagram-Story 30s Waveform Trimmer with scrubbing slider
-    │   └── Vibration Toggle (ON/OFF) + [⚡ Test Vibe] Button
-    ├── Auth Modal (Sign In / Register)
+    ├── Auth Modal (Google OAuth, Phone OTP, Username/Password with Class input)
     ├── Pricing Modal (Pro & Challenge upgrades)
-    ├── Edit Profile Modal (Name, username, email, blood group, avatar)
+    ├── Edit Profile Modal (Name, Class, username, email, blood group, avatar, password) + Pinned Sticky Footer
+    ├── Delete Account Confirmation Modal (Soft Delete with 30-Day Recovery Notice)
     ├── Google Drive Connection & Offline Backup Guide Modal
     └── Success Overlay (Pro activation confetti celebration)
 ```
@@ -643,6 +639,65 @@ HabbitTracker (index.html — SPA)
 • Updates activity record
 • Saves daily snapshot vault
 • Zero OAuth, 100% reliable!
+```
+
+---
+
+### Flow 17: Profile Customization & Local-First Durability Flow
+
+```
+[User clicks "Edit Profile" in Account Tab]
+                   ↓
+[openEditProfileModal() opens #edit-profile-modal]
+  • Loads current profile from localStorage (habbittracker_profile_v1 & habbittracker_profile)
+  • Populates Full Name, Class (student cohort), Username, Blood Group, Email, Avatar
+  • Modal layout: Scrollable input card + Pinned sticky footer with [Cancel] and [Save Changes]
+                   ↓
+[User updates details & clicks "Save Changes"]
+                   ↓
+[handleEditProfileSubmit()]
+  • 1. Instant Local-First Write:
+       - userProfile state updated immediately
+       - Written to both 'habbittracker_profile_v1' and 'habbittracker_profile' in localStorage
+       - currentUser & weeklyMeta updated
+       - Synced to Cloud Firestore (users collection)
+  • 2. Background Server Sync (PUT /api/user/profile):
+       - Only sends non-empty password fields if user entered a new password (min 6 chars)
+       - If online & token valid: PUT /api/user/profile executes
+       - On success: canonical user response confirmed
+       - On offline/failure: local changes remain intact; toast displays status without wiping data
+                   ↓
+[On Next App Launch / loadUserProfile()]
+  • Safely merges server values without overwriting valid local data with nulls or blanks
+  • Ensures profile data survives across restarts even if server is offline or slow
+```
+
+---
+
+### Flow 18: Soft Account Deletion & 30-Day Recovery Window Flow
+
+```
+[User clicks "Delete Account" in Settings]
+                   ↓
+[Show #logout-warning-modal / Deletion Warning Dialog]
+  • Warns user: "You have 30 days to recover your account and habits"
+                   ↓
+[User confirms account deletion]
+                   ↓
+[DELETE /api/user/account]
+  • Server sets user.deletedAt = ISO timestamp
+  • Friend leaderboard cache immediately invalidated
+  • User session invalidated and redirected to guest state
+                   ↓
+   Does user return within 30 days?
+   ↙                                 ↘
+[Yes: User logs in with password]  [No: 30 days elapse]
+         ↓                                  ↓
+[POST /api/user/restore]           [Purge cron job triggers]
+• Verifies credentials             • Permanently erases user,
+• Clears deletedAt flag              habits, backups, and friend links
+• Fully restores habits, streaks,
+  and friend connections!
 ```
 
 ---

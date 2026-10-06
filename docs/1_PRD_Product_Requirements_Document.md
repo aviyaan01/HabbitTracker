@@ -277,6 +277,31 @@ Existing habit-tracking apps (Habitica, Streaks, Fabulous) are:
   - **Safe Google Drive Integration:**
     - Positioned as optional secondary provider with clear explanation of Google Cloud testing status, preventing dead ends when Google blocks unverified apps
 
+#### F20: Profile Customization & Local-First Durability
+- **Description:** Complete student/user profile editing with Full Name, Student Class (cohort tracking), Blood Group, Profile Photo/Avatar, Email, and Password updates with local-first persistence.
+- **Priority:** P0 — Core Identity & Usability
+- **Acceptance Criteria:**
+  - Users can update their Full Name, Student Class, Blood Group, Profile Picture, and Username.
+  - Changes persist locally across app exits and reboots without relying solely on network connectivity.
+  - Pinned modal footer ensures "Save Changes" and "Cancel" buttons remain permanently visible on any screen size without requiring vertical scrolling.
+  - Safe server merging guarantees incoming server syncs never overwrite valid local user edits with null or empty values.
+
+#### F21: Soft Account Deletion & 30-Day Recovery Grace Period
+- **Description:** Two-step account deletion that moves accounts into a 30-day soft-delete grace period before permanent purge.
+- **Priority:** P1 — User Protection & Privacy Compliance
+- **Acceptance Criteria:**
+  - Deleting an account marks `deletedAt` timestamp without immediate data destruction.
+  - Immediate invalidation of active sessions and friend leaderboard cache entries.
+  - Logging back in with valid credentials within 30 days automatically restores all habits, streaks, and friendships.
+  - Scheduled automated purge permanently erases accounts once the 30-day window expires.
+
+#### F22: Cross-Device & BlueStacks Adaptive Responsive Scaling
+- **Description:** Auto-adjusting viewport rendering tailored for smartphones, iPhones, tablets, and BlueStacks emulators.
+- **Priority:** P0 — Usability & Platform Coverage
+- **Acceptance Criteria:**
+  - App auto-fits screen dimensions in both portrait and landscape modes without horizontal overflow or clipping.
+  - Touch targets and bottom navigation bars respect device safe areas and virtual controls.
+
 ### 5.3 Team Plan Features (৳999/month)
 
 #### F15: Team Dashboard (Future)

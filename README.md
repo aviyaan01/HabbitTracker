@@ -1,107 +1,150 @@
-# 📱 HabbitTracker — Complete Habit Tracking Project
+# 📱 HabbitTracker — Modern Habit Tracking & Daily Management Platform
 
-HabbitTracker is a modern, feature-packed habit tracking and daily management platform built for Web, PWA (Progressive Web App), and Native Android. It provides full offline functionality using `localStorage`, optional Express backend API sync, streak tracking, time-window reminders, multi-theme customization, detailed analytics, and complete project documentation.
+HabbitTracker is a modern, feature-packed habit tracking and daily productivity platform built for Web, Progressive Web App (PWA), and Native Android. It combines a local-first architecture for lightning-fast offline execution with cloud sync (Express REST API, Firebase Auth, and Cloud Firestore), social accountability (friends & nudges), multi-theme customization, alarms, and enterprise-grade security.
 
 ---
 
 ## 📌 Project Overview
 
-This repository contains the full codebase, documentation, backend, and Android wrapper for the HabbitTracker ecosystem.
+This repository contains the complete unified codebase, technical specifications, backend services, and Android project for the HabbitTracker ecosystem.
 
-### 🌟 Main Highlights
-- **Cross-Platform:** Runs seamlessly on desktop browsers, mobile browsers (PWA), and Android devices.
-- **Offline First:** Works 100% offline using `localStorage` and Service Worker caching.
-- **Comprehensive Analytics:** Track streaks, completion percentages, activity logs, and top monthly habits.
-- **Time-Window Reminders:** Set custom reminder times with an active status window (Upcoming, Available, Missed).
-- **Gamification & Rewards:** Best streak counters, weekly completion target goals, and confetti animations.
-- **Enterprise-Grade Documentation:** Includes 6 technical specification documents provided in both Markdown (`.md`) and Microsoft Word (`.docx`) formats.
+### 🌟 Key Highlights
+- **Cross-Platform & Adaptive:** Runs seamlessly across mobile devices (Android & iOS), desktop browsers (PWA), and Android emulators/virtual environments (including BlueStacks auto-fit fullscreen).
+- **Multi-Method Authentication:** Supports Username/Password (salted hash), Google OAuth (via Firebase), and Phone OTP Authentication.
+- **Local-First Durability:** Instant offline-first habit logging and profile updates with dual `localStorage` persistence, synced in the background with Cloud Firestore and Express backend.
+- **Profile & Student Customization:** Profile editing with Full Name, Student Class (cohort tracking), Blood Group, Profile Photo/Avatar, and a pinned sticky modal footer for quick saving on any screen size.
+- **Social Accountability:** Mutual friends, real-time emoji nudges (`🔥`, `👏`, `💪`), friendly leaderboards, and quick-access History next to Friends.
+- **Privacy & 30-Day Account Recovery:** Secure soft deletion with a 30-day recovery window (`DELETE /api/user/account` & `POST /api/user/restore`).
+- **Comprehensive Quality:** 74 automated unit, integration, and security tests covering auth, plan gating, and data recovery with 100% pass rate.
 
 ---
 
-## 🗂️ Workspace Architecture
+## 🗂️ Unified Workspace Architecture
 
 ```
-HabbitTracker/                      # Single Unified Project (Android Studio + Web + Backend)
+HabbitTracker/                      # Single Unified Repository
 │
-├── app/                            # Android Application Module (Jetpack Compose / WebView wrapper)
-│   ├── src/main/java/              # Kotlin source files (MainActivity.kt, etc.)
-│   ├── src/main/res/               # Android resources (icons, strings, themes)
-│   ├── src/main/assets/            # Bundled web assets (auto-synced during Gradle build)
-│   └── build.gradle.kts            # Android module build configuration (with auto-sync task)
-├── build.gradle.kts                # Android root project build configuration
-├── settings.gradle.kts             # Android project settings (rootProject.name = "HabbitTracker")
+├── app/                            # Android Application Module (Kotlin + WebView)
+│   ├── src/main/java/              # Native Android sources (MainActivity.kt)
+│   ├── src/main/res/               # Native resources (icons, themes, strings)
+│   ├── src/main/assets/            # Bundled web assets (auto-synced with root during build)
+│   └── build.gradle.kts            # Android build configuration with syncWebAssets task
+├── build.gradle.kts                # Root project build configuration
+├── settings.gradle.kts             # Gradle settings (rootProject.name = "HabbitTracker")
 ├── gradlew / gradlew.bat           # Gradle wrapper scripts
-├── gradle/                         # Gradle wrapper & version catalog (libs.versions.toml)
 ├── index.html                      # Core single-page PWA application (HTML5/CSS3/Vanilla JS)
-├── login.html                      # Login & authentication interface
-├── admin.html                      # Admin portal
-├── manifest.json                   # Web App Manifest for mobile installation
+├── login.html                      # Unified authentication interface (Google, Phone, Password)
+├── admin.html                      # Administration and metrics portal
+├── manifest.json                   # Web App Manifest for installation
 ├── sw.js                           # Service Worker for offline asset caching
-├── server.js                       # Lightweight Express.js backend server for Auth & Data Sync
-├── package.json                    # Backend dependencies & npm scripts ("start", "sync:android")
-├── icon-192.png / icon-512.png     # Application branding assets
-├── docs/                           # Complete specification document suite
-├── README.md                       # Project overview (This document)
-├── PROJECT_SUMMARY.md              # Detailed implementation summary (Bangla)
-└── FUTURE_WORK.md                  # Comprehensive Future Roadmap & Upcoming Features Document
+├── server.js                       # Express.js REST API server with SQLite / Firestore adapters
+├── package.json                    # Backend dependencies & test scripts ("npm test", "npm start")
+├── test/                           # Automated test suite (security, flow, audit tests)
+├── docs/                           # Complete technical specification documents
+│   ├── 1_PRD_Product_Requirements_Document.md
+│   ├── 2_TRD_Technical_Requirements_Document.md
+│   ├── 3_App_Document_Flow.md
+│   ├── 4_UIUX_Design_Brief.md
+│   ├── 5_Backend_Schema_Document.md
+│   ├── 6_Implementation_Plan.md
+│   ├── 7_Personal_Data_Flow_Audit.md
+│   ├── architecture.md
+│   ├── system-design.md
+│   ├── permissions.md
+│   └── hosting.md
+├── README.md                       # Main project documentation (This file)
+├── PROJECT_SUMMARY.md              # Detailed implementation summary (Bengali)
+├── SECURITY.md                     # Security audit and mitigation documentation
+└── FUTURE_WORK.md                  # Comprehensive future roadmap and architecture plan
 ```
 
 ---
 
-## 🛠️ Key Components & What Has Been Implemented
+## 🛠️ Implemented Systems & Features
 
-### 1. Web & PWA App (`index.html`)
-- **Ember & Tide Nocturnal Luxury Design System:** Roasted charcoal canvas (`#120E0C`), Smoked quartz glass cards (`rgba(30, 24, 20, 0.72)` with 24px blur), Cream text (`#FBF3EA`), Warm muted labels (`#A8988A`), Ember streak flame & primary actions (`#FF5A36`), Tide teal AI & Pro accents (`#1FC2B0`), Marigold rewards/milestones (`#FFC145`), Crimson red alerts (`#E63960`), and Pro gradient (`linear-gradient(135deg, #1FC2B0 0%, #0EA5E9 52%, #7C3AED 100%)`).
-- **Typography:** Google Fonts *Plus Jakarta Sans* (UI headings/body) and *JetBrains Mono* (metrics/timestamps).
-- **Habit Tracking Core:**
-  - Create, edit, and delete daily habits and single tasks.
-  - Interactive day chips (Sun, Mon, Tue, etc.) for custom weekly schedules.
+### 1. Web & PWA Engine (`index.html`)
+- **Ember & Tide Nocturnal Luxury Design System:** Warm umber canvas (`#120E0C`), glass cards (`rgba(30, 24, 20, 0.78)` with 24px blur), Cream text (`#FBF3EA`), Ember flame (`#FF5A36`), Tide teal AI coaching (`#1FC2B0`), and Marigold streak milestones (`#FFC145`).
+- **5 Built-in Themes:** Ember & Tide, Sakura (Pink/Violet), Ocean (Abyss Navy), Sunset (Warm Amber), and Matrix (Terminal Emerald).
+- **Habit & Task Management:**
+  - Create, edit, and delete daily habits and tasks.
+  - Interactive day chips (Mon–Sun) for customized weekly schedules.
   - Reminder notification times with ±30-minute status windows.
-- **Weekly Goal Focus:** Set target weekly percentage goals (e.g. 80%) with visual progress badges and chart progress markers.
-- **Analytics & History:**
-  - Timestamped activity logs.
-  - Monthly habit ranking and completion percentage metrics.
-  - Data reset ("Clear All Data") option.
-- **Import/Export:** Export habit state to JSON file and import anytime for backup or device migration.
+  - Alarm ringing system with audio synthesis and vibration support.
+- **Profile & Personal Details:**
+  - Full Name, Student Class, Blood Group, Profile Picture/Avatar, Email, and Password update.
+  - Dual storage persistence (`habbittracker_profile` & `habbittracker_profile_v1`) preventing profile resets on app close.
+  - Pinned modal actions footer ensuring Save Changes is always visible on all device viewports.
+- **Social Hub:**
+  - Mutual friend connections and friend search.
+  - Peer nudges (`🔥`, `👏`, `💪`) with real-time Firestore listeners.
+  - Dedicated History quick-access button placed alongside Friends counter.
+- **Responsive Screen Adaptation:**
+  - Auto-adjusting fluid layout engineered for mobile screens, iPhones, tablets, and BlueStacks emulators without clipping.
 
-### 2. Express Backend Server (`habit-tracker-full/server.js`)
-- Express.js REST API providing endpoints for user registration, authentication, and cross-device habit data persistence.
+### 2. Authentication & Security Layer (`login.html` & `server.js`)
+- **Google OAuth:** Integrated via Firebase Auth (`signInWithPopup` / Google Identity).
+- **Phone Number Authentication:** OTP verification via Firebase Phone Auth with reCAPTCHA.
+- **Standard Username/Password:** Client-side validation with secure server-side bcrypt-style password hashing.
+- **Account Soft Deletion & Recovery:** 30-day grace period allowing full restoration before permanent purge.
+- **Protection:** Helmet headers, CSRF defense, Winston structured audit logging, and in-memory rate limiters.
 
-### 3. Native Android App (`habit-tracker-android/`)
-- Built in Kotlin with Android SDK using `WebView`.
-- Loads bundled web assets directly from `file:///android_asset/index.html`.
-- Configured with DOM Storage, Database API, and JavaScript capabilities enabled for native mobile execution.
+### 3. Backend & Cloud Integration (`server.js`)
+- Express.js REST API with modular database adapter (Cloud Firestore or local SQLite/JSON).
+- `/api/auth/register`, `/api/auth/login`, `/api/auth/google`, `/api/auth/logout`.
+- `/api/user/profile` (GET & PUT) with flexible Zod schema validation.
+- `/api/user/account` (DELETE) and `/api/user/restore` (POST).
+- `/api/friends`, `/api/friends/request`, `/api/friends/nudge`.
+- `/api/sync` for multi-device habit data replication.
 
-### 4. Technical Documentation Suite (`habit-tracker-full/docs/`)
-1. **Product Requirements Document (PRD):** Scope, target user personas, functional specifications.
-2. **Technical Requirements Document (TRD):** System architecture, data schemas, tech stack specifications.
-3. **App Document Flow:** User journeys, screen transitions, operational flow diagrams.
-4. **UI/UX Design Brief:** Color tokens, typography standards, component layouts.
-5. **Backend Schema Document:** REST API endpoint definitions, request/response models.
-6. **Implementation Plan:** Strategic roadmap, development milestones, verification plans.
-7. **`convert_docs.js`:** Node.js converter script that turns Markdown documentation into styled HTML documents compatible with Microsoft Word (`.docx`).
+### 4. Native Android Application (`app/`)
+- Native Android app written in Kotlin using Android SDK and WebView.
+- Local asset streaming from `file:///android_asset/index.html`.
+- Gradle build task (`syncWebAssets`) automatically copies root web assets into the Android APK assets directory during build.
+- Pre-compiled debug APK available at `HabbitTracker-Update.apk`.
 
 ---
 
-## 🚀 Running the Project
+## 🚀 Running & Developing
 
-### Web Application / PWA
-- **Instant Browser Launch:** Open [`index.html`](file:///c:/Users/ASUS/Downloads/habit-tracker-complete%20%283%29/habit-tracker-full/index.html) or [`habit_tracker_preview.html`](file:///c:/Users/ASUS/Downloads/habit-tracker-complete%20%283%29/habit-tracker-full/habit_tracker_preview.html) directly in any browser.
-- **Deploy to Netlify:** Drag & drop the following 5 files to [netlify.com/drop](https://app.netlify.com/drop):
-  `index.html`, `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png`.
-- **Run Local Backend Server:**
-  ```bash
-  cd habit-tracker-full
-  npm install
-  npm start
-  ```
+### Local Web Development
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+2. Start the local server:
+   ```bash
+   npm start
+   ```
+   Open `http://localhost:3000` in your browser.
+
+3. Run Automated Tests:
+   ```bash
+   npm test
+   ```
+   All 74 test suites will execute and validate security, auth, and flow logic.
 
 ### Android Application
-1. Open the `habit-tracker-android` directory in **Android Studio**.
-2. Sync Gradle and press **Run** (Shift + F10) to deploy to an emulator or physical device.
+1. Open the project root in **Android Studio**.
+2. Run Gradle Sync.
+3. Build or deploy:
+   - Run from Android Studio (Shift + F10) targeting a connected device or emulator.
+   - Or build via command line:
+     ```bash
+     ./gradlew assembleDebug
+     ```
+   The compiled APK is placed at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ---
 
-## 📝 Detailed Summary in Bangla
+## 📚 Complete Technical Documentation Suite
 
-For a complete breakdown of all implemented features written in Bengali, refer to [PROJECT_SUMMARY.md](file:///c:/Users/ASUS/Downloads/habit-tracker-complete%20%283%29/PROJECT_SUMMARY.md).
+Detailed architectural documents are maintained in the [`docs/`](file:///docs/) directory:
+- [**1_PRD_Product_Requirements_Document.md**](file:///docs/1_PRD_Product_Requirements_Document.md): Product goals, personas, and feature specifications.
+- [**2_TRD_Technical_Requirements_Document.md**](file:///docs/2_TRD_Technical_Requirements_Document.md): Engineering stack, system design, and benchmarks.
+- [**3_App_Document_Flow.md**](file:///docs/3_App_Document_Flow.md): Screen-by-screen navigation and interaction state flows.
+- [**4_UIUX_Design_Brief.md**](file:///docs/4_UIUX_Design_Brief.md): Design tokens, typography, and theme guidelines.
+- [**5_Backend_Schema_Document.md**](file:///docs/5_Backend_Schema_Document.md): Database schemas and REST API endpoint contracts.
+- [**6_Implementation_Plan.md**](file:///docs/6_Implementation_Plan.md): Milestone roadmap, testing, and deployment guide.
+- [**7_Personal_Data_Flow_Audit.md**](file:///docs/7_Personal_Data_Flow_Audit.md): User data privacy, storage isolation, and audit notes.
+- [**SECURITY.md**](file:///SECURITY.md): Comprehensive security guidelines, threat modeling, and audit logs.
+- [**PROJECT_SUMMARY.md**](file:///PROJECT_SUMMARY.md): Complete project overview and changelog in Bengali.

@@ -29,19 +29,21 @@ This document describes the complete technical architecture, stack decisions, sy
 │                      BACKEND LAYER                           │
 │  ┌──────────────────────────────────────────────────────┐   │
 │  │         Node.js Express REST API Server               │   │
-│  │         (server.js — Port 3000)                       │   │
+│  │         (server.js — Port 3000 / Render Cloud)        │   │
 │  │                                                        │   │
-│  │  /api/auth/register   /api/auth/login                 │   │
-│  │  /api/sync (GET/POST) /api/upgrade                    │   │
-│  │  /api/challenges      /api/plan                       │   │
+│  │  /api/auth/register (with class) /api/auth/google     │   │
+│  │  /api/auth/login                 /api/user/profile    │   │
+│  │  /api/user/account (soft delete) /api/user/restore    │   │
+│  │  /api/friends (requests/nudges)  /api/sync & backup   │   │
 │  └──────────────────────┬───────────────────────────────┘   │
 │                          ↓                                   │
 ├─────────────────────────────────────────────────────────────┤
 │                      DATA LAYER                              │
-│  ┌────────────────┐    ┌────────────────────────────────┐   │
-│  │  db.json       │    │   localStorage (Client-side)   │   │
-│  │  (Server FS)   │    │   habits, completions, meta    │   │
-│  └────────────────┘    └────────────────────────────────┘   │
+│  ┌─────────────────────────┐  ┌─────────────────────────────┐│
+│  │ Cloud Firestore /       │  │ localStorage (Client-side)  ││
+│  │ SQLite dbAdapter        │  │ dual keys: v1 & legacy prof ││
+│  │ db.json local fallback  │  │ IndexedDB custom ringtones  ││
+│  └─────────────────────────┘  └─────────────────────────────┘│
 └─────────────────────────────────────────────────────────────┘
 ```
 
