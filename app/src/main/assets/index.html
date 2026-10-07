@@ -238,6 +238,353 @@
       --bg-grad: radial-gradient(ellipse at top, #002500 0%, #000d00 100%) fixed;
     }
 
+    /* Daylight (Soft Light) Theme - Elegant Porcelain Canvas & Sky Blue Accent */
+    [data-theme="daylight"] {
+      --surface: #f8fafc;
+      --paper: #f8fafc;
+      --surface-container-lowest: #ffffff;
+      --surface-container-low: #f1f5f9;
+      --surface-container: #e2e8f0;
+      --surface-container-high: #cbd5e1;
+      --surface-container-highest: #94a3b8;
+      --on-surface: #0f172a;
+      --on-surface-variant: #334155;
+      --inverse-surface: #0f172a;
+      --inverse-on-surface: #f8fafc;
+      --card: rgba(255, 255, 255, 0.94);
+      --card-active: #ffffff;
+      --line: rgba(15, 23, 42, 0.08);
+      --line-active: rgba(2, 132, 199, 0.4);
+      --track: rgba(15, 23, 42, 0.05);
+      --ink: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --accent: #0284c7;
+      --ember: #0284c7;
+      --violet: #0ea5e9;
+      --tide: #0ea5e9;
+      --gold: #d97706;
+      --marigold: #d97706;
+      --danger: #dc2626;
+      --crimson: #dc2626;
+      --bg-grad: radial-gradient(ellipse at top, #ffffff 0%, #f1f5f9 60%, #e2e8f0 100%) fixed;
+      --glow-ember: 0 0 20px -3px rgba(2, 132, 199, 0.35);
+      --glow-tide: 0 0 20px -3px rgba(14, 165, 233, 0.35);
+      --glow-marigold: 0 0 18px -3px rgba(217, 119, 6, 0.35);
+    }
+
+    /* Daylight Component Polish */
+    [data-theme="daylight"] .tabs {
+      background: rgba(241, 245, 249, 0.92);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="daylight"] .tab-indicator-glide {
+      background: #ffffff;
+      border-color: rgba(2, 132, 199, 0.3);
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .tab-indicator-glide::after {
+      background: linear-gradient(90deg, #0284c7, #38bdf8);
+      box-shadow: 0 0 10px rgba(2, 132, 199, 0.5);
+    }
+    [data-theme="daylight"] .tab {
+      color: #64748b;
+    }
+    [data-theme="daylight"] .tab.active {
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .card {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.06), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
+    }
+    [data-theme="daylight"] .nav-btn {
+      background: rgba(15, 23, 42, 0.04);
+      border-color: rgba(15, 23, 42, 0.1);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .nav-btn:hover {
+      background: rgba(15, 23, 42, 0.08);
+      border-color: var(--line-active);
+    }
+    [data-theme="daylight"] .btn-primary {
+      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.3);
+      color: #ffffff;
+    }
+    [data-theme="daylight"] .btn-primary:hover {
+      box-shadow: 0 6px 18px rgba(2, 132, 199, 0.45);
+      filter: brightness(1.05);
+    }
+    [data-theme="daylight"] .btn-secondary {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .btn-secondary:hover {
+      background: rgba(15, 23, 42, 0.09);
+      border-color: rgba(15, 23, 42, 0.2);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .topbar-theme-btn {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .topbar-theme-btn:hover {
+      background: rgba(15, 23, 42, 0.09);
+      border-color: var(--line-active);
+    }
+    [data-theme="daylight"] .topbar-theme-menu {
+      background: #ffffff;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.18), 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .theme-menu-header {
+      border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .theme-menu-cycle-btn {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .theme-menu-item {
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .theme-menu-item:hover {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.1);
+    }
+    [data-theme="daylight"] .theme-menu-item.active {
+      background: rgba(2, 132, 199, 0.08);
+      border-color: var(--item-accent, #0284c7);
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.12);
+    }
+    [data-theme="daylight"] .theme-menu-swatch {
+      border-color: rgba(15, 23, 42, 0.15);
+      box-shadow: 0 2px 4px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .habit-row:hover {
+      background: rgba(15, 23, 42, 0.03);
+    }
+    [data-theme="daylight"] .chk {
+      border: 2px solid rgba(15, 23, 42, 0.22);
+      background: #ffffff;
+    }
+    [data-theme="daylight"] .chk:hover {
+      border-color: #0284c7;
+    }
+    [data-theme="daylight"] .chk.done {
+      background: #0284c7;
+      border-color: transparent;
+      box-shadow: 0 0 14px rgba(2, 132, 199, 0.4);
+    }
+    [data-theme="daylight"] .chk.done svg {
+      stroke: #ffffff;
+    }
+    [data-theme="daylight"] .stat-card {
+      background: rgba(241, 245, 249, 0.7);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .stat-card:hover {
+      background: #ffffff;
+      border-color: rgba(2, 132, 199, 0.3);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+    }
+    [data-theme="daylight"] .dash-stat-tile {
+      background: #ffffff;
+      border-color: rgba(15, 23, 42, 0.08);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="daylight"] .dash-stat-tile:hover {
+      background: #ffffff;
+      border-color: rgba(2, 132, 199, 0.35);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .add-row input,
+    [data-theme="daylight"] .modal-field input,
+    [data-theme="daylight"] .time-input,
+    [data-theme="daylight"] .edit-profile-select,
+    [data-theme="daylight"] .friends-search-input,
+    [data-theme="daylight"] select,
+    [data-theme="daylight"] textarea {
+      background: #f8fafc;
+      border: 1px solid rgba(15, 23, 42, 0.15);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .add-row input:focus,
+    [data-theme="daylight"] .modal-field input:focus,
+    [data-theme="daylight"] .time-input:focus,
+    [data-theme="daylight"] .friends-search-input:focus,
+    [data-theme="daylight"] select:focus,
+    [data-theme="daylight"] textarea:focus {
+      background: #ffffff;
+      border-color: #0284c7;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .add-btn {
+      background: #0284c7;
+      color: #ffffff;
+    }
+    [data-theme="daylight"] .empty-state-btn {
+      background: linear-gradient(135deg, #0284c7, #38bdf8);
+      color: #ffffff;
+    }
+    [data-theme="daylight"] .modal-overlay {
+      background: rgba(15, 23, 42, 0.45) !important;
+    }
+    [data-theme="daylight"] .modal-card {
+      background: #ffffff !important;
+      border: 1px solid rgba(15, 23, 42, 0.12) !important;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.06) !important;
+      color: #0f172a !important;
+    }
+    [data-theme="daylight"] #pricing-modal .modal-card,
+    [data-theme="daylight"] #direct-chat-modal .modal-card {
+      background: #ffffff !important;
+      border-color: rgba(15, 23, 42, 0.12) !important;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2) !important;
+    }
+    [data-theme="daylight"] .login-glass-panel {
+      background-color: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.12), 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .login-glass-input {
+      background-color: #f8fafc;
+      border: 1px solid rgba(15, 23, 42, 0.15);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .login-glass-input:focus {
+      background-color: #ffffff;
+      border-color: #0284c7;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+    }
+    [data-theme="daylight"] .profile-action-btn,
+    [data-theme="daylight"] .data-btn {
+      background: rgba(15, 23, 42, 0.04);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .profile-action-btn:hover,
+    [data-theme="daylight"] .data-btn:hover {
+      background: rgba(15, 23, 42, 0.08);
+      border-color: rgba(15, 23, 42, 0.25);
+    }
+    [data-theme="daylight"] .alarm-toast {
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid rgba(2, 132, 199, 0.3);
+      box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.2);
+    }
+    [data-theme="daylight"] .day-card {
+      background: rgba(241, 245, 249, 0.7);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .day-card.today {
+      background: #ffffff;
+      border-color: #0284c7;
+      box-shadow: 0 4px 16px rgba(2, 132, 199, 0.18);
+    }
+    [data-theme="daylight"] .history-habit-card {
+      background: rgba(241, 245, 249, 0.7);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .history-habit-card:hover {
+      background: #ffffff;
+      border-color: rgba(2, 132, 199, 0.3);
+    }
+    [data-theme="daylight"] .history-habit-card.active {
+      background: rgba(2, 132, 199, 0.08);
+      border-color: #0284c7;
+      box-shadow: 0 0 14px rgba(2, 132, 199, 0.2);
+    }
+    [data-theme="daylight"] .bar {
+      background: rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="daylight"] .rank-bar-track {
+      background: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .empty-state-box {
+      background: rgba(241, 245, 249, 0.6);
+      border-color: rgba(2, 132, 199, 0.3);
+    }
+    [data-theme="daylight"] .heatmap-cell.level-0 {
+      background: #e2e8f0;
+      border: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="daylight"] .heatmap-cell.level-1 { background: rgba(2, 132, 199, 0.3); }
+    [data-theme="daylight"] .heatmap-cell.level-2 { background: rgba(2, 132, 199, 0.55); }
+    [data-theme="daylight"] .heatmap-cell.level-3 { background: rgba(2, 132, 199, 0.8); }
+    [data-theme="daylight"] .heatmap-cell.level-4 {
+      background: #0284c7;
+      box-shadow: 0 0 8px rgba(2, 132, 199, 0.5);
+    }
+    [data-theme="daylight"] .cf-summary-bar {
+      background: rgba(15, 23, 42, 0.03);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .weekly-matrix-dot.missed {
+      border-color: rgba(15, 23, 42, 0.12);
+      background: rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="daylight"] .weekly-matrix-dot.future {
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .upcoming-hub-tabs {
+      background: #f1f5f9;
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .upcoming-indicator-glide {
+      background: #ffffff;
+      border-color: rgba(2, 132, 199, 0.3);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .upcoming-hub-tab {
+      color: #475569;
+    }
+    [data-theme="daylight"] .upcoming-hub-tab.active {
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .pricing-card {
+      background: rgba(241, 245, 249, 0.7);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .pricing-card.popular {
+      background: rgba(2, 132, 199, 0.06);
+      border-color: #0284c7;
+      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.15);
+    }
+    [data-theme="daylight"] .chat-modal-header {
+      background: #f8fafc;
+      border-bottom-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .chat-thread-container {
+      background: #f1f5f9;
+    }
+    [data-theme="daylight"] .chat-bubble.them {
+      background: #ffffff;
+      border-color: rgba(15, 23, 42, 0.1);
+      color: #0f172a;
+      box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="daylight"] .chat-footer-controls {
+      background: #ffffff;
+      border-top-color: rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="daylight"] .chat-input {
+      background: #f8fafc;
+      border-color: rgba(15, 23, 42, 0.15);
+      color: #0f172a;
+    }
+    [data-theme="daylight"] .friend-activity-box {
+      background: rgba(15, 23, 42, 0.03);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
+
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
@@ -7522,6 +7869,7 @@
         const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
         const VISUAL_THEMES = [
           { id: 'default', name: 'Ember & Tide', icon: '🔥', bg: '#171210', accent: '#ff5a36', desc: 'Roasted Charcoal & Ember Glow' },
+          { id: 'daylight', name: 'Daylight ☀️', icon: '☀️', bg: '#f8fafc', accent: '#0284c7', desc: 'Soft Porcelain & Sky Blue Glow' },
           { id: 'sakura', name: 'Sakura 🌸', icon: '🌸', bg: '#1a0a1a', accent: '#f472b6', desc: 'Nocturnal Pink & Violet' },
           { id: 'ocean', name: 'Ocean 🌊', icon: '🌊', bg: '#030d1a', accent: '#38bdf8', desc: 'Abyss Navy & Celestial Blue' },
           { id: 'sunset', name: 'Sunset 🌅', icon: '🌅', bg: '#1c0a00', accent: '#fb923c', desc: 'Warm Amber & Horizon' },
@@ -10275,7 +10623,7 @@
             const isActive = currentTheme === t.id;
             return `
               <button class="theme-menu-item ${isActive ? 'active' : ''}" onclick="setTheme('${t.id}')" style="--item-accent:${t.accent};">
-                <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : 'rgba(255,255,255,0.12)'};">
+                <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : (t.id === 'daylight' ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.12)')};">
                   ${t.icon}
                 </div>
                 <div class="theme-menu-text">
