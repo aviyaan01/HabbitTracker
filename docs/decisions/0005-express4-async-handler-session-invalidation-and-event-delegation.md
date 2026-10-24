@@ -19,7 +19,7 @@ Accepted
 3. **Parallel Reads in `getUserByEmail()`**:
    - Refactored `getUserByEmail()` in [src/database.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/src/database.js) to leverage `Promise.all` across email field query and direct document key reads.
 4. **Event Delegation Dispatcher**:
-   - Added a centralized `document.addEventListener('click', ...)` dispatcher in [index.html](file:///c:/Users/ASUS/Desktop/HabbitTracker/index.html) and [app/src/main/assets/index.html](file:///c:/Users/ASUS/Desktop/HabbitTracker/app/src/main/assets/index.html) handling `data-action` attributes (`toggle-habit`, `toggle-task`, `export-backup`, `import-backup`, `close-modal`).
+   - Added a centralized `document.addEventListener('click', ...)` dispatcher in [index.html](file:///c:/Users/ASUS/Desktop/HabbitTracker/index.html) and [app/src/main/assets/index.html](file:///c:/Users/ASUS/Desktop/HabbitTracker/app/src/main/assets/index.html) handling `data-action` attributes (`toggle-habit`, `edit-habit`, `delete-habit`, `save-habit-edit`, `cancel-habit-edit`, `add-habit`, `open-alarm`, `toggle-task`, `edit-task`, `delete-task`, `save-task-edit`, `cancel-task-edit`, `export-backup`, `import-backup`, `close-modal`), migrating habit and task cards away from inline `onclick` attributes.
 
 ## Consequences
 - Guaranteed zero unhandled promise rejections crashing the Express process or hanging client requests.

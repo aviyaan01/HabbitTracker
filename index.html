@@ -10706,8 +10706,8 @@
           <input id="edit-input-${h.id}" value="${esc(h.name)}" aria-label="Edit habit name"
             style="flex:1;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:var(--sans);background:rgba(15,23,42,0.5);color:var(--ink);" />
           <input type="time" id="edit-time-${h.id}" class="time-input" value="${h.reminderTime || ''}" aria-label="Reminder time" title="Reminder time"/>
-          <button class="icon-btn" onclick="commitEdit('${h.id}')" aria-label="Save" title="Save">${checkIcon()}</button>
-          <button class="icon-btn" onclick="editingHabitId=null;render()" aria-label="Cancel" title="Cancel">✕</button>
+          <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${h.id}" aria-label="Save" title="Save">${checkIcon()}</button>
+          <button class="icon-btn" data-action="cancel-habit-edit" aria-label="Cancel" title="Cancel">✕</button>
         </div>
         <div class="day-chips-row" role="group" aria-label="Weekly schedule">${dayChips(h)}</div>
       </div>`;
@@ -10722,8 +10722,8 @@
             const streak = getStreak(h, dateStr);
             const streakBadge = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak} days" aria-label="${streak} day streak">🔥 ${streak}</span>` : '';
 
-            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" onclick="openAlarmModal('habit','${h.id}')" title="Alarm set for ${formatLogTime(h.reminderTime)}. Click to edit">⏰ ${formatLogTime(h.reminderTime)}</span>` : '';
-            const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" style="${h.reminderTime ? 'color:var(--ember);' : ''}" onclick="openAlarmModal('habit','${h.id}')"
+            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="habit" data-id="${h.id}" title="Alarm set for ${formatLogTime(h.reminderTime)}. Click to edit">⏰ ${formatLogTime(h.reminderTime)}</span>` : '';
+            const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" style="${h.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="habit" data-id="${h.id}"
         aria-label="${esc(h.name)} Alarm ${h.reminderTime ? '(' + formatLogTime(h.reminderTime) + ')' : ''}" title="${h.reminderTime ? 'Alarm set for ' + formatLogTime(h.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             let checkboxEl;
@@ -10732,7 +10732,7 @@
             } else {
               checkboxEl = `<div class="chk ${done ? 'done' : ''} ${status === 'not_scheduled' ? 'missed' : ''}"
         role="checkbox" aria-checked="${done}" aria-label="${esc(h.name)}"
-        onclick="${locked ? '' : `toggle('${dateStr}','${h.id}')`}">${done ? checkIcon() : ''}</div>`;
+        data-action="${locked ? '' : 'toggle-habit'}" data-date="${dateStr}" data-habit-id="${h.id}">${done ? checkIcon() : ''}</div>`;
             }
 
             return `<div class="habit-row ${status === 'missed' ? 'locked-row' : ''}" role="listitem">
@@ -10744,8 +10744,8 @@
       </div>
       <div class="row-actions">
         ${alarmBtn}
-        <button class="icon-btn" onclick="startEdit('${h.id}')" aria-label="${esc(h.name)} Edit" title="Edit">${pencilIcon()}</button>
-        <button class="icon-btn" onclick="deleteHabit('${h.id}')" aria-label="${esc(h.name)} Delete" title="Delete">${trashIcon()}</button>
+        <button class="icon-btn" data-action="edit-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Edit" title="Edit">${pencilIcon()}</button>
+        <button class="icon-btn" data-action="delete-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Delete" title="Delete">${trashIcon()}</button>
       </div>
     </div>`;
           }).join('') : `
@@ -10759,7 +10759,7 @@
           const addHabitSection = `<div class="add-row">
       <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
         onkeydown="if(event.key==='Enter')addHabit()" />
-      <button class="add-btn" onclick="addHabit()" aria-label="Add Habit">+ Add</button>
+      <button class="add-btn" data-action="add-habit" aria-label="Add Habit">+ Add</button>
     </div>`;
 
           // Task rows
@@ -10769,28 +10769,28 @@
         <input id="edit-task-${dateStr}-${t.id}" value="${esc(t.name)}" aria-label="Task Edit"
           style="flex:1;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:var(--sans);background:rgba(15,23,42,0.5);color:var(--ink);"/>
         <div class="row-actions">
-          <button class="icon-btn" onclick="commitTaskEdit('${dateStr}','${t.id}')" aria-label="Save" title="Save">${checkIcon()}</button>
-          <button class="icon-btn" onclick="editingTaskKey=null;render()" aria-label="Cancel" title="Cancel">✕</button>
+          <button class="icon-btn" data-action="save-task-edit" data-date="${dateStr}" data-task-id="${t.id}" aria-label="Save" title="Save">${checkIcon()}</button>
+          <button class="icon-btn" data-action="cancel-task-edit" aria-label="Cancel" title="Cancel">✕</button>
         </div>
       </div>`;
             }
-            const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" onclick="openAlarmModal('task','${t.id}','${dateStr}')" title="Alarm set for ${formatLogTime(t.reminderTime)}. Click to edit">⏰ ${formatLogTime(t.reminderTime)}</span>` : '';
+            const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${dateStr}" title="Alarm set for ${formatLogTime(t.reminderTime)}. Click to edit">⏰ ${formatLogTime(t.reminderTime)}</span>` : '';
             const taskAlarmBtn = `<button class="icon-btn ${t.reminderTime ? 'alarm-active' : ''}" style="${t.reminderTime ? 'color:var(--ember);' : ''}"
-              onclick="openAlarmModal('task','${t.id}','${dateStr}')"
+              data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${dateStr}"
               aria-label="${esc(t.name)} Alarm ${t.reminderTime ? '(' + formatLogTime(t.reminderTime) + ')' : ''}"
               title="${t.reminderTime ? 'Alarm set for ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             return `<div class="habit-row" role="listitem">
       <div class="chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
-        onclick="toggleTask('${dateStr}','${t.id}')">${t.done ? checkIcon() : ''}</div>
+        data-action="toggle-task" data-date="${dateStr}" data-task-id="${t.id}">${t.done ? checkIcon() : ''}</div>
       <div class="habit-name ${t.done ? 'done' : ''}">
         <span class="habit-title-text">${esc(t.name)}</span>
         ${taskAlarmBadge}
       </div>
       <div class="row-actions">
         ${taskAlarmBtn}
-        <button class="icon-btn" onclick="startTaskEdit('${dateStr}','${t.id}')" aria-label="${esc(t.name)} Edit" title="Edit">${pencilIcon()}</button>
-        <button class="icon-btn" onclick="deleteTask('${dateStr}','${t.id}')" aria-label="${esc(t.name)} Delete" title="Delete">${trashIcon()}</button>
+        <button class="icon-btn" data-action="edit-task" data-date="${dateStr}" data-task-id="${t.id}" aria-label="${esc(t.name)} Edit" title="Edit">${pencilIcon()}</button>
+        <button class="icon-btn" data-action="delete-task" data-date="${dateStr}" data-task-id="${t.id}" aria-label="${esc(t.name)} Delete" title="Delete">${trashIcon()}</button>
       </div>
     </div>`;
           }).join('') : `
@@ -13718,7 +13718,7 @@
         <div class="add-row" style="max-width:380px;margin:0 auto;">
           <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
             onkeydown="if(event.key==='Enter')addHabit()"/>
-          <button class="add-btn" onclick="addHabit()" aria-label="Add Habit">+ Add</button>
+          <button class="add-btn" data-action="add-habit" aria-label="Add Habit">+ Add</button>
         </div>
       </div>
     </div>`;
@@ -13732,8 +13732,8 @@
           <input id="edit-input-${h.id}" value="${esc(h.name)}" aria-label="Habit name"
             style="flex:1;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;background:rgba(15,23,42,0.5);color:var(--ink);"/>
           <input type="time" id="edit-time-${h.id}" class="time-input" value="${h.reminderTime || ''}" aria-label="Reminder time"/>
-          <button class="icon-btn" onclick="commitEdit('${h.id}')" aria-label="Save">${checkIcon()}</button>
-          <button class="icon-btn" onclick="editingHabitId=null;render()" aria-label="Cancel">✕</button>
+          <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${h.id}" aria-label="Save">${checkIcon()}</button>
+          <button class="icon-btn" data-action="cancel-habit-edit" aria-label="Cancel">✕</button>
         </div>
         <div class="day-chips-row" role="group" aria-label="Weekly schedule">${dayChips(h)}</div>
       </td></tr>`;
@@ -13778,14 +13778,14 @@
             const pct = habitWeekPercent(h.id, dates);
             const streak = getStreak(h, fmtDate(new Date()));
             const sb = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak}d">🔥${streak}</span>` : '';
-            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;cursor:pointer;" onclick="openAlarmModal('habit','${h.id}')" title="Alarm: ${formatLogTime(h.reminderTime)}">⏰${formatLogTime(h.reminderTime)}</span>` : '';
+            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;cursor:pointer;" data-action="open-alarm" data-type="habit" data-id="${h.id}" title="Alarm: ${formatLogTime(h.reminderTime)}">⏰${formatLogTime(h.reminderTime)}</span>` : '';
             const col = h.reminderTime ? 'color:var(--ember);' : '';
             const ac = `<button class="icon-btn" style="width:18px;height:18px;${col}"
-              onclick="openAlarmModal('habit','${h.id}')" aria-label="${esc(h.name)} Alarm" title="${h.reminderTime ? 'Alarm set for ' + formatLogTime(h.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
+              data-action="open-alarm" data-type="habit" data-id="${h.id}" aria-label="${esc(h.name)} Alarm" title="${h.reminderTime ? 'Alarm set for ' + formatLogTime(h.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
             return `<tr>
       <td scope="row"><span style="vertical-align:middle;">${esc(h.name)}</span>${sb}${alarmBadge}${ac}
-        <button class="icon-btn" style="width:18px;height:18px;" onclick="startEdit('${h.id}')" aria-label="${esc(h.name)} Edit">${pencilIcon()}</button>
-        <button class="icon-btn" style="width:18px;height:18px;" onclick="deleteHabit('${h.id}')" aria-label="${esc(h.name)} Delete">${trashIcon()}</button>
+        <button class="icon-btn" style="width:18px;height:18px;" data-action="edit-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Edit">${pencilIcon()}</button>
+        <button class="icon-btn" style="width:18px;height:18px;" data-action="delete-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Delete">${trashIcon()}</button>
       </td>${cells}
       <td class="prog-cell">${pct}%</td>
     </tr>`;
@@ -13808,7 +13808,7 @@
     <div class="add-row">
       <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
         onkeydown="if(event.key==='Enter')addHabit()"/>
-      <button class="add-btn" onclick="addHabit()" aria-label="Add Habit">+ Add</button>
+      <button class="add-btn" data-action="add-habit" aria-label="Add Habit">+ Add</button>
     </div>
   </div>`;
         }
@@ -13824,16 +13824,16 @@
                 return `<div class="day-task">
           <input id="edit-task-${ds}-${t.id}" value="${esc(t.name)}" aria-label="Task"
             style="flex:1;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:rgba(15,23,42,0.5);color:var(--ink);"/>
-          <button class="icon-btn" style="width:20px;height:20px;" onclick="commitTaskEdit('${ds}','${t.id}')" aria-label="Save">${checkIcon()}</button>
+          <button class="icon-btn" style="width:20px;height:20px;" data-action="save-task-edit" data-date="${ds}" data-task-id="${t.id}" aria-label="Save">${checkIcon()}</button>
         </div>`;
               }
-              const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" style="font-size:8.5px;padding:1px 4px;margin-left:3px;cursor:pointer;" onclick="openAlarmModal('task','${t.id}','${ds}')" title="Alarm: ${formatLogTime(t.reminderTime)}">⏰${formatLogTime(t.reminderTime)}</span>` : '';
+              const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" style="font-size:8.5px;padding:1px 4px;margin-left:3px;cursor:pointer;" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${ds}" title="Alarm: ${formatLogTime(t.reminderTime)}">⏰${formatLogTime(t.reminderTime)}</span>` : '';
               return `<div class="day-task">
         <div class="mini-chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
-          onclick="toggleTask('${ds}','${t.id}')"></div>
+          data-action="toggle-task" data-date="${ds}" data-task-id="${t.id}"></div>
         <span class="${t.done ? 'done' : ''}" ondblclick="startTaskEdit('${ds}','${t.id}')">${esc(t.name)}</span>${taskAlarmBadge}
-        <button class="icon-btn" style="width:16px;height:16px;${t.reminderTime ? 'color:var(--ember);' : ''}" onclick="openAlarmModal('task','${t.id}','${ds}')" title="${t.reminderTime ? 'Alarm: ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>
-        <button class="icon-btn" style="width:16px;height:16px;" onclick="deleteTask('${ds}','${t.id}')" aria-label="${esc(t.name)} Delete">${trashIcon()}</button>
+        <button class="icon-btn" style="width:16px;height:16px;${t.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${ds}" title="${t.reminderTime ? 'Alarm: ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>
+        <button class="icon-btn" style="width:16px;height:16px;" data-action="delete-task" data-date="${ds}" data-task-id="${t.id}" aria-label="${esc(t.name)} Delete">${trashIcon()}</button>
       </div>`;
             }).join('') : `<div class="empty" style="padding:6px 0;font-size:11px;">no tasks</div>`;
             return `<div class="day-card ${ds === todayStr ? 'today' : ''}" role="region" aria-label="${DAY_NAMES[(d.getDay() + 6) % 7]} tasks">
@@ -14505,6 +14505,8 @@
           if (e.key === 'Escape' && isThemeMenuOpen) {
             closeThemeMenu();
           }
+        });
+
         // ==========================================================================
         // EVENT DELEGATION DISPATCHER (CSP COMPLIANCE ARCHITECTURE)
         // Enables migrating from inline onclick attributes to declarative data-action
@@ -14520,10 +14522,64 @@
               if (dateStr && habitId) toggle(dateStr, habitId);
               break;
             }
+            case 'edit-habit': {
+              const habitId = target.getAttribute('data-habit-id');
+              if (habitId) startEdit(habitId);
+              break;
+            }
+            case 'delete-habit': {
+              const habitId = target.getAttribute('data-habit-id');
+              if (habitId) deleteHabit(habitId);
+              break;
+            }
+            case 'save-habit-edit': {
+              const habitId = target.getAttribute('data-habit-id');
+              if (habitId) commitEdit(habitId);
+              break;
+            }
+            case 'cancel-habit-edit': {
+              editingHabitId = null;
+              render();
+              break;
+            }
+            case 'add-habit': {
+              addHabit();
+              break;
+            }
+            case 'open-alarm': {
+              const type = target.getAttribute('data-type');
+              const id = target.getAttribute('data-id');
+              const dateStr = target.getAttribute('data-date');
+              openAlarmModal(type, id, dateStr);
+              break;
+            }
             case 'toggle-task': {
               const dateStr = target.getAttribute('data-date');
               const taskId = target.getAttribute('data-task-id');
               if (dateStr && taskId) toggleTask(dateStr, taskId);
+              break;
+            }
+            case 'edit-task': {
+              const dateStr = target.getAttribute('data-date');
+              const taskId = target.getAttribute('data-task-id');
+              if (dateStr && taskId) startTaskEdit(dateStr, taskId);
+              break;
+            }
+            case 'delete-task': {
+              const dateStr = target.getAttribute('data-date');
+              const taskId = target.getAttribute('data-task-id');
+              if (dateStr && taskId) deleteTask(dateStr, taskId);
+              break;
+            }
+            case 'save-task-edit': {
+              const dateStr = target.getAttribute('data-date');
+              const taskId = target.getAttribute('data-task-id');
+              if (dateStr && taskId) commitTaskEdit(dateStr, taskId);
+              break;
+            }
+            case 'cancel-task-edit': {
+              editingTaskKey = null;
+              render();
               break;
             }
             case 'export-backup': {
