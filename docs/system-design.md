@@ -253,6 +253,12 @@ flowchart TD
 * **Android**: Kotlin WebView app loading the exact same web assets (`app/src/main/assets/`)
 * **Hosting**: Render (backend)
 
+### 6.2 Runtime Resiliency & Security Architecture
+* **Express 4 Asynchronous Error Interception**: All async route handlers on `server.js` are wrapped with `asyncHandler(fn)` to forward unhandled promise rejections directly to Express error middleware. Top-level `process.on('unhandledRejection')` and `process.on('uncaughtException')` handlers catch any out-of-band exceptions, preventing process termination.
+* **Deterministic Session Invalidation**: To prevent lingering unauthorized access, `deleteUserSessions(username)` purges all active session tokens in Firestore and in-memory caches upon credential change (`PUT /api/user/profile`) or soft-deleted account restoration (`POST /api/user/restore`).
+* **Optimized Parallel I/O**: `getUserByEmail()` runs queries concurrently across `users` collection filters and direct document IDs using `Promise.all`, halving Firestore network latency.
+* **Declarative CSP Event Delegation**: UI interactive components (`index.html`) utilize central event delegation through `data-action` attributes (`toggle-habit`, `edit-habit`, etc.) rather than inline `onclick` attributes, paving the way for strict Content Security Policy (removal of `'unsafe-inline'`).
+
 ---
 
 ## 7. Explicitly Out-of-Scope Items

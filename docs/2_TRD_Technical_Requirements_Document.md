@@ -699,12 +699,14 @@ loadUrl("file:///android_asset/index.html")
 
 | Requirement | Implementation |
 |-------------|---------------|
-| XSS Prevention | esc() function for all user-generated content |
-| SQL Injection | N/A — JSON file store, no SQL |
-| CORS | Configured via cors() middleware |
-| Password Storage | Plaintext (MVP), bcrypt in production |
-| Sensitive Data | Never stored in URL parameters |
-| Input Validation | Username regex, password length on server |
+| XSS Prevention | esc() function for all user-generated content & habit IDs sanitized on import |
+| SQL Injection | N/A — Cloud Firestore (production) & JSON fallback, no SQL |
+| CORS | Configured via cors() middleware with strict origin controls |
+| Password Storage | Bcrypt with secure salt rounds (`BCRYPT_SALT_ROUNDS=12`) |
+| Session Security | Cryptographic bearer tokens with instant revocation (`deleteUserSessions`) on password change and account restore |
+| CSP Preparation | Event delegation architecture (`data-action`) implemented across habit cards, buttons, and modals to eliminate inline `onclick` attributes |
+| Sensitive Data | Never stored in URL parameters; stored in `_private` collection in Firestore |
+| Input Validation | Strict Zod schemas on all API endpoints; reserved username blocking (`system`, `habbittracker_team`) |
 
 ---
 
@@ -715,17 +717,21 @@ loadUrl("file:///android_asset/index.html")
 |-------|---------|
 | localStorage unavailable | Try/catch on all storage ops |
 | Server offline | Falls back to localStorage, shows offline badge |
-| Import invalid JSON | Try/catch with user toast notification |
+| Import invalid JSON | Try/catch with user toast notification and habit ID sanitization |
 | Notification denied | Graceful degradation, in-app toast fallback |
 | Audio context blocked | Silent catch, no crash |
 
-### 11.2 Server-Side Errors
+### 11.2 Server-Side Errors & Async Runtime Guards
 | HTTP Code | Meaning | When |
 |-----------|---------|------|
-| 400 | Bad Request | Missing/invalid parameters |
-| 401 | Unauthorized | Wrong password |
+| 400 | Bad Request | Missing/invalid parameters (Zod schema validation failure) |
+| 401 | Unauthorized | Wrong password or invalid/revoked session token |
 | 404 | Not Found | User/data not found |
-| 500 | Server Error | Unexpected exception |
+| 409 | Conflict | Soft-deleted account pending recovery window |
+| 500 | Server Error | Caught by centralized Express error handler via `asyncHandler(fn)` |
+
+> [!NOTE]
+> Express 4 does not automatically catch rejections in async routes. All routes are wrapped with `asyncHandler(fn)` to pipe rejected promises to Express error middleware. Top-level `process.on('unhandledRejection')` and `process.on('uncaughtException')` prevent unexpected process death.
 
 ---
 

@@ -14,8 +14,9 @@ This repository contains the complete unified codebase, technical specifications
 - **Local-First Durability:** Instant offline-first habit logging and profile updates with dual `localStorage` persistence, synced in the background with Cloud Firestore and Express backend.
 - **Profile & Student Customization:** Profile editing with Full Name, Student Class (cohort tracking), Blood Group, Profile Photo/Avatar, and a pinned sticky modal footer for quick saving on any screen size.
 - **Social Accountability:** Mutual friends, real-time emoji nudges (`🔥`, `👏`, `💪`), friendly leaderboards, and quick-access History next to Friends.
-- **Privacy & 30-Day Account Recovery:** Secure soft deletion with a 30-day recovery window (`DELETE /api/user/account` & `POST /api/user/restore`).
-- **Comprehensive Quality:** 74 automated unit, integration, and security tests covering auth, plan gating, and data recovery with 100% pass rate.
+- **Privacy & 30-Day Account Recovery:** Secure soft deletion with a 30-day recovery window (`DELETE /api/user/account` & `POST /api/user/restore`), with automatic session invalidation upon restoration or password changes.
+- **Robust Async Runtime & CSP Readiness:** Express 4 async route wrapping (`asyncHandler`), runtime rejection guards, parallelized database reads (`Promise.all`), and declarative event delegation (`data-action`) in preparation for strict CSP headers.
+- **Comprehensive Quality:** 85 automated security & logic unit tests, 8 Cloud Firestore store emulator integration tests, and 15 Firestore security rules tests with 100% pass rate.
 
 ---
 
