@@ -1643,6 +1643,267 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.ok(ciContent.includes('app/src/main/assets/index.html') && ciContent.includes('sha256'), 'CI must verify web asset sha256 consistency with Android WebView assets');
     });
   });
+
+  // =================================================================
+  // 18. SERVER HARDENING & EDGE CASE REGRESSION TESTS
+  // =================================================================
+  describe('Step 18: Server Hardening & Edge Case Regressions', () => {
+    test('1. Deactivated account attempting login with valid password receives 409 ACCOUNT_DEACTIVATED_PENDING_RECOVERY', async () => {
+      const deactUser = `deact_login_${Date.now().toString(36)}`;
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: deactUser, fullName: 'Deact User', className: 'Class 10', password: 'DeactPassword123!' })
+      });
+      const regData = await regRes.json();
+      assert.strictEqual(regRes.status, 200);
+
+      // Deactivate account
+      const delRes = await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${regData.token}` }
+      });
+      assert.strictEqual(delRes.status, 200);
+
+      if (typeof app._resetAllRateLimits === 'function') app._resetAllRateLimits();
+
+      // Attempt login with valid password
+      const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: deactUser, password: 'DeactPassword123!' })
+      });
+      const loginData = await loginRes.json();
+      assert.strictEqual(loginRes.status, 409);
+      assert.strictEqual(loginData.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
+      assert.strictEqual(loginData.canRestore, true);
+
+      // Attempt login with invalid password on deactivated account -> must return 401
+      const wrongPassRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: deactUser, password: 'WrongPassword999!' })
+      });
+      assert.strictEqual(wrongPassRes.status, 401);
+    });
+
+    test('2. PUT /api/user/profile blocks changing username to reserved system accounts (system, habbittracker_team)', async () => {
+      const uName = `sys_protect_${Date.now().toString(36)}`;
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: uName, fullName: 'Sys Guard', className: 'Class 10', password: 'SysGuardPass123!' })
+      });
+      const regData = await regRes.json();
+      assert.strictEqual(regRes.status, 200);
+
+      // 1. Attempt changing username to 'system'
+      const putSystemRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${regData.token}`
+        },
+        body: JSON.stringify({ username: 'system' })
+      });
+      assert.strictEqual(putSystemRes.status, 400);
+      const putSystemData = await putSystemRes.json();
+      assert.ok(putSystemData.error.includes('reserved'));
+
+      // 2. Attempt changing username to 'habbittracker_team'
+      const putTeamRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${regData.token}`
+        },
+        body: JSON.stringify({ username: 'habbittracker_team' })
+      });
+      assert.strictEqual(putTeamRes.status, 400);
+      const putTeamData = await putTeamRes.json();
+      assert.ok(putTeamData.error.includes('reserved'));
+    });
+
+    test('3. PUT /api/user/profile blocks changing username to a soft-deleted user username', async () => {
+      const victim = `vic_${Date.now().toString(36)}`;
+      const regVic = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: victim, fullName: 'Victim User', className: 'Class 8', password: 'VictimPass123!' })
+      });
+      const vicData = await regVic.json();
+      await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${vicData.token}` }
+      });
+
+      const attacker = `att_${Date.now().toString(36)}`;
+      const regAtt = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: attacker, fullName: 'Attacker User', className: 'Class 8', password: 'AttackerPass123!' })
+      });
+      const attData = await regAtt.json();
+
+      const renameRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${attData.token}`
+        },
+        body: JSON.stringify({ username: victim })
+      });
+      assert.strictEqual(renameRes.status, 400);
+      const renameData = await renameRes.json();
+      assert.ok(renameData.error.includes('already taken'));
+    });
+
+    test('4. POST /api/messages rejects message texts exceeding 500 characters', async () => {
+      const u1 = `msg_u1_${Date.now().toString(36)}`;
+      const reg1 = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u1, fullName: 'User 1', className: 'Class 10', password: 'User1Pass123!' })
+      });
+      const data1 = await reg1.json();
+
+      const res = await fetch(`${baseUrl}/api/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${data1.token}`
+        },
+        body: JSON.stringify({
+          friendUsername: 'someone',
+          text: 'a'.repeat(501)
+        })
+      });
+      assert.strictEqual(res.status, 400);
+      const body = await res.json();
+      assert.strictEqual(body.code, 'VALIDATION_ERROR');
+    });
+  });
+
+  describe('Step 19: Express 4 Async Handler, Session Invalidation & Parallel Reads', () => {
+    test('1. Password update in PUT /api/user/profile invalidates old session and returns working fresh token', async () => {
+      const u = `pass_inv_${Date.now().toString(36)}`;
+      const oldPass = 'OldSecurePass123!';
+      const newPass = 'NewSecurePass456!';
+
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, fullName: 'Pass Tester', className: '10', password: oldPass })
+      });
+      const regData = await regRes.json();
+      const oldToken = regData.token;
+
+      // Update password
+      const updateRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${oldToken}`
+        },
+        body: JSON.stringify({
+          currentPassword: oldPass,
+          newPassword: newPass
+        })
+      });
+      assert.strictEqual(updateRes.status, 200);
+      const updateData = await updateRes.json();
+      assert.ok(updateData.token, 'Should return fresh session token');
+      const newToken = updateData.token;
+      assert.notStrictEqual(oldToken, newToken, 'New token must differ from old token');
+
+      // Old token must be invalidated (401)
+      const oldCheck = await fetch(`${baseUrl}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${oldToken}` }
+      });
+      assert.strictEqual(oldCheck.status, 401, 'Old session token must be revoked');
+
+      // New token must succeed (200)
+      const newCheck = await fetch(`${baseUrl}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${newToken}` }
+      });
+      assert.strictEqual(newCheck.status, 200, 'New session token must be valid');
+    });
+
+    test('2. Account restore in POST /api/user/restore invalidates old sessions', async () => {
+      const u = `rest_inv_${Date.now().toString(36)}`;
+      const pass = 'RestPass123!';
+
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, fullName: 'Restore Tester', className: '10', password: pass })
+      });
+      const regData = await regRes.json();
+      const oldToken = regData.token;
+
+      // Soft delete account
+      const delRes = await fetch(`${baseUrl}/api/user/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${oldToken}` }
+      });
+      assert.strictEqual(delRes.status, 200);
+
+      // Restore account
+      const restoreRes = await fetch(`${baseUrl}/api/user/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, password: pass })
+      });
+      assert.strictEqual(restoreRes.status, 200);
+      const restoreData = await restoreRes.json();
+      assert.ok(restoreData.token);
+
+      // Old token must remain invalid
+      const oldCheck = await fetch(`${baseUrl}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${oldToken}` }
+      });
+      assert.strictEqual(oldCheck.status, 401, 'Pre-restore session token must be denied');
+
+      // Fresh restore token works
+      const newCheck = await fetch(`${baseUrl}/api/user/profile`, {
+        headers: { Authorization: `Bearer ${restoreData.token}` }
+      });
+      assert.strictEqual(newCheck.status, 200, 'Post-restore session token must be valid');
+    });
+
+    test('3. getUserByEmail retrieves user record with parallelized Promise.all reads', async () => {
+      const u = `email_u_${Date.now().toString(36)}`;
+      const email = `${u}@example.com`;
+      await dbAdapter.saveUser(u, {
+        username: u,
+        email,
+        fullName: 'Email User',
+        plan: 'free'
+      });
+
+      const user = await dbAdapter.getUserByEmail(email);
+      assert.ok(user, 'User must be found by email');
+      assert.strictEqual(user.username, u);
+      assert.strictEqual(user.email, email);
+    });
+
+    test('4. Express 4 asyncHandler forwards uncaught async rejections to centralized error middleware', async () => {
+      const res = await fetch(`${baseUrl}/api/test-async-rejection`);
+      assert.strictEqual(res.status, 500);
+      const data = await res.json();
+      assert.strictEqual(data.code, 'INTERNAL_ERROR');
+
+      // Also verify standalone asyncHandler function behaves correctly
+      let errorPassedToNext = null;
+      const wrapped = app.asyncHandler(async () => {
+        throw new Error('Explosion');
+      });
+      await wrapped({}, {}, (err) => { errorPassedToNext = err; });
+      assert.ok(errorPassedToNext);
+      assert.strictEqual(errorPassedToNext.message, 'Explosion');
+    });
+  });
 });
+
 
 

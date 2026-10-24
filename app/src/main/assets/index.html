@@ -9156,7 +9156,8 @@
           const offset = completedToday ? 0 : -1;
           let check = new Date(todayStr + 'T00:00:00');
           check.setDate(check.getDate() + offset);
-          while (true) {
+          let lookbackLimit = 730; // Max 2 years lookback to prevent infinite loop on empty/corrupted schedules
+          while (lookbackLimit-- > 0) {
             const ds = fmtDate(check);
             if (isScheduledFor(habit, ds)) { if (isDone(ds, habit.id)) streak++; else break; }
             check.setDate(check.getDate() - 1);
@@ -10287,14 +10288,22 @@
             reader.onload = ev => {
               try {
                 const data = JSON.parse(ev.target.result);
-                if (!data || !Array.isArray(data.habits)) {
-                  throw new Error('Invalid HabbitTracker backup format.');
-                }
-                habits = data.habits;
-                if (data.completions && typeof data.completions === 'object') completions = data.completions;
-                if (data.dailyTasks && typeof data.dailyTasks === 'object') dailyTasks = data.dailyTasks;
-                if (data.weeklyMeta && typeof data.weeklyMeta === 'object') weeklyMeta = data.weeklyMeta;
-                if (data.habitHistory && typeof data.habitHistory === 'object') habitHistory = data.habitHistory;
+                // Sanitize and validate restored habits to guarantee clean IDs (preventing template XSS)
+                habits = data.habits.filter(h => h && typeof h === 'object').map(h => {
+                  const safeId = (typeof h.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(h.id))
+                    ? h.id
+                    : 'h_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+                  return {
+                    ...h,
+                    id: safeId,
+                    name: typeof h.name === 'string' ? h.name.slice(0, 100) : 'Untitled Habit'
+                  };
+                });
+                if (data.completions && typeof data.completions === 'object' && !Array.isArray(data.completions)) completions = data.completions;
+                if (data.dailyTasks && typeof data.dailyTasks === 'object' && !Array.isArray(data.dailyTasks)) dailyTasks = data.dailyTasks;
+                else dailyTasks = {};
+                if (data.weeklyMeta && typeof data.weeklyMeta === 'object' && !Array.isArray(data.weeklyMeta)) weeklyMeta = data.weeklyMeta;
+                if (data.habitHistory && typeof data.habitHistory === 'object' && !Array.isArray(data.habitHistory)) habitHistory = data.habitHistory;
                 if (Array.isArray(data.activeChallenges)) activeChallenges = data.activeChallenges;
 
                 saveDailySnapshot();
@@ -11914,6 +11923,11 @@
                     currentUser = data.user.username;
                     localStorage.setItem(STORAGE_USER_KEY, currentUser);
                     localStorage.setItem('currentUser', currentUser);
+                  }
+                  if (data.token) {
+                    token = data.token;
+                    localStorage.setItem('habbittracker_token', data.token);
+                    localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
                   }
                 }
               } else {
@@ -14490,6 +14504,44 @@
         document.addEventListener('keydown', (e) => {
           if (e.key === 'Escape' && isThemeMenuOpen) {
             closeThemeMenu();
+          }
+        // ==========================================================================
+        // EVENT DELEGATION DISPATCHER (CSP COMPLIANCE ARCHITECTURE)
+        // Enables migrating from inline onclick attributes to declarative data-action
+        // ==========================================================================
+        document.addEventListener('click', (e) => {
+          const target = e.target.closest('[data-action]');
+          if (!target) return;
+          const action = target.getAttribute('data-action');
+          switch (action) {
+            case 'toggle-habit': {
+              const dateStr = target.getAttribute('data-date');
+              const habitId = target.getAttribute('data-habit-id');
+              if (dateStr && habitId) toggle(dateStr, habitId);
+              break;
+            }
+            case 'toggle-task': {
+              const dateStr = target.getAttribute('data-date');
+              const taskId = target.getAttribute('data-task-id');
+              if (dateStr && taskId) toggleTask(dateStr, taskId);
+              break;
+            }
+            case 'export-backup': {
+              exportData();
+              break;
+            }
+            case 'import-backup': {
+              importData();
+              break;
+            }
+            case 'close-modal': {
+              const modalId = target.getAttribute('data-modal-id');
+              if (modalId) {
+                const el = document.getElementById(modalId);
+                if (el) el.style.display = 'none';
+              }
+              break;
+            }
           }
         });
 

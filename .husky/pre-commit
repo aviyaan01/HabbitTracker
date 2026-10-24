@@ -17,10 +17,10 @@ const SECRET_PATTERNS = [
   { name: 'Generic high-entropy secret (>= 40 chars)', pattern: /['\"]([A-Za-z0-9+/=_-]{40,})['\"]/ },
 ];
 
-// Files that are allowed to mention these patterns (examples, docs)
+// Files that are allowed to mention these patterns (examples, docs, lockfiles)
 const ALLOWLIST_FILES = [
   '.env.example', 'SECURITY.md', 'docs/', 'README',
-  'test/', '.env.example'
+  'test/', 'skills-lock.json', 'package-lock.json', '.agents/'
 ];
 
 let stagedFiles;

@@ -49,6 +49,39 @@ app.use(requestIdMiddleware);
 app.set('trust proxy', 1); // Trust first hop reverse proxy (e.g. Render edge proxy) for correct req.ip and HSTS
 app.disable('x-powered-by'); // Prevent Express stack fingerprinting
 
+// =============================================
+// EXPRESS 4 ASYNC ERROR HANDLING & PROCESS GUARDS (P0 RELIABILITY)
+// =============================================
+const asyncHandler = (fn) => {
+  if (typeof fn !== 'function') return fn;
+  return (req, res, next) => {
+    return Promise.resolve()
+      .then(() => fn(req, res, next))
+      .catch(next);
+  };
+};
+
+// Automatically wrap express routing methods so any async handler routes unhandled rejections to next()
+['get', 'post', 'put', 'delete', 'patch'].forEach((method) => {
+  const original = app[method].bind(app);
+  app[method] = (path, ...handlers) => {
+    const safeHandlers = handlers.map(h => (typeof h === 'function' ? asyncHandler(h) : h));
+    return original(path, ...safeHandlers);
+  };
+});
+
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled Promise Rejection detected', {
+    reason: reason instanceof Error ? reason.stack || reason.message : String(reason)
+  });
+});
+
+process.on('uncaughtException', (err) => {
+  logger.error('Uncaught Exception detected', {
+    error: err instanceof Error ? err.stack || err.message : String(err)
+  });
+});
+
 const PORT = process.env.PORT || 3000;
 const DB_FILE = process.env.DB_PATH
   ? path.resolve(__dirname, process.env.DB_PATH)
@@ -222,7 +255,7 @@ const rawCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
 // Parse allowed list (strictly filter out any '*' wildcards)
 const envAllowedList = rawCorsOrigin
   ? rawCorsOrigin.split(',')
-      .map(o => o.trim().toLowerCase())
+      .map(o => o.trim().toLowerCase().replace(/\/+$/, ''))
       .filter(o => o && o !== '*')
   : [];
 
@@ -237,7 +270,7 @@ const isOriginAllowed = (origin) => {
   // Allow non-browser, native mobile app (no Origin header) or server-to-server requests
   if (!origin) return true;
 
-  const lower = origin.trim().toLowerCase();
+  const lower = origin.trim().toLowerCase().replace(/\/+$/, '');
 
   // Android WebView loaded from file:///android_asset/ sends Origin: null or Origin: file://
   if (lower === 'null' || lower === 'file://' || lower.startsWith('file://')) {
@@ -254,8 +287,8 @@ const isOriginAllowed = (origin) => {
     return true;
   }
 
-  // Local development hostnames (localhost / 127.0.0.1 on any port)
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(lower)) {
+  // Local development hostnames (localhost / 127.0.0.1 / [::1] on any port)
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(lower)) {
     return true;
   }
 
@@ -334,6 +367,29 @@ async function createSession(username) {
 const leaderboardCache = new Map(); // Map<username, { data: Object, limit: number, expiresAt: number }>
 const LEADERBOARD_CACHE_TTL_MS = 60 * 1000;
 
+// Periodic background sweep for expired leaderboard cache entries
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of leaderboardCache.entries()) {
+    if (entry.expiresAt <= now) {
+      leaderboardCache.delete(key);
+    }
+  }
+}, 60 * 1000).unref();
+
+// Robust token extractor that safely handles string, Bearer prefix, and header arrays
+function extractAuthToken(req) {
+  const rawHeader = req.headers['authorization'] || req.headers['x-auth-token'];
+  if (!rawHeader) return null;
+  const headerStr = Array.isArray(rawHeader) ? rawHeader[0] : (typeof rawHeader === 'string' ? rawHeader : null);
+  if (!headerStr) return null;
+  const trimmed = headerStr.trim();
+  if (trimmed.startsWith('Bearer ')) {
+    return trimmed.substring(7).trim();
+  }
+  return trimmed;
+}
+
 function invalidateLeaderboardCache(usernames) {
   if (!usernames) return;
   const list = Array.isArray(usernames) ? usernames : [usernames];
@@ -363,13 +419,7 @@ async function invalidateLeaderboardCacheForUserAndFriends(username) {
 // Authentication Middleware (Asynchronous O(1) Token & User Lookups)
 async function requireAuth(req, res, next) {
   try {
-    const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
-    let token = null;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.substring(7).trim();
-    } else if (authHeader) {
-      token = authHeader.trim();
-    }
+    const token = extractAuthToken(req);
 
     if (!token) {
       return res.status(401).json({
@@ -436,6 +486,11 @@ function createRateLimiter({ windowMs, maxRequests, message, keyGenerator }) {
     
     let record = rateLimitBuckets.get(key);
     if (!record || now > record.resetTime) {
+      // Bound rateLimitBuckets to 10,000 keys to prevent heap exhaustion under IP flood attacks
+      if (rateLimitBuckets.size >= 10000) {
+        const oldestKey = rateLimitBuckets.keys().next().value;
+        if (oldestKey) rateLimitBuckets.delete(oldestKey);
+      }
       record = {
         count: 1,
         resetTime: now + windowMs
@@ -465,13 +520,14 @@ function createRateLimiter({ windowMs, maxRequests, message, keyGenerator }) {
   };
 }
 
-// Extract client IP safely (normalizes multi-proxy X-Forwarded-For)
+// Extract client IP safely (respects Express trust proxy while falling back safely)
 function getClientIp(req) {
+  if (req.ip) return req.ip;
   const forwarded = req.headers['x-forwarded-for'];
   if (forwarded && typeof forwarded === 'string') {
     return forwarded.split(',')[0].trim();
   }
-  return req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown';
+  return req.socket?.remoteAddress || req.connection?.remoteAddress || 'unknown';
 }
 
 // Rate Limiter instances
@@ -539,7 +595,7 @@ function getAiCoachLimits() {
   };
 }
 
-// Background cleanup: evict stale AI quota records hourly
+// Background cleanup: evict stale AI quota records and alerts hourly
 setInterval(() => {
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
@@ -551,6 +607,13 @@ setInterval(() => {
       aiCoachUsageRecords.delete(key);
     } else if (key.startsWith('global:monthly:') && !key.endsWith(thisMonthStr)) {
       aiCoachUsageRecords.delete(key);
+    }
+  }
+  for (const alertKey of aiCoachAlertsTriggered.keys()) {
+    if (alertKey.includes('daily') && !alertKey.endsWith(todayStr)) {
+      aiCoachAlertsTriggered.delete(alertKey);
+    } else if (alertKey.includes('monthly') && !alertKey.endsWith(thisMonthStr)) {
+      aiCoachAlertsTriggered.delete(alertKey);
     }
   }
 }, 60 * 60 * 1000).unref();
@@ -654,6 +717,10 @@ const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '
 
 // System accounts (coaches, community bots, demo partners) that cannot be logged into or hijacked
 const SYSTEM_ACCOUNTS = new Set([
+  'system',
+  'admin',
+  'support',
+  'root',
   'habit_coach',
   'alex_runner',
   'sarah_zen',
@@ -800,7 +867,7 @@ const NudgeInputSchema = z.object({
 
 const SendMessageInputSchema = z.object({
   friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
-  text: z.string().max(2000).optional(),
+  text: z.string().max(500, 'Message text cannot exceed 500 characters.').optional(),
   habitSnapshot: z.object({
     completed: z.number().or(z.string().regex(/^\d+$/)).optional(),
     total: z.number().or(z.string().regex(/^\d+$/)).optional(),
@@ -881,10 +948,19 @@ app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
 app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), async (req, res) => {
   const matchedUser = req.body.username;
   const { password } = req.body;
-  const user = await dbAdapter.getUser(matchedUser);
+  const user = await dbAdapter.getUser(matchedUser, { includeDeleted: true });
   if (!user) return res.status(401).json({ error: 'Incorrect username or password!' });
 
-  if (!user || !matchedUser) {
+  if (user.isDeleted) {
+    const storedPass = user.password || user.passwordHash;
+    if (storedPass && verifyPassword(password.trim(), storedPass)) {
+      return res.status(409).json({
+        error: 'This account is deactivated and pending deletion. Restore it within the 30-day recovery window.',
+        code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
+        canRestore: true,
+        username: matchedUser
+      });
+    }
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
 
@@ -893,7 +969,7 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
     return res.status(401).json({ error: 'System accounts cannot be logged into directly.', code: 'SYSTEM_ACCOUNT_LOCKED' });
   }
 
-  if (!verifyPassword(password.trim(), user.password)) {
+  if (!verifyPassword(password.trim(), user.password || user.passwordHash)) {
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
 
@@ -920,13 +996,7 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
 
 // User logout
 app.post('/api/auth/logout', async (req, res) => {
-  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else if (authHeader) {
-    token = authHeader.trim();
-  }
+  const token = extractAuthToken(req);
 
   if (token) {
     await dbAdapter.deleteSession(token);
@@ -1141,8 +1211,11 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
       const basePrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'user';
       let candidate = basePrefix;
       let counter = 1;
-      while (await dbAdapter.getUser(candidate, { includeDeleted: true })) {
+      while ((isSystemAccount(candidate) || await dbAdapter.getUser(candidate, { includeDeleted: true })) && counter < 50) {
         candidate = `${basePrefix.slice(0, 10)}_${counter++}`;
+      }
+      if (isSystemAccount(candidate) || await dbAdapter.getUser(candidate, { includeDeleted: true })) {
+        candidate = `${basePrefix.slice(0, 8)}_${crypto.randomBytes(3).toString('hex')}`;
       }
       matchedUser = candidate;
 
@@ -1243,8 +1316,13 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
             error: 'Username must be 3-20 lowercase letters, numbers, or underscores.'
           });
         }
-        // Check uniqueness
-        const taken = await dbAdapter.getUser(normalizedNewUser);
+
+        if (isSystemAccount(normalizedNewUser)) {
+          return res.status(400).json({ error: 'This username is reserved and cannot be chosen.' });
+        }
+
+        // Check uniqueness across both active and soft-deleted accounts
+        const taken = await dbAdapter.getUser(normalizedNewUser, { includeDeleted: true });
         if (taken) {
           return res.status(400).json({ error: 'This username is already taken. Please choose another.' });
         }
@@ -1253,6 +1331,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
         if (req.token) {
           await dbAdapter.updateSessionUsername(req.token, trimmedUser);
         }
+        await invalidateLeaderboardCacheForUserAndFriends(currentUsername);
 
         effectiveUsername = trimmedUser;
         user = await dbAdapter.getUser(effectiveUsername);
@@ -1298,6 +1377,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       user.photo = (photo || '').trim();
     }
 
+    let passwordChanged = false;
     // 7. Handle Password Update (Only when non-empty password is submitted)
     if (newPassword && typeof newPassword === 'string' && newPassword.trim().length >= 6) {
       if (user.password) {
@@ -1306,14 +1386,24 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
         }
       }
       user.password = hashPassword(newPassword.trim());
+      passwordChanged = true;
     }
 
     await dbAdapter.saveUser(effectiveUsername, user);
     await invalidateLeaderboardCacheForUserAndFriends(effectiveUsername);
 
+    let newToken = null;
+    if (passwordChanged) {
+      // Invalidate all prior sessions for this user across all devices on password change
+      await dbAdapter.deleteUserSessions(effectiveUsername);
+      // Issue a fresh session token for the active client
+      newToken = await createSession(effectiveUsername);
+    }
+
     res.json({
       success: true,
       message: 'Profile updated successfully!',
+      ...(newToken ? { token: newToken } : {}),
       user: {
         username: effectiveUsername,
         email: user.email || '',
@@ -1380,6 +1470,9 @@ app.post('/api/user/restore', authRateLimiter, validateBody(RestoreInputSchema),
     await dbAdapter.restoreUser(cleanUser);
     invalidateLeaderboardCache(friendsToInvalidate);
 
+    // Invalidate all old/prior sessions for this restored account
+    await dbAdapter.deleteUserSessions(cleanUser);
+
     const token = await createSession(cleanUser);
     logger.setUser(cleanUser);
     res.json({
@@ -1433,6 +1526,8 @@ app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, re
   } else if (Array.isArray(data.habits)) {
     habitNames = data.habits.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean);
   }
+  // Deduplicate habit names to prevent duplicates from consuming quota
+  habitNames = [...new Set(habitNames)];
 
   // Server-side Freemium Plan Gating (PRD F1/F8 & TRD §4.2)
   const currentPlan = user.plan || 'free';
@@ -1498,7 +1593,7 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
     };
 
     // Note: cloudBackup is never attached directly to user document to prevent hitting Firestore's 1MB limit
-    user.basic_habit_names = habitsList.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean);
+    user.basic_habit_names = [...new Set(habitsList.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean))];
     if (backupPayload.activity && typeof backupPayload.activity === 'object') {
       user.activity = {
         highestStreak: Math.max(0, parseInt(backupPayload.activity.highestStreak, 10) || 0),
@@ -1560,13 +1655,7 @@ app.get('/api/backup', requireAuth, async (req, res) => {
 
 // Optional Authentication Middleware: extracts user if valid session exists, but never rejects with 401
 async function optionalAuth(req, res, next) {
-  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else if (authHeader) {
-    token = authHeader.trim();
-  }
+  const token = extractAuthToken(req);
   if (token) {
     try {
       const session = await dbAdapter.getSession(token);
@@ -1714,7 +1803,15 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
       return res.status(400).json({ error: 'Username must be 3-20 alphanumeric characters or underscores.' });
     }
 
-    const existingUser = await dbAdapter.getUser(normUser);
+    const existingUser = await dbAdapter.getUser(normUser, { includeDeleted: true });
+
+    if (existingUser && existingUser.isDeleted) {
+      return res.status(409).json({
+        error: 'This username belongs to a deactivated account pending deletion. Please restore your account first.',
+        code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
+        canRestore: true
+      });
+    }
 
     if (isSystemAccount(normUser, existingUser)) {
       return res.status(401).json({ error: 'System accounts cannot be modified or synced.', code: 'SYSTEM_ACCOUNT_LOCKED' });
@@ -2061,7 +2158,10 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
     }
 
     const user = await dbAdapter.getUser(currentUsername);
-    let targetUid = user?.firebaseUid || user?.firebase_uid || user?.uid;
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.', code: 'USER_NOT_FOUND' });
+    }
+    let targetUid = user.firebaseUid || user.firebase_uid || user.uid;
 
     // If user account does not yet have a linked Firebase UID, allow initial linking from verified candidate
     if (!targetUid && req.body && req.body.firebaseUid) {
@@ -2179,13 +2279,10 @@ app.get('/api/leaderboard', requireAuth, async (req, res) => {
       expiresAt: now + LEADERBOARD_CACHE_TTL_MS
     });
 
-    // Prune stale cache entries if cache size grows beyond 500
-    if (leaderboardCache.size > 500) {
-      for (const [key, entry] of leaderboardCache.entries()) {
-        if (entry.expiresAt <= now) {
-          leaderboardCache.delete(key);
-        }
-      }
+    // Bounded FIFO eviction: if cache exceeds max size (2,000 users), evict oldest key in O(1) time
+    if (leaderboardCache.size > 2000) {
+      const oldestKey = leaderboardCache.keys().next().value;
+      if (oldestKey) leaderboardCache.delete(oldestKey);
     }
 
     res.json(responsePayload);
@@ -2493,6 +2590,14 @@ app.post('/api/payments/webhook', async (req, res) => {
       if (!user.activeChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
         user.activeChallenges.push({ id: challengeId, startedAt: Date.now() });
       }
+
+      // Authoritatively persist active challenge in userData for client synchronization
+      const userData = (await dbAdapter.getUserData(username)) || {};
+      if (!userData.activeChallenges) userData.activeChallenges = [];
+      if (!userData.activeChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
+        userData.activeChallenges.push({ id: challengeId, startedAt: Date.now() });
+      }
+      await dbAdapter.saveUserData(username, userData);
     }
 
     await dbAdapter.saveUser(username, user);
@@ -2615,13 +2720,7 @@ setInterval(cleanupExpiredAdminSessions, 15 * 60 * 1000).unref();
 
 // Middleware: Require verified admin session
 function requireAdmin(req, res, next) {
-  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else if (authHeader) {
-    token = authHeader.trim();
-  }
+  const token = extractAuthToken(req);
 
   if (!token) {
     return res.status(401).json({ error: 'Unauthorized: Admin authentication token is required.' });
@@ -2683,13 +2782,7 @@ app.post('/api/admin/login', authRateLimiter, validateBody(AdminLoginInputSchema
 
 // Admin logout: Revoke session token immediately
 app.post('/api/admin/logout', requireAdmin, (req, res) => {
-  const authHeader = req.headers['authorization'] || req.headers['x-auth-token'];
-  let token = null;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.substring(7).trim();
-  } else if (authHeader) {
-    token = authHeader.trim();
-  }
+  const token = extractAuthToken(req);
   if (token) {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     activeAdminSessions.delete(tokenHash);
@@ -2753,6 +2846,12 @@ app.get(['/api/health', '/health'], async (req, res) => {
   }
 });
 
+if (process.env.NODE_ENV === 'test') {
+  app.get('/api/test-async-rejection', async () => {
+    throw new Error('Simulated async explosion');
+  });
+}
+
 // =============================================
 // 404 CATCH-ALL FOR API ROUTES
 // =============================================
@@ -2765,18 +2864,26 @@ app.all('/api/*', (req, res) => {
 // Prevents stack traces, internal paths, and secrets from leaking
 // =============================================
 app.use((err, req, res, next) => {
+  const status = err.status || err.statusCode || 500;
   // Log message safely on server side without dumping raw request bodies or auth headers
-  logger.error('Unhandled server error', { error: err.message || 'Unknown error', status: err.status || 500 });
+  logger.error('Unhandled server error', { error: err.message || 'Unknown error', status });
   if (res.headersSent) {
     return next(err);
   }
-  res.status(err.status || 500).json({
-    error: 'An internal server error occurred. Please try again later.',
-    code: 'INTERNAL_ERROR'
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: 'Request payload exceeds size limit (max 2MB).',
+      code: 'PAYLOAD_TOO_LARGE'
+    });
+  }
+  res.status(status).json({
+    error: status >= 500 ? 'An internal server error occurred. Please try again later.' : (err.message || 'Request error'),
+    code: status >= 500 ? 'INTERNAL_ERROR' : (err.code || 'BAD_REQUEST')
   });
 });
 
 // Export app for Vercel Serverless Function & testing
+app.asyncHandler = asyncHandler;
 app.validateSecretsConfig = validateSecretsConfig;
 app._rateLimitBuckets = rateLimitBuckets;
 app._aiCoachUsageRecords = aiCoachUsageRecords;

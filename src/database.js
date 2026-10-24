@@ -366,16 +366,34 @@ class DatabaseAdapter {
     const includeDeleted = options && options.includeDeleted === true;
 
     if (this.mode === 'firestore') {
-      const snap = await this.firestore.collection('users')
-        .where('email', '==', cleanEmail)
-        .limit(1)
-        .get();
-      if (!snap.empty) {
-        const u = snap.docs[0].data();
+      // Parallel read: Query users collection by email AND check direct email document key simultaneously
+      const [snap, directPubSnap, directPrivSnap] = await Promise.all([
+        this.firestore.collection('users')
+          .where('email', '==', cleanEmail)
+          .limit(1)
+          .get(),
+        this.firestore.collection('users').doc(cleanEmail).get(),
+        this.firestore.collection('_private').doc(cleanEmail).get()
+      ]);
+
+      if (directPubSnap.exists) {
+        const u = directPubSnap.data() || {};
         if (!includeDeleted && (u.isDeleted || u.deleted_at)) {
           return null;
         }
-        return u;
+        return { ...u, ...(directPrivSnap.exists ? directPrivSnap.data() : {}) };
+      }
+
+      if (!snap.empty) {
+        const doc = snap.docs[0];
+        const u = doc.data() || {};
+        if (!includeDeleted && (u.isDeleted || u.deleted_at)) {
+          return null;
+        }
+        const [privDoc] = await Promise.all([
+          this.firestore.collection('_private').doc(doc.id).get()
+        ]);
+        return { ...u, ...(privDoc.exists ? privDoc.data() : {}) };
       }
       return null;
     }
@@ -777,6 +795,37 @@ class DatabaseAdapter {
     }
 
     this.memoryCache.sessions.delete(token);
+    this.persistAsync();
+  }
+
+  async deleteUserSessions(username, exceptToken = null) {
+    if (!username) return;
+    const cleanUser = username.toLowerCase().trim();
+    const exceptHash = exceptToken ? this._hashToken(exceptToken) : null;
+
+    if (this.mode === 'firestore') {
+      const sessSnap = await this.firestore.collection('sessions')
+        .where('username', '==', cleanUser)
+        .get();
+      if (!sessSnap.empty) {
+        const batch = this.firestore.batch();
+        sessSnap.forEach(doc => {
+          if (!exceptHash || doc.id !== exceptHash) {
+            batch.delete(doc.ref);
+          }
+        });
+        await batch.commit();
+      }
+      return;
+    }
+
+    for (const [tok, sess] of this.memoryCache.sessions.entries()) {
+      if (sess && sess.username && sess.username.toLowerCase().trim() === cleanUser) {
+        if (!exceptToken || tok !== exceptToken) {
+          this.memoryCache.sessions.delete(tok);
+        }
+      }
+    }
     this.persistAsync();
   }
 
