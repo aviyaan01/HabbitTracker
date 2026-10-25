@@ -15,8 +15,11 @@
       }
     } catch (_) {}
   </script>
+  <meta name="theme-color" content="#171210">
   <!-- Tailwind CSS v3 -->
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <!-- Google Identity Services (GIS) for Google Sign-In -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Firebase App, Auth & Cloud Firestore SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
@@ -93,8 +96,9 @@
       from { opacity: 0; transform: translate(-50%, -10px); }
       to { opacity: 1; transform: translate(-50%, 0); }
     }
-  
-  /* Universal Responsive & Landscape/Widescreen Enhancements (BlueStacks, Tablets & PC) */
+  </style>
+
+  <!-- Universal Responsive & Landscape/Widescreen Enhancements (BlueStacks, Tablets & PC) -->
   <style data-purpose="universal-responsive-layout">
     html, body {
       min-height: 100%;
@@ -192,12 +196,8 @@
       }
     }
   </style>
-
-</style>
 </head>
 <body class="min-h-screen w-full bg-paper text-ink-primary font-sans antialiased overflow-x-hidden select-none p-0 m-0">
-
-<!-- Toast Notification -->
 
 <!-- Toast Notification -->
 <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl text-sm font-semibold glass-panel text-ink-primary shadow-2xl border border-white/10 hidden toast-anim"></div>
@@ -317,7 +317,10 @@
             
             <div data-purpose="field-username">
               <label id="emailLabel" class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="username">Username</label>
-              <input class="glass-input w-full h-11 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
+              <div class="relative flex items-center">
+                <input class="glass-input w-full h-11 px-4 pr-10 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
+                <div id="login-username-icon" class="absolute right-3.5 hidden items-center pointer-events-none"></div>
+              </div>
               <div id="login-username-feedback" class="hidden text-xs mt-1.5 font-medium leading-tight"></div>
             </div>
             <div id="fullNameGroup" class="hidden" data-purpose="field-full-name">
@@ -416,56 +419,42 @@
   </div>
 </div>
 
-iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
-    <div class="glass-panel w-full max-w-md rounded-2xl p-6 shadow-2xl border border-white/10 relative">
-      <button onclick="closePhoneAuthModal()" class="absolute right-4 top-4 text-ink-muted hover:text-white p-1" type="button">✕</button>
-      <div class="text-center mb-5">
-        <div class="w-12 h-12 rounded-xl bg-gradient-to-tr from-tide/20 to-ember/20 border border-white/10 flex items-center justify-center mx-auto mb-3">
-          <span class="text-2xl">📱</span>
-        </div>
-        <h3 class="text-lg font-bold text-ink-primary" id="phoneModalTitle">Phone Authentication</h3>
-        <p class="text-xs text-ink-muted mt-1" id="phoneModalDesc">Enter your phone number with country code to receive an SMS code</p>
+<!-- Phone OTP Modal -->
+<div id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
+  <div class="glass-panel w-full max-w-md rounded-2xl p-6 shadow-2xl border border-white/10 relative">
+    <button onclick="closePhoneAuthModal()" class="absolute right-4 top-4 text-ink-muted hover:text-white p-1" type="button">✕</button>
+    <div class="text-center mb-5">
+      <div class="w-12 h-12 rounded-xl bg-gradient-to-tr from-tide/20 to-ember/20 border border-white/10 flex items-center justify-center mx-auto mb-3">
+        <span class="text-2xl">📱</span>
       </div>
+      <h3 class="text-lg font-bold text-ink-primary" id="phoneModalTitle">Phone Authentication</h3>
+      <p class="text-xs text-ink-muted mt-1" id="phoneModalDesc">Enter your phone number with country code to receive an SMS code</p>
+    </div>
 
-      <!-- Step 1: Phone Input -->
-      <div id="phoneStep1" class="space-y-4">
-        <div>
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="phoneNumberInput">Phone Number</label>
-          <input id="phoneNumberInput" class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/60 focus:outline-none focus:ring-1 focus:ring-tide" placeholder="+8801700000000" type="tel">
-        </div>
-        <div id="recaptcha-container"></div>
-        <button id="sendOtpBtn" onclick="handleSendPhoneOtp()" class="w-full h-12 bg-gradient-to-r from-tide to-[#00b49f] text-[#003731] text-sm font-bold uppercase tracking-wider rounded-xl shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
-          Send SMS Code
-        </button>
+    <!-- Step 1: Phone Input -->
+    <div id="phoneStep1" class="space-y-4">
+      <div>
+        <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="phoneNumberInput">Phone Number</label>
+        <input id="phoneNumberInput" class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/60 focus:outline-none focus:ring-1 focus:ring-tide" placeholder="+8801700000000" type="tel">
       </div>
+      <div id="recaptcha-container"></div>
+      <button id="sendOtpBtn" onclick="handleSendPhoneOtp()" class="w-full h-12 bg-gradient-to-r from-tide to-[#00b49f] text-[#003731] text-sm font-bold uppercase tracking-wider rounded-xl shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
+        Send SMS Code
+      </button>
+    </div>
 
-      <!-- Step 2: OTP Verification -->
-      <div id="phoneStep2" class="space-y-4 hidden">
-        <div>
-          <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="phoneOtpInput">6-Digit SMS Code</label>
-          <input id="phoneOtpInput" class="glass-input w-full h-12 px-4 rounded-xl text-center text-lg font-mono tracking-widest text-ink-primary placeholder:text-ink-muted/60 focus:outline-none focus:ring-1 focus:ring-ember" placeholder="123456" maxlength="6" type="text">
-        </div>
-        <button id="verifyOtpBtn" onclick="handleVerifyPhoneOtp()" class="w-full h-12 bg-gradient-to-r from-ember to-ember-light text-white text-sm font-bold uppercase tracking-wider rounded-xl shadow-ember-btn hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
-          Verify &amp; Sign In
-        </button>
-        <button onclick="resendPhoneOtp()" class="w-full text-center text-xs text-ink-muted hover:text-white py-1">Change Number / Resend</button>
+    <!-- Step 2: OTP Verification -->
+    <div id="phoneStep2" class="space-y-4 hidden">
+      <div>
+        <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="phoneOtpInput">6-Digit SMS Code</label>
+        <input id="phoneOtpInput" class="glass-input w-full h-12 px-4 rounded-xl text-center text-lg font-mono tracking-widest text-ink-primary placeholder:text-ink-muted/60 focus:outline-none focus:ring-1 focus:ring-ember" placeholder="123456" maxlength="6" type="text">
       </div>
+      <button id="verifyOtpBtn" onclick="handleVerifyPhoneOtp()" class="w-full h-12 bg-gradient-to-r from-ember to-ember-light text-white text-sm font-bold uppercase tracking-wider rounded-xl shadow-ember-btn hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
+        Verify &amp; Sign In
+      </button>
+      <button onclick="resendPhoneOtp()" class="w-full text-center text-xs text-ink-muted hover:text-white py-1" type="button">Change Number / Resend</button>
     </div>
   </div>
-
-  <!-- BEGIN: Footer -->
-  <footer class="relative z-10 pb-8 pt-4 px-6 text-center" data-purpose="screen-footer">
-    <p class="text-xs text-ink-muted">
-      <span id="footerPrompt">Don't have an account?</span>
-      <button id="toggleAuthBtn" onclick="toggleAuthMode()" class="font-semibold text-ember hover:text-ember-light transition-colors ml-1 inline-flex items-center gap-0.5 cursor-pointer underline decoration-ember/40 hover:decoration-ember">
-        Sign up for free!
-      </button>
-    </p>
-    <!-- iOS Home Indicator Spacing Standard -->
-    <div class="mt-6 mx-auto w-32 h-1 bg-white/10 rounded-full"></div>
-  </footer>
-  <!-- END: Footer -->
-
 </div>
 
 <!-- JavaScript: Password Visibility & Auth Handlers -->
@@ -506,7 +495,10 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
         const res = await fetch(`${API_BASE}/api/config`);
         if (res.ok) {
           const cfg = await res.json();
-          if (cfg && cfg.firebase && cfg.firebase.projectId) config = cfg.firebase;
+          if (cfg && cfg.firebase && cfg.firebase.projectId) {
+            config = { ...DEFAULT_FIREBASE_CONFIG, ...cfg.firebase };
+            if (!config.apiKey) config.apiKey = DEFAULT_FIREBASE_CONFIG.apiKey;
+          }
         }
       } catch(e){}
       if (!config) config = DEFAULT_FIREBASE_CONFIG;
@@ -579,6 +571,10 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
     sendBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid #003731;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:6px;"></span> Sending SMS...`;
 
     try {
+      if (typeof firebase === 'undefined' || !firebase.auth) {
+        showToast('⚠️ Firebase auth service is loading. Please check your internet connection.');
+        return;
+      }
       if (!recaptchaVerifier) {
         recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
           size: 'invisible',
@@ -684,30 +680,7 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
     });
   }
 
-  // Toggle Confirm Password Visibility
-  const toggleConfirmBtn = document.getElementById('toggleConfirmPassword');
-  const confirmPasswordInput = document.getElementById('confirmPassword');
-  const confirmEyeIcon = document.getElementById('confirmEyeIcon');
 
-  if (toggleConfirmBtn && confirmPasswordInput) {
-    toggleConfirmBtn.addEventListener('click', () => {
-      const isPassword = confirmPasswordInput.getAttribute('type') === 'password';
-      confirmPasswordInput.setAttribute('type', isPassword ? 'text' : 'password');
-      
-      if (isPassword) {
-        confirmEyeIcon.innerHTML = `
-          <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-        `;
-        confirmEyeIcon.classList.add('text-ember');
-      } else {
-        confirmEyeIcon.innerHTML = `
-          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-        `;
-        confirmEyeIcon.classList.remove('text-ember');
-      }
-    });
-  }
 
   let loginUsernameTimer = null;
 
@@ -732,15 +705,21 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
   }
 
   async function checkLoginUsernameAvailability() {
+    // Only check username availability when creating an account, never during sign-in
+    if (authMode !== 'register') {
+      resetLoginUsernameFeedback();
+      return true;
+    }
+
     const inputEl = document.getElementById('username');
     const feedbackEl = document.getElementById('login-username-feedback');
     const iconEl = document.getElementById('login-username-icon');
-    if (!inputEl) return;
+    if (!inputEl) return false;
 
     const rawVal = inputEl.value.trim();
     if (!rawVal) {
       resetLoginUsernameFeedback();
-      return;
+      return false;
     }
 
     let normalizedUser = rawVal.toLowerCase();
@@ -775,7 +754,7 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
       const res = await fetch(`${API_BASE}/api/auth/check-username?username=${encodeURIComponent(normalizedUser)}`);
       const data = await res.json();
 
-      if (inputEl.value.trim().toLowerCase() !== rawVal.toLowerCase()) return;
+      if (inputEl.value.trim().toLowerCase() !== rawVal.toLowerCase() || authMode !== 'register') return false;
 
       if (data.available) {
         inputEl.style.borderColor = '#10b981';
@@ -812,6 +791,10 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
   }
 
   function handleLoginUsernameInput() {
+    if (authMode !== 'register') {
+      resetLoginUsernameFeedback();
+      return;
+    }
     clearTimeout(loginUsernameTimer);
     loginUsernameTimer = setTimeout(() => {
       checkLoginUsernameAvailability();
@@ -819,6 +802,10 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
   }
 
   function handleLoginUsernameBlur() {
+    if (authMode !== 'register') {
+      resetLoginUsernameFeedback();
+      return;
+    }
     clearTimeout(loginUsernameTimer);
     checkLoginUsernameAvailability();
   }
@@ -879,7 +866,7 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
 
   // Help modal
   function showHelpModal() {
-    alert("HabbitTracker Support:\n\n• Enter your username (3-20 lowercase letters, numbers, or underscores) and password.\n• Habits and streaks sync securely across devices when signed in.\n• Click 'Continue as Guest' to track habits offline on this device.");
+    alert("HabbitTracker Support:\n\n• Enter your username (3-20 lowercase letters, numbers, or underscores) and password.\n• Habits and streaks sync securely across devices when signed in.\n• You can also sign in instantly using Google or Phone SMS.");
   }
 
   // Forgot Password modal
@@ -917,7 +904,32 @@ iv id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hi
     try {
       const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json();
-      if (!res.ok) { showToast(`⚠️ ${data.error || 'Authentication failed.'}`); return; }
+      if (!res.ok) {
+        if (res.status === 409 && data.canRestore) {
+          const shouldRestore = confirm(`${data.error}\n\nWould you like to restore your account now?`);
+          if (shouldRestore) {
+            const restoreRes = await fetch(`${API_BASE}/api/user/restore`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username, password })
+            });
+            const restoreData = await restoreRes.json();
+            if (restoreRes.ok && restoreData.token) {
+              localStorage.setItem('habbittracker_token', restoreData.token);
+              localStorage.setItem('currentUser', restoreData.username || username);
+              localStorage.setItem('habbittracker_user', restoreData.username || username);
+              showToast('🎉 Account successfully restored! Redirecting...');
+              setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
+              return;
+            } else {
+              showToast(`⚠️ ${restoreData.error || 'Restore failed.'}`);
+              return;
+            }
+          }
+        }
+        showToast(`⚠️ ${data.error || 'Authentication failed.'}`);
+        return;
+      }
       if (data.token) {
         localStorage.setItem('habbittracker_token', data.token);
         localStorage.setItem('currentUser', data.username);

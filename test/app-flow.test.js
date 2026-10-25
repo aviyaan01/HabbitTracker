@@ -199,6 +199,16 @@ describe('Full App Flow Integration Tests', () => {
     const unauthedRes = await makeRequest('GET', '/api/users/search?q=flow');
     assert.strictEqual(unauthedRes.statusCode, 401, 'Unauthenticated search must return 401');
 
+    // A2: Invalid/expired token -> 401
+    const invalidTokenRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=flow',
+      null,
+      { Authorization: 'Bearer invalid_or_expired_token_123' }
+    );
+    assert.strictEqual(invalidTokenRes.statusCode, 401, 'Invalid session token must return 401');
+    assert.strictEqual(invalidTokenRes.data.code, 'UNAUTHORIZED');
+
     // B: Zod query validation (min 2, max 30 chars) -> 400
     const shortRes = await makeRequest(
       'GET',
@@ -208,6 +218,36 @@ describe('Full App Flow Integration Tests', () => {
     );
     assert.strictEqual(shortRes.statusCode, 400, 'Search query < 2 chars must return 400');
     assert.strictEqual(shortRes.data.code, 'VALIDATION_ERROR');
+
+    // Leading @ stripped before min-length check: @a -> length 1 -> 400
+    const atShortRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=@a',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(atShortRes.statusCode, 400, 'Search query @a (1 char post-strip) must return 400');
+    assert.strictEqual(atShortRes.data.code, 'VALIDATION_ERROR');
+
+    // Leading @ stripped: @ab -> length 2 -> 200
+    const atValidRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=@ab',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(atValidRes.statusCode, 200, 'Search query @ab must return 200');
+    assert.ok(Array.isArray(atValidRes.data.users));
+
+    // Whitespace trimmed: " ab " -> length 2 -> 200
+    const spacesValidRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=%20ab%20',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(spacesValidRes.statusCode, 200, 'Search query " ab " must return 200');
+    assert.ok(Array.isArray(spacesValidRes.data.users));
 
     const longRes = await makeRequest(
       'GET',
@@ -273,7 +313,10 @@ describe('Full App Flow Integration Tests', () => {
       assert.strictEqual(u.uid, null, 'Must return uid: null when user has no Firebase UID');
       assert.ok(['none', 'friends', 'request_sent', 'request_received'].includes(u.status), 'Must include valid status');
 
-      // Private fields must never leak
+      // Private fields and habit/streak data must never leak
+      assert.strictEqual(u.streak, undefined, 'Streak must never be returned');
+      assert.strictEqual(u.highestStreak, undefined, 'HighestStreak must never be returned');
+      assert.strictEqual(u.activity, undefined, 'Activity must never be returned');
       assert.strictEqual(u.email, undefined, 'Email must never be returned');
       assert.strictEqual(u.password, undefined, 'Password must never be returned');
       assert.strictEqual(u.passwordHash, undefined, 'PasswordHash must never be returned');

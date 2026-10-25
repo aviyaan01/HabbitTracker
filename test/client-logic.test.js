@@ -175,4 +175,56 @@ describe('Client Logic Verification: Toggle, Streak, Backup & Restore', () => {
     assert.deepStrictEqual(restored.dailyTasks, {}, 'Null dailyTasks must default to empty object');
     assert.strictEqual(restored.completions['2026-10-24'].valid_id_123, true);
   });
+
+  test('4. Friend Search UI Error Handling: Differentiates 401/UNAUTHORIZED and guest/offline tokens from network failures', () => {
+    function classifyFriendSearchError({ currentUser, token, err, res, data }) {
+      if (!currentUser || !token || token.startsWith('offline_') || token.includes('offline_')) {
+        return 'Please sign in or create an account to search for friends.';
+      }
+      if (res && (res.status === 401 || (data && (data.code === 'UNAUTHORIZED' || data.code === 'SESSION_EXPIRED')))) {
+        return 'Please sign in or create an account to search for friends.';
+      }
+      if (err) {
+        if (err.status === 401 || err.message === 'UNAUTHORIZED' || err.code === 'UNAUTHORIZED') {
+          return 'Please sign in or create an account to search for friends.';
+        }
+        return 'Could not reach server. Please check your connection.';
+      }
+      return null;
+    }
+
+    // Unauthenticated user
+    assert.strictEqual(
+      classifyFriendSearchError({ currentUser: null, token: null }),
+      'Please sign in or create an account to search for friends.'
+    );
+
+    // Guest / offline token
+    assert.strictEqual(
+      classifyFriendSearchError({ currentUser: 'guest_user', token: 'offline_12345' }),
+      'Please sign in or create an account to search for friends.'
+    );
+
+    // 401 response from server
+    assert.strictEqual(
+      classifyFriendSearchError({ currentUser: 'testuser', token: 'valid_session', res: { status: 401 }, data: { code: 'UNAUTHORIZED' } }),
+      'Please sign in or create an account to search for friends.'
+    );
+
+    // 401 / UNAUTHORIZED exception thrown by apiFetch
+    const authErr = new Error('UNAUTHORIZED');
+    authErr.status = 401;
+    authErr.code = 'UNAUTHORIZED';
+    assert.strictEqual(
+      classifyFriendSearchError({ currentUser: 'testuser', token: 'valid_session', err: authErr }),
+      'Please sign in or create an account to search for friends.'
+    );
+
+    // Real network failure (TypeError: Failed to fetch)
+    const netErr = new TypeError('Failed to fetch');
+    assert.strictEqual(
+      classifyFriendSearchError({ currentUser: 'testuser', token: 'valid_session', err: netErr }),
+      'Could not reach server. Please check your connection.'
+    );
+  });
 });

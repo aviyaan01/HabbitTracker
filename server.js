@@ -218,7 +218,8 @@ app.use(helmet({
         "https://www.gstatic.com",
         "https://accounts.google.com",
         "https://apis.google.com",
-        "https://cdn.jsdelivr.net"
+        "https://cdn.jsdelivr.net",
+        "https://cdn.tailwindcss.com"
       ],
       styleSrc: [
         "'self'",
@@ -783,9 +784,12 @@ function validateQuery(schema) {
 
 const UserSearchQuerySchema = z.object({
   q: z.string({ required_error: 'Query parameter q is required.' })
-    .trim()
-    .min(2, 'Search query must be between 2 and 30 characters.')
-    .max(30, 'Search query must be between 2 and 30 characters.')
+    .transform(val => val.replace(/^@/, '').trim())
+    .pipe(
+      z.string()
+        .min(2, 'Search query must be between 2 and 30 characters.')
+        .max(30, 'Search query must be between 2 and 30 characters.')
+    )
 });
 
 const RegisterInputSchema = z.object({

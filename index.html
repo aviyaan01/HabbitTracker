@@ -7811,11 +7811,12 @@
               syncStatus = 'offline';
               const err = new Error('UNAUTHORIZED');
               err.status = 401;
+              err.code = 'UNAUTHORIZED';
               throw err;
             }
             return res;
           } catch (err) {
-            if (err.status === 401 || err.message === 'UNAUTHORIZED') throw err;
+            if (err.status === 401 || err.message === 'UNAUTHORIZED' || err.code === 'UNAUTHORIZED') throw err;
             // ===== DEBUG LOGGING (TEMPORARY — remove after diagnosing network issue) =====
             console.error('[apiFetch ERROR]', {
               url,
@@ -12490,12 +12491,16 @@
               </div>
             `;
           } else if (friendSearchError) {
+            const isAuthErr = /sign in|session|account/i.test(friendSearchError);
             html += `
               <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);border-color:rgba(255,59,48,0.3);">
-                <div style="font-size:32px;margin-bottom:8px;">⚠️</div>
+                <div style="font-size:32px;margin-bottom:8px;">${isAuthErr ? '🔒' : '⚠️'}</div>
                 <div style="font-size:14px;font-weight:700;color:var(--danger);margin-bottom:6px;">${esc(friendSearchError)}</div>
-                <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Could not complete search. Please try again.</div>
-                <button type="button" class="btn btn-secondary" onclick="executeFriendSearch(friendSearchQuery)" style="font-size:12px;padding:7px 16px;">🔄 Try Again</button>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">${isAuthErr ? 'Sign in to search and connect with friends online.' : 'Could not complete search. Please try again.'}</div>
+                ${isAuthErr
+                  ? `<a href="login.html" class="btn btn-primary" style="font-size:12px;padding:7px 16px;text-decoration:none;display:inline-block;">🔑 Sign In</a>`
+                  : `<button type="button" class="btn btn-secondary" onclick="executeFriendSearch(friendSearchQuery)" style="font-size:12px;padding:7px 16px;">🔄 Try Again</button>`
+                }
               </div>
             `;
           } else if (friendSearchResults.length === 0) {
@@ -12752,7 +12757,11 @@
             return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">⏳ Searching registered users online...</div>`;
           }
           if (friendSearchError) {
-            return `<div style="text-align:center;padding:18px;color:var(--danger);font-size:13px;background:rgba(255,59,48,0.05);border-radius:10px;">⚠️ ${esc(friendSearchError)}</div>`;
+            const isAuthErr = /sign in|session|account/i.test(friendSearchError);
+            return `<div style="text-align:center;padding:18px;color:var(--danger);font-size:13px;background:rgba(255,59,48,0.05);border-radius:10px;">
+              ${isAuthErr ? '🔒' : '⚠️'} ${esc(friendSearchError)}
+              ${isAuthErr ? '<div style="margin-top:8px;"><a href="login.html" style="color:var(--ember);font-weight:700;text-decoration:none;font-size:12px;">Go to Login &rarr;</a></div>' : ''}
+            </div>`;
           }
           if (friendSearchQuery && friendSearchQuery.length >= 2 && friendSearchResults.length === 0) {
             return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">
@@ -12792,7 +12801,8 @@
             return;
           }
 
-          if (!currentUser) {
+          const token = getAuthToken();
+          if (!currentUser || !token || token.startsWith('offline_') || token.includes('offline_')) {
             friendSearchResults = [];
             isSearchingFriends = false;
             friendSearchError = 'Please sign in or create an account to search for friends.';
@@ -12816,19 +12826,19 @@
               friendSearchError = null;
             } else {
               friendSearchResults = [];
-              friendSearchError = data.error || 'Failed to search users. Please try again.';
+              if (res.status === 401 || (data && (data.code === 'UNAUTHORIZED' || data.code === 'SESSION_EXPIRED'))) {
+                friendSearchError = 'Please sign in or create an account to search for friends.';
+              } else {
+                friendSearchError = data.error || 'Failed to search users. Please try again.';
+              }
             }
           } catch (err) {
             friendSearchResults = [];
-            friendSearchError = 'Could not reach server. Please check your connection.';
-            // ===== DEBUG LOGGING (TEMPORARY) =====
-            console.error('[FriendSearch ERROR] fetch to', `${API_BASE}/api/users/search?q=${cleanQ}`, 'failed:', {
-              errorName: err.name,
-              errorMessage: err.message,
-              onLine: navigator.onLine,
-              protocol: window.location.protocol
-            });
-            // =====================================
+            if (err.status === 401 || err.message === 'UNAUTHORIZED' || err.code === 'UNAUTHORIZED') {
+              friendSearchError = 'Please sign in or create an account to search for friends.';
+            } else {
+              friendSearchError = 'Could not reach server. Please check your connection.';
+            }
           } finally {
             isSearchingFriends = false;
             updateInlineSearchResults();
@@ -13329,8 +13339,6 @@
             actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="handleAddFriend(this, '${esc(user.username)}')"><span>+ Add Friend</span></button>`;
           }
 
-          const streakBadge = user.highestStreak ? `<span style="font-size:11.5px;color:var(--ember);font-weight:700;display:inline-flex;align-items:center;gap:3px;">🔥 ${user.highestStreak}d streak</span>` : '';
-
           return `
       <div class="friend-card">
         <div class="friend-card-header">
@@ -13353,7 +13361,6 @@
             <span>Active Partner</span>
             `}
           </div>
-          ${streakBadge}
         </div>
 
         <div style="display:flex;justify-content:flex-end;">
