@@ -640,4 +640,58 @@ describe('Firestore Security Rules Unit Tests', () => {
     }));
     await assertFails(userDb.collection('messages').doc('alice:bob').delete());
   });
+
+  // ----------------------------------------------------------------
+  // 16. Reserved and system usernames cannot be registered by clients
+  // ----------------------------------------------------------------
+  test('16. Reserved and system usernames cannot be created by phone clients directly', async () => {
+    const phoneUid = 'phone_auth_user_123';
+    const phoneDb = testEnv.authenticatedContext(phoneUid, {
+      phone_number: '+15551234567',
+      firebase: { sign_in_provider: 'phone' }
+    }).firestore();
+
+    const reservedNames = [
+      'system', 'admin', 'administrator', 'support', 'root',
+      'habbittracker', 'help', 'api', 'official', 'null',
+      'undefined', 'anonymous', 'habit_coach', 'alex_runner',
+      'sarah_zen', 'david_focus', 'emma_reader', 'habbittracker_team'
+    ];
+
+    // 1. Every exact reserved username must be DENIED creation
+    for (const reserved of reservedNames) {
+      await assertFails(
+        phoneDb.collection('users').doc(reserved).set({
+          uid: phoneUid,
+          username: reserved,
+          fullName: `Reserved ${reserved}`,
+          createdAt: new Date().toISOString()
+        })
+      );
+    }
+
+    // 2. Other-case variants must also be DENIED creation
+    const caseVariants = ['Admin', 'ADMIN', 'Support', 'SUPPORT', 'Root', 'ROOT', 'SYSTEM', 'System', 'Habbittracker', 'HABBITTRACKER'];
+    for (const variant of caseVariants) {
+      await assertFails(
+        phoneDb.collection('users').doc(variant).set({
+          uid: phoneUid,
+          username: variant,
+          fullName: `Variant ${variant}`,
+          createdAt: new Date().toISOString()
+        })
+      );
+    }
+
+    // 3. Normal, non-reserved username CAN still be created with matching uid
+    await assertSucceeds(
+      phoneDb.collection('users').doc('phone_valid_user').set({
+        uid: phoneUid,
+        username: 'phone_valid_user',
+        fullName: 'Valid Phone User',
+        createdAt: new Date().toISOString()
+      })
+    );
+  });
 });
+

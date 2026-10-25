@@ -716,12 +716,21 @@ function aiCoachRateLimiter(req, res, next) {
 // Whitelist of valid nudge emojis (strictly blocks content injection or bloated payloads)
 const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '🌟', '🚀'];
 
-// System accounts (coaches, community bots, demo partners) that cannot be logged into or hijacked
+// NOTE: Must be kept in sync with firestore.rules isReservedUsername()
+// System and reserved accounts that cannot be registered, logged into, or hijacked
 const SYSTEM_ACCOUNTS = new Set([
   'system',
   'admin',
+  'administrator',
   'support',
   'root',
+  'habbittracker',
+  'help',
+  'api',
+  'official',
+  'null',
+  'undefined',
+  'anonymous',
   'habit_coach',
   'alex_runner',
   'sarah_zen',
@@ -737,6 +746,8 @@ function isSystemAccount(username, userObj = null) {
   if (userObj && (userObj.isSystemAccount || userObj.role === 'system')) return true;
   return false;
 }
+
+const isReservedUsername = isSystemAccount;
 
 // =============================================
 // INPUT VALIDATION ENGINE (Zod)
@@ -1768,8 +1779,7 @@ async function verifySyncIdentityProof(req, existingUser) {
       if (decoded && decoded.uid) {
         if (existingUser) {
           const emailMatch = decoded.email && existingUser.email && (decoded.email.toLowerCase() === existingUser.email.toLowerCase());
-          const existingUid = existingUser.firebaseUid || existingUser.uid || null;
-          const uidMatch = existingUid && (existingUid === decoded.uid);
+          const uidMatch = existingUser.firebaseUid && (existingUser.firebaseUid === decoded.uid);
           if (!emailMatch && !uidMatch) {
             return { verified: false, error: 'Firebase identity proof does not match existing account credentials.' };
           }

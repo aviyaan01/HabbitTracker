@@ -24,6 +24,17 @@ service cloud.firestore {
       return name is string && name.size() >= 3 && name.size() <= 30;
     }
 
+    // NOTE: Must be kept in sync with SYSTEM_ACCOUNTS in server.js
+    function isReservedUsername(name) {
+      let reserved = [
+        'system', 'admin', 'administrator', 'support', 'root',
+        'habbittracker', 'help', 'api', 'official', 'null',
+        'undefined', 'anonymous', 'habit_coach', 'alex_runner',
+        'sarah_zen', 'david_focus', 'emma_reader', 'habbittracker_team'
+      ];
+      return (name is string) && (name.lower() in reserved);
+    }
+
     // isSafeString: safe for fields that may be absent on the document.
     // Always pass request.resource.data.get('field', null) — never .field directly.
     function isSafeString(val, maxLen) {
@@ -90,7 +101,10 @@ service cloud.firestore {
 
       // Owner creates their own profile document.
       // Doc must carry uid == auth.uid; privileged fields banned.
+      // Reserved and system usernames cannot be registered by clients.
       allow create: if isOwner(userId)
+        && !isReservedUsername(userId)
+        && (!request.resource.data.keys().hasAny(['username']) || !isReservedUsername(request.resource.data.username))
         && (request.auth.uid == userId ||
             (request.resource.data.keys().hasAny(['uid']) &&
              request.resource.data.uid == request.auth.uid))

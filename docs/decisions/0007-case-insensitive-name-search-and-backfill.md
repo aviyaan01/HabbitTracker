@@ -46,10 +46,10 @@ In Decision 0006, friend search semantics were aligned between local JSON develo
   - **Partial Query Rejection**: Any partial email or query without `@` (e.g. `exam` or `example.person@mail`) does NOT query or match via the email branch, preventing partial email enumeration.
   - **Zero Privacy Leakage**: The search API response never returns or projects the `email` field.
 
-### 5. Phone-Auth / Client SDK Direct Write Gap & Self-Healing Sync
-- **Identified Limitation**: When users authenticate via Firebase Phone Auth (`login.html:518` `syncUserToFirestore`) or sync offline client data (`index.html:7634` `firestoreSyncUserData`), client SDK `.set()` calls update `users/{uid}` directly without `fullNameLower`.
-- **Self-Healing on Server Sync**: In `POST /api/auth/sync-offline-account` ([server.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/server.js)), after `verifySyncIdentityProof` cryptographically succeeds, the server checks if `existingUser.fullNameLower` is missing or differs from the normalized `fullName`. If mismatched or missing, it writes the corrected value through `dbAdapter.saveUser()`, immediately repairing the document and reusing the core normalization logic.
-- **Strict Guardrails**: Self-healing only executes on verified, authenticated requests; unauthenticated or forged requests are rejected with 401 and never modify stored documents.
+### 5. Phone-Auth Direct Write Gap & Reversion of `uid`-Trust
+- **Security Audit & Reversion**: During security review, an attempt to trust `existingUser.uid` in `verifySyncIdentityProof` was reverted. Trusting `uid` as identity proof created an account pre-hijacking vector, allowing an attacker to pre-create arbitrary `users/{username}` documents via client SDK and claim server sessions via sync. Identity proof strictly checks `existingUser.firebaseUid`.
+- **Normalization for Phone Users**: Because direct client-created phone documents lack `firebaseUid`, they do not sync through `/api/auth/sync-offline-account` using token proof. Instead, phone-created documents receive `fullNameLower` via `scripts/backfill-fullname-lower.js` (which is idempotent and safe to re-run at any time).
+- **Architectural Recommendation**: The proper long-term fix for phone authentication is moving phone sign-up from direct client Firestore SDK writes to a server-controlled endpoint (e.g. `POST /api/auth/phone-login`) using the Firebase Admin SDK, ensuring server-side validation, reserved-name enforcement, and atomic setting of `firebaseUid` and `fullNameLower`.
 
 ### 6. Idempotent Batched Backfill Script
 - Added [scripts/backfill-fullname-lower.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/scripts/backfill-fullname-lower.js):

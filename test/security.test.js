@@ -151,6 +151,49 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       }
     });
 
+    test('(i-b) Token whose uid equals document uid field (no firebaseUid, no email match) is DENIED and does NOT produce a session', async () => {
+      const { getApps } = require('firebase-admin/app');
+      const { getAuth } = require('firebase-admin/auth');
+      const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+      assert.ok(fbAuth, 'Firebase Admin Auth must be available');
+
+      const origVerify = fbAuth.verifyIdToken;
+      try {
+        const testUser = 'user_match_uid';
+        const matchingUid = 'matching_client_uid_123';
+        await dbAdapter.saveUser(testUser, {
+          username: testUser,
+          fullName: 'Matching Uid Only',
+          uid: matchingUid,
+          // note: strictly NO firebaseUid, NO email
+          createdAt: new Date().toISOString()
+        });
+
+        fbAuth.verifyIdToken = async (token) => {
+          if (token === 'valid_matching_token') {
+            return { uid: matchingUid };
+          }
+          throw new Error('Invalid token');
+        };
+
+        const res = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: testUser,
+            idToken: 'valid_matching_token'
+          })
+        });
+
+        assert.strictEqual(res.status, 401, 'Must reject with 401 when user has only uid (no firebaseUid)');
+        const data = await res.json();
+        assert.match(data.error, /does not match existing account credentials/i);
+        assert.strictEqual(data.token, undefined, 'Must not issue a session token');
+      } finally {
+        fbAuth.verifyIdToken = origVerify;
+      }
+    });
+
     test('(ii) Wrong or missing proof cannot sync', async () => {
       const testUser = 'proof_test_user';
       const bcrypt = require('bcryptjs');
