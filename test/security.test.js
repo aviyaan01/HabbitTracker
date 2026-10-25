@@ -108,6 +108,144 @@ describe('Habit Tracker Security Audit Test Suite', () => {
 
       assert.strictEqual(res.status, 401, 'Must reject with 401 on unverified Firebase token');
     });
+
+    test('(i) Valid Firebase ID token of user B cannot sync into user A account when A has only uid', async () => {
+      const { getApps } = require('firebase-admin/app');
+      const { getAuth } = require('firebase-admin/auth');
+      const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+      assert.ok(fbAuth, 'Firebase Admin Auth must be available');
+
+      const origVerify = fbAuth.verifyIdToken;
+      try {
+        const victimUser = 'victim_uid_only';
+        await dbAdapter.saveUser(victimUser, {
+          username: victimUser,
+          fullName: 'Victim Uid Only',
+          uid: 'target_uid_A',
+          plan: 'pro',
+          createdAt: new Date().toISOString()
+        });
+
+        // Attacker B presents a valid Firebase ID token with decoded.uid = 'attacker_uid_B'
+        fbAuth.verifyIdToken = async (token) => {
+          if (token === 'valid_token_attacker_B') {
+            return { uid: 'attacker_uid_B', email: 'attacker@example.com' };
+          }
+          throw new Error('Invalid token');
+        };
+
+        const res = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: victimUser,
+            idToken: 'valid_token_attacker_B'
+          })
+        });
+
+        assert.strictEqual(res.status, 401, 'Must reject sync when token uid does not match stored uid');
+        const data = await res.json();
+        assert.match(data.error, /does not match existing account credentials/i);
+      } finally {
+        fbAuth.verifyIdToken = origVerify;
+      }
+    });
+
+    test('(ii) Wrong or missing proof cannot sync', async () => {
+      const testUser = 'proof_test_user';
+      const bcrypt = require('bcryptjs');
+      await dbAdapter.saveUser(testUser, {
+        username: testUser,
+        fullName: 'Proof Test User',
+        password: await bcrypt.hash('CorrectPass123!', 10),
+        createdAt: new Date().toISOString()
+      });
+
+      // 1. Missing proof entirely
+      const resNoProof = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: testUser })
+      });
+      assert.strictEqual(resNoProof.status, 401, 'Missing proof must return 401');
+
+      // 2. Wrong password
+      const resWrongPass = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: testUser, password: 'WrongPass!' })
+      });
+      assert.strictEqual(resWrongPass.status, 401, 'Wrong password must return 401');
+    });
+
+    test('(iii) Soft-deleted account cannot be claimed through sync (returns 409)', async () => {
+      const delUser = 'sync_del_user';
+      const bcrypt = require('bcryptjs');
+      const pass = 'DeletedPass123!';
+      await dbAdapter.saveUser(delUser, {
+        username: delUser,
+        fullName: 'Deleted Account',
+        password: await bcrypt.hash(pass, 10),
+        isDeleted: true,
+        deleted_at: new Date().toISOString(),
+        createdAt: new Date().toISOString()
+      });
+
+      // Attempt sync even with correct password proof
+      const res = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: delUser, password: pass })
+      });
+      assert.strictEqual(res.status, 409, 'Must return 409 on soft-deleted account sync attempt');
+      const data = await res.json();
+      assert.strictEqual(data.code, 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY');
+    });
+
+    test('(iv) Healing of fullNameLower only happens after proof succeeds and changes no other field', async () => {
+      const healUser = 'heal_check_user';
+      const bcrypt = require('bcryptjs');
+      const pass = 'HealPass123!';
+      await dbAdapter.saveUser(healUser, {
+        username: healUser,
+        fullName: 'Initial Full Name',
+        password: await bcrypt.hash(pass, 10),
+        plan: 'pro',
+        photo: 'https://example.com/original.jpg',
+        basic_habit_names: ['Habit 1', 'Habit 2'],
+        createdAt: new Date().toISOString()
+      });
+
+      // Artificially corrupt fullNameLower
+      const stored = dbAdapter.memoryCache.users.get(healUser);
+      stored.fullNameLower = 'wrong corrupted lower';
+
+      // 1. Failed proof attempt does NOT heal or change anything
+      const badRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: healUser, password: 'BadPassword!' })
+      });
+      assert.strictEqual(badRes.status, 401);
+      assert.strictEqual(stored.fullNameLower, 'wrong corrupted lower', 'Failed proof must not heal fullNameLower');
+
+      // 2. Successful proof attempt heals fullNameLower and preserves other fields
+      const goodRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: healUser,
+          password: pass,
+          fullName: 'Initial Full Name'
+        })
+      });
+      assert.strictEqual(goodRes.status, 200);
+
+      const healed = await dbAdapter.getUser(healUser);
+      assert.strictEqual(healed.fullNameLower, 'initial full name', 'fullNameLower must be healed');
+      assert.strictEqual(healed.plan, 'pro', 'plan must remain untouched');
+      assert.deepStrictEqual(healed.basic_habit_names, ['Habit 1', 'Habit 2'], 'habits must remain untouched');
+    });
   });
 
   // =================================================================

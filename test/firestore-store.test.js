@@ -1039,6 +1039,27 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     });
     assert.strictEqual(badSyncRes.statusCode, 401);
 
+    const noProofSyncRes = await makeRequest('POST', '/api/auth/sync-offline-account', {
+      username: phoneUname
+    });
+    assert.strictEqual(noProofSyncRes.statusCode, 401, 'Sync without proof must return 401');
+
+    const delSyncUname = `del_${pfxShort}_u`;
+    await db.firestore.collection('users').doc(delSyncUname).set({
+      username: delSyncUname,
+      fullName: 'Deleted Guy',
+      fullNameLower: 'deleted guy',
+      isDeleted: true,
+      deleted_at: new Date().toISOString(),
+      createdAt: new Date().toISOString()
+    });
+
+    const delSyncRes = await makeRequest('POST', '/api/auth/sync-offline-account', {
+      username: delSyncUname,
+      password: 'somePassword123'
+    });
+    assert.strictEqual(delSyncRes.statusCode, 409, 'Soft-deleted account sync must return 409');
+
     const unauthDoc = await db.firestore.collection('users').doc(unauthUname).get();
     assert.strictEqual(unauthDoc.data().fullNameLower, undefined);
   });
