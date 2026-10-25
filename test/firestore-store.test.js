@@ -824,4 +824,90 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
       'Mutual friend must retain link to non-expired account'
     );
   });
+
+  // 9. FRIEND FIND SEARCH PARITY & LIMIT BUFFERING
+  test('9. Firestore: Friend search supports prefix matching, excludes soft-deleted/self/system, and buffers queryLimit', async () => {
+    const pfx = `ff_${Date.now().toString(36)}_`;
+    const aliceUname = `${pfx}alice_smith`;
+    const bobUname = `${pfx}bob_underscore`;
+    const carolUname = `${pfx}carol_upper`;
+    const delUname = `${pfx}deleted_user`;
+    const searcherUname = `${pfx}searcher`;
+
+    // Seed users in Firestore
+    await db.firestore.collection('users').doc(aliceUname).set({
+      username: aliceUname,
+      fullName: 'Alice Smith',
+      email: `${aliceUname}@example.com`,
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('users').doc(bobUname).set({
+      username: bobUname,
+      fullName: 'Bob Underscore',
+      email: `${bobUname}@example.com`,
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('users').doc(carolUname).set({
+      username: carolUname,
+      fullName: 'CAROL Jones',
+      email: `${carolUname}@example.com`,
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('users').doc(delUname).set({
+      username: delUname,
+      fullName: 'Deleted User',
+      email: `${delUname}@example.com`,
+      isDeleted: true,
+      deleted_at: new Date().toISOString(),
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('users').doc(searcherUname).set({
+      username: searcherUname,
+      fullName: 'Searcher User',
+      email: `${searcherUname}@example.com`,
+      createdAt: new Date().toISOString()
+    });
+
+    const searcherToken = await db.createSession(searcherUname, 24);
+
+    // 1. Prefix matches alice_smith
+    const q1 = await makeRequest('GET', `/api/users/search?q=${pfx}alice`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q1.statusCode, 200);
+    assert.ok(q1.data.users.some(u => u.username === aliceUname), 'Must find alice by prefix');
+
+    // 2. Non-prefix word does not match
+    const q2 = await makeRequest('GET', `/api/users/search?q=smith`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q2.statusCode, 200);
+    assert.strictEqual(q2.data.users.some(u => u.username === aliceUname), false, 'Non-prefix word smith must not match');
+
+    // 3. Non-prefix word does not match
+    const q3 = await makeRequest('GET', `/api/users/search?q=underscore`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q3.statusCode, 200);
+    assert.strictEqual(q3.data.users.some(u => u.username === bobUname), false, 'Non-prefix word underscore must not match');
+
+    // 4. Uppercase input query is normalized and matches prefix
+    const q4 = await makeRequest('GET', `/api/users/search?q=${pfx.toUpperCase()}ALICE`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q4.statusCode, 200);
+    assert.ok(q4.data.users.some(u => u.username === aliceUname), 'Uppercase prefix query must match');
+
+    // 5. Full name with space "Alice smith" does not match "Alice Smith" (ASCII range)
+    const q5 = await makeRequest('GET', `/api/users/search?q=Alice+smith`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q5.statusCode, 200);
+    assert.strictEqual(q5.data.users.some(u => u.username === aliceUname), false, 'Case mismatch in full name must not match');
+
+    // 6. Lowercase of uppercase fullName "carol" does not match "CAROL Jones"
+    const q6 = await makeRequest('GET', `/api/users/search?q=carol`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q6.statusCode, 200);
+    assert.strictEqual(q6.data.users.some(u => u.username === carolUname), false, 'Lowercase query must not match uppercase fullName CAROL');
+
+    // 7. Soft-deleted user is excluded
+    const q7 = await makeRequest('GET', `/api/users/search?q=${pfx}deleted`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q7.statusCode, 200);
+    assert.strictEqual(q7.data.users.some(u => u.username === delUname), false, 'Soft-deleted user must be excluded');
+
+    // 8. Self is excluded
+    const q8 = await makeRequest('GET', `/api/users/search?q=${searcherUname}`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q8.statusCode, 200);
+    assert.strictEqual(q8.data.users.some(u => u.username === searcherUname), false, 'Self must be excluded from search results');
+  });
 });

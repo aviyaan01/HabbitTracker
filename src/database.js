@@ -1395,13 +1395,15 @@ class DatabaseAdapter {
     if (this.mode === 'firestore') {
       const queries = [];
       const endQ = q + '\uf8ff';
+      // Buffer query limit slightly so excluded accounts (self, soft-deleted, system) do not starve the results below maxResults
+      const queryLimit = Math.min(maxResults + 10, 30);
 
       // 1. Username prefix range query
       queries.push(
         this.firestore.collection('users')
           .where('username', '>=', q)
           .where('username', '<=', endQ)
-          .limit(maxResults)
+          .limit(queryLimit)
           .get()
       );
 
@@ -1410,7 +1412,7 @@ class DatabaseAdapter {
         queries.push(
           this.firestore.collection('users')
             .where('email', '==', q)
-            .limit(maxResults)
+            .limit(queryLimit)
             .get()
         );
       } else {
@@ -1418,7 +1420,7 @@ class DatabaseAdapter {
           this.firestore.collection('users')
             .where('email', '>=', q)
             .where('email', '<=', endQ)
-            .limit(maxResults)
+            .limit(queryLimit)
             .get()
         );
       }
@@ -1429,7 +1431,7 @@ class DatabaseAdapter {
         this.firestore.collection('users')
           .where('fullName', '>=', capQ)
           .where('fullName', '<=', capQ + '\uf8ff')
-          .limit(maxResults)
+          .limit(queryLimit)
           .get()
       );
       if (capQ !== q) {
@@ -1437,7 +1439,7 @@ class DatabaseAdapter {
           this.firestore.collection('users')
             .where('fullName', '>=', q)
             .where('fullName', '<=', endQ)
-            .limit(maxResults)
+            .limit(queryLimit)
             .get()
         );
       }
@@ -1475,13 +1477,15 @@ class DatabaseAdapter {
     }
 
     let count = 0;
+    const capQ = q.charAt(0).toUpperCase() + q.slice(1);
+
     for (const [key, uObj] of this.memoryCache.users.entries()) {
       const mapKey = (key || '').toLowerCase().trim();
       const objUsername = (uObj.username || '').toLowerCase().trim();
       const uname = objUsername || mapKey;
       const email = (uObj.email || '').toLowerCase().trim();
       const emailPrefix = email ? email.split('@')[0] : '';
-      const fullName = (uObj.fullName || '').toLowerCase().trim();
+      const rawFullName = uObj.fullName || '';
 
       if (uname === curr || mapKey === curr || (emailPrefix && emailPrefix === curr)) continue;
       if (uObj.isDeleted || uObj.deleted_at) continue;
@@ -1491,10 +1495,11 @@ class DatabaseAdapter {
       const effectiveKey = effectiveUsername.toLowerCase();
       if (seenUsernames.has(effectiveKey)) continue;
 
-      const matchMapKey = mapKey.includes(q);
-      const matchUsername = objUsername && objUsername.includes(q);
-      const matchFullName = fullName && fullName.includes(q);
-      const matchEmail = email === q || emailPrefix === q || (q.length >= 3 && emailPrefix.includes(q));
+      // Prefix range matching identical to Firestore mode (no substring / contains matching)
+      const matchMapKey = mapKey.startsWith(q);
+      const matchUsername = objUsername ? objUsername.startsWith(q) : false;
+      const matchFullName = rawFullName.startsWith(capQ) || (capQ !== q && rawFullName.startsWith(q));
+      const matchEmail = q.includes('@') ? email === q : email.startsWith(q);
 
       if (matchMapKey || matchUsername || matchFullName || matchEmail) {
         seenUsernames.add(effectiveKey);

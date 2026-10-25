@@ -1903,6 +1903,127 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.strictEqual(errorPassedToNext.message, 'Explosion');
     });
   });
+
+  // =================================================================
+  // 13. FRIEND FIND & SEARCH CONSISTENCY (LOCAL & PRODUCTION PARITY)
+  // =================================================================
+  describe('Step 13: Friend Find & Search Consistency (Local & Production Parity)', () => {
+    const pfx = `sec_ff_${Date.now().toString(36)}_`;
+    const aliceUname = `${pfx}alice_smith`;
+    const bobUname = `${pfx}bob_underscore`;
+    const carolUname = `${pfx}carol_upper`;
+    const delUname = `${pfx}deleted_user`;
+    const searcherUname = `${pfx}searcher`;
+    let searcherToken;
+
+    before(async () => {
+      await dbAdapter.saveUser(aliceUname, {
+        username: aliceUname,
+        fullName: 'Alice Smith',
+        email: `${aliceUname}@example.com`,
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(bobUname, {
+        username: bobUname,
+        fullName: 'Bob Underscore',
+        email: `${bobUname}@example.com`,
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(carolUname, {
+        username: carolUname,
+        fullName: 'CAROL Jones',
+        email: `${carolUname}@example.com`,
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(delUname, {
+        username: delUname,
+        fullName: 'Deleted User',
+        email: `${delUname}@example.com`,
+        isDeleted: true,
+        deleted_at: new Date().toISOString(),
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(searcherUname, {
+        username: searcherUname,
+        fullName: 'Searcher User',
+        email: `${searcherUname}@example.com`,
+        createdAt: new Date().toISOString()
+      });
+      searcherToken = await dbAdapter.createSession(searcherUname, 24);
+    });
+
+    test('1. Prefix matches username', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=${pfx}alice`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.ok(data.users.some(u => u.username === aliceUname));
+    });
+
+    test('2. Non-prefix word does not match username', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=smith`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === aliceUname), false);
+    });
+
+    test('3. Non-prefix word does not match underscore name', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=underscore`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === bobUname), false);
+    });
+
+    test('4. Uppercase query is normalized and matches prefix', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=${pfx.toUpperCase()}ALICE`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.ok(data.users.some(u => u.username === aliceUname));
+    });
+
+    test('5. Full name with lowercase second word does not match (prefix case parity)', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=Alice+smith`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === aliceUname), false);
+    });
+
+    test('6. Lowercase query does not match uppercase fullName CAROL', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=carol`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === carolUname), false);
+    });
+
+    test('7. Soft-deleted user is excluded from search results', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=${pfx}deleted`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === delUname), false);
+    });
+
+    test('8. Self is excluded from search results', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=${searcherUname}`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === searcherUname), false);
+    });
+  });
 });
 
 

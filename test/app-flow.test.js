@@ -272,16 +272,27 @@ describe('Full App Flow Integration Tests', () => {
     assert.strictEqual(foundByUname.fullName, 'Flow User Two');
     assert.strictEqual(foundByUname.status, 'none');
 
-    // D: Search finds known user by full name substring
+    // D: Search finds known user by full name prefix (non-prefix substring unsupported)
     const nameSearchRes = await makeRequest(
       'GET',
-      '/api/users/search?q=User+Two',
+      '/api/users/search?q=Flow',
       null,
       { Authorization: `Bearer ${user1Token}` }
     );
     assert.strictEqual(nameSearchRes.statusCode, 200);
     const foundByName = nameSearchRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
-    assert.ok(foundByName, 'Must find User 2 by full name substring');
+    assert.ok(foundByName, 'Must find User 2 by full name prefix');
+
+    // Non-prefix substring does not match (prefix only)
+    const nonPrefixRes = await makeRequest(
+      'GET',
+      '/api/users/search?q=User+Two',
+      null,
+      { Authorization: `Bearer ${user1Token}` }
+    );
+    assert.strictEqual(nonPrefixRes.statusCode, 200);
+    const notFoundSub = nonPrefixRes.data.users.find(u => u.username.toLowerCase() === user2.toLowerCase());
+    assert.strictEqual(notFoundSub, undefined, 'Must not match non-prefix word substring');
 
     // E: Search finds known user by exact username
     const exactUsernameSearch = await makeRequest(

@@ -7215,7 +7215,7 @@
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Type username, name, or exact email..." oninput="handleFriendSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();executeFriendSearchFromInput();}" enterkeyhint="search" autocomplete="off" autocapitalize="none">
+            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Search by username (starts with) or exact email..." oninput="handleFriendSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();executeFriendSearchFromInput();}" enterkeyhint="search" autocomplete="off" autocapitalize="none">
             <button type="button" id="friend-search-clear-btn" onclick="clearFriendSearchModalInput();" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;width:24px;height:24px;align-items:center;justify-content:center;">✕</button>
           </div>
           <button type="submit" class="btn btn-primary" style="padding:0 18px;border-radius:var(--radius-xl);font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap;height:46px;">
@@ -12478,7 +12478,7 @@
               <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);font-size:13.5px;">
                 <div style="font-size:32px;margin-bottom:8px;">💡</div>
                 <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">Type at least 2 characters</div>
-                <div style="font-size:12px;color:var(--muted);">Enter a username, name, or exact email to search.</div>
+                <div style="font-size:12px;color:var(--muted);">Enter a username (starts with) or exact email to search.</div>
               </div>
             `;
           } else if (isSearchingFriends) {
@@ -12508,7 +12508,7 @@
               <div class="card" style="padding:28px 20px;text-align:center;color:var(--muted);font-size:13.5px;">
                 <div style="font-size:32px;margin-bottom:8px;">🔍</div>
                 <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">No users found matching "<b>${esc(friendSearchQuery)}</b>"</div>
-                <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Check for any spelling mistakes, or make sure your friend has registered an account online.<br>You can also share your username with them:</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Check for spelling, make sure the query starts with their username, or search by exact email.<br>You can also share your username with them:</div>
                 ${currentUser ? `<button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:8px 16px;border-radius:10px;">📋 Copy My Username (@${esc(currentUser)})</button>` : ''}
               </div>
             `;
@@ -12708,7 +12708,7 @@
           if (typeof val === 'string') friendSearchQuery = val.trim();
           if (friendSearchDebounceTimer) clearTimeout(friendSearchDebounceTimer);
           if (!friendSearchQuery) {
-            showToast('Please type a username, name, or exact email to search.');
+            showToast('Please type a username (starts with) or exact email to search.');
             return;
           }
           if (friendSearchQuery.length < 2) {
@@ -12766,7 +12766,7 @@
           if (friendSearchQuery && friendSearchQuery.length >= 2 && friendSearchResults.length === 0) {
             return `<div style="text-align:center;padding:18px;color:var(--muted);font-size:13px;background:rgba(255,255,255,0.02);border-radius:10px;">
               🔍 No registered users found matching "<b>${esc(friendSearchQuery)}</b>".<br>
-              <span style="font-size:11.5px;color:var(--muted);opacity:0.8;">Make sure your friend has registered an account online.</span>
+              <span style="font-size:11.5px;color:var(--muted);opacity:0.8;">Make sure query starts with their username, or search by exact email.</span>
             </div>`;
           }
           if (friendSearchResults.length > 0) {
@@ -12781,7 +12781,7 @@
                 </div>
               </div>`;
           }
-          return `<div style="font-size:12px;color:var(--muted);padding:4px 0;">💡 Search by username, full name, or exact email to find and connect with friends anywhere online.</div>`;
+          return `<div style="font-size:12px;color:var(--muted);padding:4px 0;">💡 Search by username (starts with) or exact email to find and connect with friends online.</div>`;
         }
 
         function handleFriendSearchInput(val) {
@@ -13176,10 +13176,10 @@
             <div style="position:relative;flex:1;">
               <input 
                 id="inline-friend-search-input" 
-                aria-label="Search friends by username, name, or email"
+                aria-label="Search friends by username or email"
                 type="text" 
                 value="${esc(friendSearchQuery)}"
-                placeholder="Search friends by username, name, or email..." 
+                placeholder="Search by username (starts with) or exact email..." 
                 oninput="handleInlineFriendSearchInput(this.value)"
                 onkeydown="if(event.key==='Enter') executeInlineFriendSearch(this.value)"
                 style="width:100%;padding:10px 36px 10px 14px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-lg);color:var(--ink);font-size:13.5px;"
