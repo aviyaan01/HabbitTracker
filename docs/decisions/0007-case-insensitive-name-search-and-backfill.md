@@ -40,13 +40,24 @@ In Decision 0006, friend search semantics were aligned between local JSON develo
   - In local JSON mode, matches `fnLower.startsWith(q)`.
 - **Zero Privacy Leakage**: The public search response mapping in [server.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/server.js) continues to project only `{ username, fullName, photo, uid, status }`. The internal `fullNameLower` field is never exposed in API responses.
 
-### 4. Idempotent Batched Backfill Script
+### 4. Email Search Strict Exact-Match Normalization
+- Audited and hardened email search matching in `searchUsers()` ([src/database.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/src/database.js)):
+  - **Equality Only**: The email query branch is strictly triggered only when the query contains an `@` character (`q.includes('@')`), executing an exact equality check (`where('email', '==', q)` in Firestore, `email === q` in local memory).
+  - **Partial Query Rejection**: Any partial email or query without `@` (e.g. `exam` or `example.person@mail`) does NOT query or match via the email branch, preventing partial email enumeration.
+  - **Zero Privacy Leakage**: The search API response never returns or projects the `email` field.
+
+### 5. Phone-Auth / Client SDK Direct Write Gap & Self-Healing Sync
+- **Identified Limitation**: When users authenticate via Firebase Phone Auth (`login.html:518` `syncUserToFirestore`) or sync offline client data (`index.html:7634` `firestoreSyncUserData`), client SDK `.set()` calls update `users/{uid}` directly without `fullNameLower`.
+- **Self-Healing on Server Sync**: In `POST /api/auth/sync-offline-account` ([server.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/server.js)), after `verifySyncIdentityProof` cryptographically succeeds, the server checks if `existingUser.fullNameLower` is missing or differs from the normalized `fullName`. If mismatched or missing, it writes the corrected value through `dbAdapter.saveUser()`, immediately repairing the document and reusing the core normalization logic.
+- **Strict Guardrails**: Self-healing only executes on verified, authenticated requests; unauthenticated or forged requests are rejected with 401 and never modify stored documents.
+
+### 6. Idempotent Batched Backfill Script
 - Added [scripts/backfill-fullname-lower.js](file:///c:/Users/ASUS/Desktop/HabbitTracker/scripts/backfill-fullname-lower.js):
   - **Dry-run by default**: executes simulated scans without modifying data.
   - **`--apply` flag required**: changes are only committed when explicitly requested.
   - **Batched updates**: commits updates in chunks of 500 documents via Firestore `batch()`.
   - **Strict privacy**: prints summary counts only; never outputs usernames, names, or emails to stdout or logs.
-  - **Idempotent**: skips any document where `fullNameLower` already matches the normalized value.
+  - **Idempotent**: skips any document where `fullNameLower` already matches the normalized value. Can be re-run safely at any time.
 
 ## Production Backfill Instructions
 
@@ -79,7 +90,7 @@ Once the counts are verified, apply the backfill:
 ```bash
 node scripts/backfill-fullname-lower.js --apply
 ```
-The script will commit updates in batches of up to 500 documents and report the total updated count.
+The script will commit updates in batches of up to 500 documents and report the total updated count. It is completely idempotent and safe to re-run at any time.
 
 ## Remaining Limitations
 1. **Prefix-Only Matching**:
@@ -92,5 +103,8 @@ The script will commit updates in batches of up to 500 documents and report the 
 - Prefix search on full name is now completely case-insensitive in both Firestore production mode and local JSON development mode.
 - Queries like `alice smith`, `carol`, `CaRoL`, and `CAROL` match their respective accounts consistently.
 - Search query database reads are reduced by 25% (3 Firestore queries instead of 4).
+- Email search is strictly equality-only; partial emails never match and email addresses are never returned in search results.
+- Users created via phone auth or client SDK direct writes are automatically self-healed with `fullNameLower` upon authenticated offline sync.
 - Client SDK direct tamper attempts are rejected by Firestore security rules.
 - Android web assets remain 100% byte-identical (`check:sync` passing).
+- `scripts/backfill-fullname-lower.js` can be re-run safely at any time.

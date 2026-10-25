@@ -832,6 +832,7 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     const bobUname = `${pfx}bob_underscore`;
     const carolUname = `${pfx}carol_upper`;
     const delUname = `${pfx}deleted_user`;
+    const epUname = `${pfx}ep_user`;
     const searcherUname = `${pfx}searcher`;
 
     // Seed users in Firestore
@@ -863,6 +864,12 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
       email: `${delUname}@example.com`,
       isDeleted: true,
       deleted_at: new Date().toISOString(),
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('users').doc(epUname).set({
+      username: epUname,
+      fullName: 'Person Alpha',
+      email: 'example.person@mail.test',
       createdAt: new Date().toISOString()
     });
     await db.firestore.collection('users').doc(searcherUname).set({
@@ -940,5 +947,99 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     assert.ok(found, 'Search for alicia must find updated user');
     assert.strictEqual(found.fullName, 'ALICIA Wonder');
     assert.strictEqual(found.fullNameLower, undefined, 'fullNameLower must not be exposed in search results');
+
+    // 12. Partial email queries do not match email branch
+    const q12a = await makeRequest('GET', `/api/users/search?q=exam`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q12a.statusCode, 200);
+    assert.strictEqual(q12a.data.users.some(u => u.username === epUname), false, 'Partial query "exam" must not match email branch');
+
+    const q12b = await makeRequest('GET', `/api/users/search?q=example.person@mail`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q12b.statusCode, 200);
+    assert.strictEqual(q12b.data.users.some(u => u.username === epUname), false, 'Partial query "example.person@mail" must not match email branch');
+
+    // 13. Full exact email queries match case-insensitively and trimmed, but never expose email field
+    const q13Exact = await makeRequest('GET', `/api/users/search?q=example.person@mail.test`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q13Exact.statusCode, 200);
+    const foundExact = q13Exact.data.users.find(u => u.username === epUname);
+    assert.ok(foundExact, 'Exact lowercase email must match');
+    assert.strictEqual(foundExact.email, undefined, 'Email field must never be exposed in search response');
+
+    const q13Upper = await makeRequest('GET', `/api/users/search?q=EXAMPLE.PERSON@MAIL.TEST`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q13Upper.statusCode, 200);
+    assert.ok(q13Upper.data.users.some(u => u.username === epUname), 'Uppercase email must match');
+
+    const q13Trim = await makeRequest('GET', `/api/users/search?q=%20%20example.person@mail.test%20%20`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q13Trim.statusCode, 200);
+    assert.ok(q13Trim.data.users.some(u => u.username === epUname), 'Trimmed email query must match');
+
+    // 14. Offline sync heals missing fullNameLower for client/phone-created user in Firestore
+    const bcrypt = require('bcryptjs');
+    const pfxShort = Date.now().toString(36).slice(-4);
+    const phoneUname = `ph_${pfxShort}_usr`;
+    const phonePass = 'testPhonePassword123';
+    const phoneHash = bcrypt.hashSync(phonePass, 10);
+
+    // Write user doc directly without fullNameLower
+    await db.firestore.collection('users').doc(phoneUname).set({
+      username: phoneUname,
+      fullName: 'Phone Person Firestore',
+      createdAt: new Date().toISOString()
+    });
+    await db.firestore.collection('_private').doc(phoneUname).set({
+      password: phoneHash
+    });
+
+    const syncRes1 = await makeRequest('POST', '/api/auth/sync-offline-account', {
+      username: phoneUname,
+      fullName: 'Phone Person Firestore',
+      password: phonePass
+    });
+    assert.strictEqual(syncRes1.statusCode, 200);
+    assert.ok(syncRes1.data.token);
+
+    // Verify fullNameLower in Firestore document
+    const phoneDoc1 = await db.firestore.collection('users').doc(phoneUname).get();
+    assert.strictEqual(phoneDoc1.data().fullNameLower, 'phone person firestore');
+
+    // Search finds user via lowercase and mixed case
+    const q14Lower = await makeRequest('GET', `/api/users/search?q=phone+person+firestore`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q14Lower.statusCode, 200);
+    assert.ok(q14Lower.data.users.some(u => u.username === phoneUname), 'Must find synced phone user');
+
+    const q14Mixed = await makeRequest('GET', `/api/users/search?q=PhOnE+pErSoN`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q14Mixed.statusCode, 200);
+    assert.ok(q14Mixed.data.users.some(u => u.username === phoneUname), 'Must find synced phone user by mixed-case prefix');
+
+    // 15. Offline sync heals mismatched fullNameLower when fullName changed directly in Firestore
+    await db.firestore.collection('users').doc(phoneUname).update({
+      fullName: 'Direct Changed FS',
+      fullNameLower: 'stale name'
+    });
+
+    const syncRes2 = await makeRequest('POST', '/api/auth/sync-offline-account', {
+      username: phoneUname,
+      password: phonePass
+    });
+    assert.strictEqual(syncRes2.statusCode, 200);
+
+    const phoneDoc2 = await db.firestore.collection('users').doc(phoneUname).get();
+    assert.strictEqual(phoneDoc2.data().fullNameLower, 'direct changed fs');
+
+    // 16. Unauthenticated or wrongly proven sync does not modify user in Firestore
+    const unauthUname = `un_${pfxShort}_usr`;
+    await db.firestore.collection('users').doc(unauthUname).set({
+      username: unauthUname,
+      fullName: 'Secret Guy',
+      createdAt: new Date().toISOString()
+    });
+
+    const badSyncRes = await makeRequest('POST', '/api/auth/sync-offline-account', {
+      username: unauthUname,
+      password: 'wrongPassword123'
+    });
+    assert.strictEqual(badSyncRes.statusCode, 401);
+
+    const unauthDoc = await db.firestore.collection('users').doc(unauthUname).get();
+    assert.strictEqual(unauthDoc.data().fullNameLower, undefined);
   });
 });

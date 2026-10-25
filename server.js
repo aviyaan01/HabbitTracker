@@ -1768,7 +1768,8 @@ async function verifySyncIdentityProof(req, existingUser) {
       if (decoded && decoded.uid) {
         if (existingUser) {
           const emailMatch = decoded.email && existingUser.email && (decoded.email.toLowerCase() === existingUser.email.toLowerCase());
-          const uidMatch = existingUser.firebaseUid && (existingUser.firebaseUid === decoded.uid);
+          const existingUid = existingUser.firebaseUid || existingUser.uid || null;
+          const uidMatch = existingUid && (existingUid === decoded.uid);
           if (!emailMatch && !uidMatch) {
             return { verified: false, error: 'Firebase identity proof does not match existing account credentials.' };
           }
@@ -1848,10 +1849,23 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
         password: password ? hashPassword(password.trim()) : null
       };
       await dbAdapter.saveUser(normUser, newUser);
-    } else if (proof.decoded && proof.decoded.uid && !existingUser.firebaseUid) {
-      // Safely link verified Firebase UID to existing user
-      existingUser.firebaseUid = proof.decoded.uid;
-      await dbAdapter.saveUser(normUser, existingUser);
+    } else {
+      let needsSave = false;
+      if (proof.decoded && proof.decoded.uid && !existingUser.firebaseUid) {
+        // Safely link verified Firebase UID to existing user
+        existingUser.firebaseUid = proof.decoded.uid;
+        needsSave = true;
+      }
+      const currentFullName = existingUser.fullName || fullName || (proof.decoded && proof.decoded.name) || normUser;
+      const expectedLower = (currentFullName || '').trim().toLowerCase();
+      if (!existingUser.fullNameLower || existingUser.fullNameLower !== expectedLower) {
+        existingUser.fullName = currentFullName;
+        existingUser.fullNameLower = expectedLower;
+        needsSave = true;
+      }
+      if (needsSave) {
+        await dbAdapter.saveUser(normUser, existingUser);
+      }
     }
 
     if (proof.decoded && proof.decoded.uid) {

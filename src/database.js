@@ -1415,19 +1415,11 @@ class DatabaseAdapter {
           .get()
       );
 
-      // 2. Email query (exact if email, or prefix range)
+      // 2. Email query (strictly exact full email match, case-insensitive)
       if (q.includes('@')) {
         queries.push(
           this.firestore.collection('users')
             .where('email', '==', q)
-            .limit(queryLimit)
-            .get()
-        );
-      } else {
-        queries.push(
-          this.firestore.collection('users')
-            .where('email', '>=', q)
-            .where('email', '<=', endQ)
             .limit(queryLimit)
             .get()
         );
@@ -1497,7 +1489,7 @@ class DatabaseAdapter {
       const matchMapKey = mapKey.startsWith(q);
       const matchUsername = objUsername ? objUsername.startsWith(q) : false;
       const matchFullName = fnLower.startsWith(q);
-      const matchEmail = q.includes('@') ? email === q : email.startsWith(q);
+      const matchEmail = q.includes('@') ? email === q : false;
 
       if (matchMapKey || matchUsername || matchFullName || matchEmail) {
         seenUsernames.add(effectiveKey);

@@ -1913,6 +1913,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
     const bobUname = `${pfx}bob_underscore`;
     const carolUname = `${pfx}carol_upper`;
     const delUname = `${pfx}deleted_user`;
+    const epUname = `${pfx}ep_user`;
     const searcherUname = `${pfx}searcher`;
     let searcherToken;
 
@@ -1941,6 +1942,12 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         email: `${delUname}@example.com`,
         isDeleted: true,
         deleted_at: new Date().toISOString(),
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(epUname, {
+        username: epUname,
+        fullName: 'Person Alpha',
+        email: 'example.person@mail.test',
         createdAt: new Date().toISOString()
       });
       await dbAdapter.saveUser(searcherUname, {
@@ -2071,6 +2078,162 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.ok(found, 'Search for alicia must find updated user');
       assert.strictEqual(found.fullName, 'ALICIA Wonder');
       assert.strictEqual(found.fullNameLower, undefined, 'Must not expose internal fullNameLower field in search results');
+    });
+
+    test('12. Partial email queries do not match email branch', async () => {
+      const resExam = await fetch(`${baseUrl}/api/users/search?q=exam`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resExam.status, 200);
+      const dataExam = await resExam.json();
+      assert.strictEqual(dataExam.users.some(u => u.username === epUname), false, 'Partial query "exam" must not match email branch');
+
+      const resPartial = await fetch(`${baseUrl}/api/users/search?q=example.person@mail`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resPartial.status, 200);
+      const dataPartial = await resPartial.json();
+      assert.strictEqual(dataPartial.users.some(u => u.username === epUname), false, 'Partial query "example.person@mail" must not match email branch');
+    });
+
+    test('13. Full exact email queries match case-insensitively and trimmed, but never expose email field', async () => {
+      // 1. Exact lowercase email query
+      const resExact = await fetch(`${baseUrl}/api/users/search?q=example.person@mail.test`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resExact.status, 200);
+      const dataExact = await resExact.json();
+      const foundExact = dataExact.users.find(u => u.username === epUname);
+      assert.ok(foundExact, 'Exact lowercase email must match');
+      assert.strictEqual(foundExact.email, undefined, 'Email field must never be exposed in search response');
+
+      // 2. Uppercase email query
+      const resUpper = await fetch(`${baseUrl}/api/users/search?q=EXAMPLE.PERSON@MAIL.TEST`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resUpper.status, 200);
+      const dataUpper = await resUpper.json();
+      assert.ok(dataUpper.users.some(u => u.username === epUname), 'Uppercase email must match');
+
+      // 3. Trimmed email query
+      const resTrim = await fetch(`${baseUrl}/api/users/search?q=%20%20example.person@mail.test%20%20`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resTrim.status, 200);
+      const dataTrim = await resTrim.json();
+      assert.ok(dataTrim.users.some(u => u.username === epUname), 'Trimmed email query must match');
+    });
+
+    test('14. Offline sync heals missing fullNameLower for client/phone-created user', async () => {
+      const bcrypt = require('bcryptjs');
+      const pfxShort = Date.now().toString(36).slice(-4);
+      const phoneUname = `ph_${pfxShort}_user`;
+      const phonePass = 'testPhonePassword123';
+      const phoneHash = await bcrypt.hash(phonePass, 10);
+
+      await dbAdapter.saveUser(phoneUname, {
+        username: phoneUname,
+        fullName: 'Phone Person',
+        password: phoneHash,
+        createdAt: new Date().toISOString()
+      });
+
+      // Strip fullNameLower to simulate client SDK creating users/{uid} directly without fullNameLower
+      const stored = dbAdapter.memoryCache.users.get(phoneUname);
+      delete stored.fullNameLower;
+      assert.strictEqual(stored.fullNameLower, undefined);
+
+      // Perform offline sync with valid password proof
+      const syncRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: phoneUname,
+          fullName: 'Phone Person',
+          password: phonePass
+        })
+      });
+      assert.strictEqual(syncRes.status, 200);
+      const syncData = await syncRes.json();
+      assert.ok(syncData.token);
+
+      // Verify that fullNameLower is healed in storage
+      const healedUser = await dbAdapter.getUser(phoneUname);
+      assert.strictEqual(healedUser.fullNameLower, 'phone person');
+
+      // Verify searchable by lowercase and mixed case
+      const searchLower = await fetch(`${baseUrl}/api/users/search?q=phone+person`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(searchLower.status, 200);
+      const dataLower = await searchLower.json();
+      assert.ok(dataLower.users.some(u => u.username === phoneUname), 'Lowercase search must find synced phone user');
+
+      const searchMixed = await fetch(`${baseUrl}/api/users/search?q=PhOnE+pErSoN`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(searchMixed.status, 200);
+      const dataMixed = await searchMixed.json();
+      assert.ok(dataMixed.users.some(u => u.username === phoneUname), 'Mixed-case search must find synced phone user');
+    });
+
+    test('15. Offline sync heals mismatched fullNameLower when fullName changed directly', async () => {
+      const phoneUname = Array.from(dbAdapter.memoryCache.users.keys()).find(k => k.startsWith('ph_') && k.endsWith('_user'));
+      assert.ok(phoneUname, 'phoneUname from test 14 must exist');
+      const phonePass = 'testPhonePassword123';
+
+      // Directly update fullName on cached user without proper fullNameLower
+      const stored = dbAdapter.memoryCache.users.get(phoneUname);
+      stored.fullName = 'Direct Changed Phone';
+      stored.fullNameLower = 'stale old name';
+
+      // Call sync-offline-account with valid proof
+      const syncRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: phoneUname,
+          password: phonePass
+        })
+      });
+      assert.strictEqual(syncRes.status, 200);
+
+      // Verify corrected fullNameLower
+      const healedUser = await dbAdapter.getUser(phoneUname);
+      assert.strictEqual(healedUser.fullNameLower, 'direct changed phone');
+
+      const searchRes = await fetch(`${baseUrl}/api/users/search?q=direct+changed`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(searchRes.status, 200);
+      const searchData = await searchRes.json();
+      assert.ok(searchData.users.some(u => u.username === phoneUname), 'Search must find user by corrected fullNameLower');
+    });
+
+    test('16. Unauthenticated or wrongly proven sync does not modify user or heal fullNameLower', async () => {
+      const pfxShort = Date.now().toString(36).slice(-4);
+      const unauthUname = `un_${pfxShort}_user`;
+      await dbAdapter.saveUser(unauthUname, {
+        username: unauthUname,
+        fullName: 'Secret Guy',
+        createdAt: new Date().toISOString()
+      });
+      const stored = dbAdapter.memoryCache.users.get(unauthUname);
+      delete stored.fullNameLower;
+
+      // Sync attempt with invalid proof
+      const badRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: unauthUname,
+          password: 'wrongPassword123'
+        })
+      });
+      assert.strictEqual(badRes.status, 401);
+
+      // Verify storage was not modified
+      assert.strictEqual(dbAdapter.memoryCache.users.get(unauthUname).fullNameLower, undefined);
     });
   });
 });
