@@ -255,6 +255,14 @@ describe('Firestore Security Rules Unit Tests', () => {
         friends: ['bob']  // privileged
       })
     );
+
+    // 7i. Cannot create a doc with fullNameLower included (server-only derived field)
+    await assertFails(
+      aliceDb.collection('users').doc('alice4').set({
+        uid: 'alice_uid', username: 'alice4', fullName: 'Alice 4',
+        fullNameLower: 'alice 4'  // privileged server-only
+      })
+    );
   });
 
   // ----------------------------------------------------------------
@@ -319,6 +327,11 @@ describe('Firestore Security Rules Unit Tests', () => {
     // fullName update must succeed
     await assertSucceeds(
       aliceDb.collection('users').doc('alice').update({ fullName: 'Alice Updated' })
+    );
+
+    // fullNameLower update must FAIL (server-only derived field)
+    await assertFails(
+      aliceDb.collection('users').doc('alice').update({ fullNameLower: 'alice hacked' })
     );
 
     // className is editable but bounded to a short string.

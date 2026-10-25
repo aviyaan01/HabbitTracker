@@ -1988,25 +1988,41 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.ok(data.users.some(u => u.username === aliceUname));
     });
 
-    test('5. Full name with lowercase second word does not match (prefix case parity)', async () => {
+    test('5. Full name prefix with space matches case-insensitively (Alice smith matches Alice Smith)', async () => {
       const res = await fetch(`${baseUrl}/api/users/search?q=Alice+smith`, {
         headers: { Authorization: `Bearer ${searcherToken}` }
       });
       assert.strictEqual(res.status, 200);
       const data = await res.json();
-      assert.strictEqual(data.users.some(u => u.username === aliceUname), false);
+      assert.ok(data.users.some(u => u.username === aliceUname), 'Full name prefix with space must match');
     });
 
-    test('6. Lowercase query does not match uppercase fullName CAROL', async () => {
-      const res = await fetch(`${baseUrl}/api/users/search?q=carol`, {
+    test('6. Lowercase and mixed-case query matches uppercase fullName (carol and CaRoL match CAROL Jones)', async () => {
+      const resLower = await fetch(`${baseUrl}/api/users/search?q=carol`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resLower.status, 200);
+      const dataLower = await resLower.json();
+      assert.ok(dataLower.users.some(u => u.username === carolUname), 'Lowercase query carol must match CAROL Jones');
+
+      const resMixed = await fetch(`${baseUrl}/api/users/search?q=CaRoL`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resMixed.status, 200);
+      const dataMixed = await resMixed.json();
+      assert.ok(dataMixed.users.some(u => u.username === carolUname), 'Mixed-case query CaRoL must match CAROL Jones');
+    });
+
+    test('7. Query with leading/trailing spaces is trimmed and matches', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=%20%20carol%20%20`, {
         headers: { Authorization: `Bearer ${searcherToken}` }
       });
       assert.strictEqual(res.status, 200);
       const data = await res.json();
-      assert.strictEqual(data.users.some(u => u.username === carolUname), false);
+      assert.ok(data.users.some(u => u.username === carolUname), 'Trimmed query must match');
     });
 
-    test('7. Soft-deleted user is excluded from search results', async () => {
+    test('8. Soft-deleted user is excluded from search results', async () => {
       const res = await fetch(`${baseUrl}/api/users/search?q=${pfx}deleted`, {
         headers: { Authorization: `Bearer ${searcherToken}` }
       });
@@ -2015,13 +2031,46 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.strictEqual(data.users.some(u => u.username === delUname), false);
     });
 
-    test('8. Self is excluded from search results', async () => {
+    test('9. Self is excluded from search results', async () => {
       const res = await fetch(`${baseUrl}/api/users/search?q=${searcherUname}`, {
         headers: { Authorization: `Bearer ${searcherToken}` }
       });
       assert.strictEqual(res.status, 200);
       const data = await res.json();
       assert.strictEqual(data.users.some(u => u.username === searcherUname), false);
+    });
+
+    test('10. System account is excluded from search results', async () => {
+      const res = await fetch(`${baseUrl}/api/users/search?q=habbittracker_team`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.users.some(u => u.username === 'habbittracker_team'), false, 'System account must be excluded');
+    });
+
+    test('11. Profile update updates fullName and fullNameLower, immediately searchable case-insensitively', async () => {
+      const aliceToken = await dbAdapter.createSession(aliceUname, 24);
+      const updateRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${aliceToken}`
+        },
+        body: JSON.stringify({ fullName: 'ALICIA Wonder' })
+      });
+      assert.strictEqual(updateRes.status, 200);
+
+      // Verify that lowercased search finds the updated profile
+      const searchRes = await fetch(`${baseUrl}/api/users/search?q=alicia`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(searchRes.status, 200);
+      const searchData = await searchRes.json();
+      const found = searchData.users.find(u => u.username === aliceUname);
+      assert.ok(found, 'Search for alicia must find updated user');
+      assert.strictEqual(found.fullName, 'ALICIA Wonder');
+      assert.strictEqual(found.fullNameLower, undefined, 'Must not expose internal fullNameLower field in search results');
     });
   });
 });

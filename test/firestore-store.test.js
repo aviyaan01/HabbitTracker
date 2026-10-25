@@ -838,24 +838,28 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     await db.firestore.collection('users').doc(aliceUname).set({
       username: aliceUname,
       fullName: 'Alice Smith',
+      fullNameLower: 'alice smith',
       email: `${aliceUname}@example.com`,
       createdAt: new Date().toISOString()
     });
     await db.firestore.collection('users').doc(bobUname).set({
       username: bobUname,
       fullName: 'Bob Underscore',
+      fullNameLower: 'bob underscore',
       email: `${bobUname}@example.com`,
       createdAt: new Date().toISOString()
     });
     await db.firestore.collection('users').doc(carolUname).set({
       username: carolUname,
       fullName: 'CAROL Jones',
+      fullNameLower: 'carol jones',
       email: `${carolUname}@example.com`,
       createdAt: new Date().toISOString()
     });
     await db.firestore.collection('users').doc(delUname).set({
       username: delUname,
       fullName: 'Deleted User',
+      fullNameLower: 'deleted user',
       email: `${delUname}@example.com`,
       isDeleted: true,
       deleted_at: new Date().toISOString(),
@@ -864,6 +868,7 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     await db.firestore.collection('users').doc(searcherUname).set({
       username: searcherUname,
       fullName: 'Searcher User',
+      fullNameLower: 'searcher user',
       email: `${searcherUname}@example.com`,
       createdAt: new Date().toISOString()
     });
@@ -890,24 +895,50 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     assert.strictEqual(q4.statusCode, 200);
     assert.ok(q4.data.users.some(u => u.username === aliceUname), 'Uppercase prefix query must match');
 
-    // 5. Full name with space "Alice smith" does not match "Alice Smith" (ASCII range)
+    // 5. Full name with space "Alice smith" matches "Alice Smith" case-insensitively
     const q5 = await makeRequest('GET', `/api/users/search?q=Alice+smith`, null, { Authorization: `Bearer ${searcherToken}` });
     assert.strictEqual(q5.statusCode, 200);
-    assert.strictEqual(q5.data.users.some(u => u.username === aliceUname), false, 'Case mismatch in full name must not match');
+    assert.ok(q5.data.users.some(u => u.username === aliceUname), 'Full name prefix with space must match');
 
-    // 6. Lowercase of uppercase fullName "carol" does not match "CAROL Jones"
-    const q6 = await makeRequest('GET', `/api/users/search?q=carol`, null, { Authorization: `Bearer ${searcherToken}` });
-    assert.strictEqual(q6.statusCode, 200);
-    assert.strictEqual(q6.data.users.some(u => u.username === carolUname), false, 'Lowercase query must not match uppercase fullName CAROL');
+    // 6. Lowercase and mixed-case queries match uppercase fullName "CAROL Jones"
+    const q6Lower = await makeRequest('GET', `/api/users/search?q=carol`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q6Lower.statusCode, 200);
+    assert.ok(q6Lower.data.users.some(u => u.username === carolUname), 'Lowercase query carol must match CAROL Jones');
 
-    // 7. Soft-deleted user is excluded
-    const q7 = await makeRequest('GET', `/api/users/search?q=${pfx}deleted`, null, { Authorization: `Bearer ${searcherToken}` });
-    assert.strictEqual(q7.statusCode, 200);
-    assert.strictEqual(q7.data.users.some(u => u.username === delUname), false, 'Soft-deleted user must be excluded');
+    const q6Mixed = await makeRequest('GET', `/api/users/search?q=CaRoL`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q6Mixed.statusCode, 200);
+    assert.ok(q6Mixed.data.users.some(u => u.username === carolUname), 'Mixed-case query CaRoL must match CAROL Jones');
 
-    // 8. Self is excluded
-    const q8 = await makeRequest('GET', `/api/users/search?q=${searcherUname}`, null, { Authorization: `Bearer ${searcherToken}` });
+    // 7. Query with leading/trailing spaces is trimmed and matches
+    const q7Trim = await makeRequest('GET', `/api/users/search?q=%20%20carol%20%20`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q7Trim.statusCode, 200);
+    assert.ok(q7Trim.data.users.some(u => u.username === carolUname), 'Trimmed query must match');
+
+    // 8. Soft-deleted user is excluded
+    const q8 = await makeRequest('GET', `/api/users/search?q=${pfx}deleted`, null, { Authorization: `Bearer ${searcherToken}` });
     assert.strictEqual(q8.statusCode, 200);
-    assert.strictEqual(q8.data.users.some(u => u.username === searcherUname), false, 'Self must be excluded from search results');
+    assert.strictEqual(q8.data.users.some(u => u.username === delUname), false, 'Soft-deleted user must be excluded');
+
+    // 9. Self is excluded
+    const q9 = await makeRequest('GET', `/api/users/search?q=${searcherUname}`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q9.statusCode, 200);
+    assert.strictEqual(q9.data.users.some(u => u.username === searcherUname), false, 'Self must be excluded from search results');
+
+    // 10. System account is excluded
+    const q10 = await makeRequest('GET', `/api/users/search?q=habbittracker_team`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q10.statusCode, 200);
+    assert.strictEqual(q10.data.users.some(u => u.username === 'habbittracker_team'), false, 'System account must be excluded');
+
+    // 11. Profile update updates fullName and fullNameLower in Firestore, immediately searchable case-insensitively
+    const aliceToken = await db.createSession(aliceUname, 24);
+    const updateRes = await makeRequest('PUT', '/api/user/profile', { fullName: 'ALICIA Wonder' }, { Authorization: `Bearer ${aliceToken}` });
+    assert.strictEqual(updateRes.statusCode, 200);
+
+    const q11 = await makeRequest('GET', `/api/users/search?q=alicia`, null, { Authorization: `Bearer ${searcherToken}` });
+    assert.strictEqual(q11.statusCode, 200);
+    const found = q11.data.users.find(u => u.username === aliceUname);
+    assert.ok(found, 'Search for alicia must find updated user');
+    assert.strictEqual(found.fullName, 'ALICIA Wonder');
+    assert.strictEqual(found.fullNameLower, undefined, 'fullNameLower must not be exposed in search results');
   });
 });

@@ -37,7 +37,7 @@ const PRIVATE_FIELDS = new Set([
 
 // Public fields allowed in /users/{username}
 const PUBLIC_FIELDS = new Set([
-  'username', 'email', 'fullName', 'photo', 'bloodGroup',
+  'username', 'email', 'fullName', 'fullNameLower', 'photo', 'bloodGroup',
   'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
   'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt'
 ]);
@@ -221,10 +221,12 @@ async function migrateToFirestore(data, { dryRun, excludePatterns, backfillUid }
     const backup = userObj.cloudBackup || userData.cloudBackup || null;
 
     // Build public doc (never includes private fields)
+    const effectiveFullName = userObj.fullName || userObj.username || normUser;
     const publicDoc = {
       username: normUser,
       email: userObj.email || null,
-      fullName: userObj.fullName || userObj.username || normUser,
+      fullName: effectiveFullName,
+      fullNameLower: (userObj.fullNameLower || effectiveFullName).trim().toLowerCase(),
       photo: userObj.photo || '',
       bloodGroup: userObj.bloodGroup || '',
       plan: userObj.plan || userData.plan || 'free',
@@ -299,7 +301,7 @@ async function migrateToFirestore(data, { dryRun, excludePatterns, backfillUid }
 
   await writer.flush();
 
-  console.log('\n======================================================');
+  console.log('\n' + '='.repeat(54));
   console.log('🎉 FIRESTORE MIGRATION COMPLETED SUCCESSFULLY!');
   console.log(`   - Users migrated (public): ${migratedUsers}`);
   console.log(`   - Private docs written: included in user count`);
@@ -309,7 +311,7 @@ async function migrateToFirestore(data, { dryRun, excludePatterns, backfillUid }
   console.log(`   - Message threads migrated: ${migratedMessages}`);
   console.log(`   - Total documents committed: ${writer.totalCommitted}`);
   console.log('   - Original data/db.json preserved untouched.');
-  console.log('======================================================');
+  console.log('='.repeat(54));
 }
 
 /**

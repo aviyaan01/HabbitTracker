@@ -415,7 +415,7 @@ class DatabaseAdapter {
 
     if (this.mode === 'firestore') {
       // Split into public doc (client-visible) and _private doc (server-only)
-      const PUBLIC_FIELDS = new Set(['username', 'email', 'fullName', 'className', 'photo', 'bloodGroup',
+      const PUBLIC_FIELDS = new Set(['username', 'email', 'fullName', 'fullNameLower', 'className', 'photo', 'bloodGroup',
         'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
         'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt']);
       const PRIVATE_FIELDS = new Set(['password', 'passwordHash', 'friends', 'friendRequests',
@@ -429,6 +429,11 @@ class DatabaseAdapter {
         } else if (PUBLIC_FIELDS.has(k) || !PRIVATE_FIELDS.has(k)) {
           publicData[k] = v;
         }
+      }
+      if (userData.fullName !== undefined) {
+        publicData.fullNameLower = (userData.fullName || '').trim().toLowerCase();
+      } else if (userData.fullNameLower !== undefined) {
+        publicData.fullNameLower = (userData.fullNameLower || '').trim().toLowerCase();
       }
       // Remove private fields and cloudBackup from the public doc defensively
       for (const f of PRIVATE_FIELDS) delete publicData[f];
@@ -446,6 +451,9 @@ class DatabaseAdapter {
 
     const existing = this.memoryCache.users.get(key) || {};
     const toSave = { ...existing, ...userData, username: key };
+    if (toSave.fullName !== undefined) {
+      toSave.fullNameLower = (toSave.fullName || '').trim().toLowerCase();
+    }
     delete toSave.cloudBackup;
     delete toSave.backup;
     this.memoryCache.users.set(key, toSave);
@@ -1425,24 +1433,14 @@ class DatabaseAdapter {
         );
       }
 
-      // 3. Full name prefix range queries (both normalized and capitalized)
-      const capQ = q.charAt(0).toUpperCase() + q.slice(1);
+      // 3. Normalized full name prefix range query (case-insensitive prefix search)
       queries.push(
         this.firestore.collection('users')
-          .where('fullName', '>=', capQ)
-          .where('fullName', '<=', capQ + '\uf8ff')
+          .where('fullNameLower', '>=', q)
+          .where('fullNameLower', '<=', endQ)
           .limit(queryLimit)
           .get()
       );
-      if (capQ !== q) {
-        queries.push(
-          this.firestore.collection('users')
-            .where('fullName', '>=', q)
-            .where('fullName', '<=', endQ)
-            .limit(queryLimit)
-            .get()
-        );
-      }
 
       const snapshots = await Promise.all(queries);
       for (const snap of snapshots) {
@@ -1477,7 +1475,6 @@ class DatabaseAdapter {
     }
 
     let count = 0;
-    const capQ = q.charAt(0).toUpperCase() + q.slice(1);
 
     for (const [key, uObj] of this.memoryCache.users.entries()) {
       const mapKey = (key || '').toLowerCase().trim();
@@ -1486,6 +1483,7 @@ class DatabaseAdapter {
       const email = (uObj.email || '').toLowerCase().trim();
       const emailPrefix = email ? email.split('@')[0] : '';
       const rawFullName = uObj.fullName || '';
+      const fnLower = (uObj.fullNameLower || rawFullName).toLowerCase().trim();
 
       if (uname === curr || mapKey === curr || (emailPrefix && emailPrefix === curr)) continue;
       if (uObj.isDeleted || uObj.deleted_at) continue;
@@ -1498,7 +1496,7 @@ class DatabaseAdapter {
       // Prefix range matching identical to Firestore mode (no substring / contains matching)
       const matchMapKey = mapKey.startsWith(q);
       const matchUsername = objUsername ? objUsername.startsWith(q) : false;
-      const matchFullName = rawFullName.startsWith(capQ) || (capQ !== q && rawFullName.startsWith(q));
+      const matchFullName = fnLower.startsWith(q);
       const matchEmail = q.includes('@') ? email === q : email.startsWith(q);
 
       if (matchMapKey || matchUsername || matchFullName || matchEmail) {

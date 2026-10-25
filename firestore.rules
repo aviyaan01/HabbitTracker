@@ -50,7 +50,8 @@ service cloud.firestore {
     function hasNoPrivilegedCreateKeys() {
       let privileged = ['plan', 'points', 'friends', 'friendRequests',
                         'passwordHash', 'password', 'role', 'isAdmin',
-                        'sessions', 'firebaseUid', 'firebase_uid', 'pendingNudges'];
+                        'sessions', 'firebaseUid', 'firebase_uid', 'pendingNudges',
+                        'fullNameLower'];
       return !request.resource.data.keys().hasAny(privileged);
     }
 

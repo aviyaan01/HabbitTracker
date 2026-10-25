@@ -920,6 +920,7 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
   await dbAdapter.saveUser(normalizedUser, {
     username: normalizedUser,
     fullName,
+    fullNameLower: (fullName || '').trim().toLowerCase(),
     className,
     password: hashPassword(password),
     email: null,
@@ -1228,13 +1229,15 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
       }
 
       // Register new user
+      const rawFullName = name || matchedUser;
       userObj = {
         username: matchedUser,
         email,
         basic_habit_names: [],
         authProvider: 'google',
         googleSub,
-        fullName: name || matchedUser,
+        fullName: rawFullName,
+        fullNameLower: (rawFullName || '').trim().toLowerCase(),
         plan: 'free',
         createdAt: new Date().toISOString()
       };
@@ -1362,6 +1365,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
     // 3. Handle Full Name
     if (fullName !== undefined) {
       user.fullName = (fullName || '').trim();
+      user.fullNameLower = user.fullName.toLowerCase();
       const uData = (await dbAdapter.getUserData(effectiveUsername)) || {};
       if (!uData.weeklyMeta) uData.weeklyMeta = {};
       uData.weeklyMeta.profileName = user.fullName || effectiveUsername;
@@ -1830,10 +1834,12 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
     if (!existingUser) {
       // Create new account with verified identity
       const rawEmail = (proof.decoded && proof.decoded.email) || (email ? email.trim().toLowerCase() : null);
+      const syncFullName = fullName || (proof.decoded && proof.decoded.name) || normUser;
       const newUser = {
         username: normUser,
         email: rawEmail,
-        fullName: fullName || (proof.decoded && proof.decoded.name) || normUser,
+        fullName: syncFullName,
+        fullNameLower: (syncFullName || '').trim().toLowerCase(),
         photo: photo || (proof.decoded && proof.decoded.picture) || '',
         basic_habit_names: [],
         plan: 'free',
