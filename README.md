@@ -16,7 +16,7 @@ This repository contains the complete unified codebase, technical specifications
 - **Social Accountability:** Mutual friends, real-time emoji nudges (`🔥`, `👏`, `💪`), friendly leaderboards, and quick-access History next to Friends.
 - **Privacy & 30-Day Account Recovery:** Secure soft deletion with a 30-day recovery window (`DELETE /api/user/account` & `POST /api/user/restore`), with automatic session invalidation upon restoration or password changes.
 - **Robust Async Runtime & CSP Readiness:** Express 4 async route wrapping (`asyncHandler`), runtime rejection guards, parallelized database reads (`Promise.all`), and declarative event delegation (`data-action`) in preparation for strict CSP headers.
-- **Comprehensive Quality:** 85 automated security & logic unit tests, 8 Cloud Firestore store emulator integration tests, and 15 Firestore security rules tests with 100% pass rate.
+- **Comprehensive Quality:** 109 automated security & logic unit tests, 8 Cloud Firestore store emulator integration tests, and 15 Firestore security rules tests with 100% pass rate.
 
 ---
 
@@ -65,7 +65,7 @@ HabbitTracker/                      # Single Unified Repository
 
 ### 1. Web & PWA Engine (`index.html`)
 - **Ember & Tide Nocturnal Luxury Design System:** Warm umber canvas (`#120E0C`), glass cards (`rgba(30, 24, 20, 0.78)` with 24px blur), Cream text (`#FBF3EA`), Ember flame (`#FF5A36`), Tide teal AI coaching (`#1FC2B0`), and Marigold streak milestones (`#FFC145`).
-- **5 Built-in Themes:** Ember & Tide, Sakura (Pink/Violet), Ocean (Abyss Navy), Sunset (Warm Amber), and Matrix (Terminal Emerald).
+- **6 Built-in Themes:** Ember & Tide, Daylight (Soft Porcelain Light), Sakura (Pink/Violet), Ocean (Abyss Navy), Sunset (Warm Amber), and Matrix (Terminal Emerald).
 - **Habit & Task Management:**
   - Create, edit, and delete daily habits and tasks.
   - Interactive day chips (Mon–Sun) for customized weekly schedules.
