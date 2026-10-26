@@ -226,5 +226,43 @@ describe('Client Logic Verification: Toggle, Streak, Backup & Restore', () => {
       classifyFriendSearchError({ currentUser: 'testuser', token: 'valid_session', err: netErr }),
       'Could not reach server. Please check your connection.'
     );
+
+    // Session expired error code
+    assert.strictEqual(
+      classifyFriendSearchError({ currentUser: 'testuser', token: 'valid_session', res: { status: 200 }, data: { code: 'SESSION_EXPIRED' } }),
+      'Please sign in or create an account to search for friends.'
+    );
+  });
+
+  test('5. Streak calculation skips unscheduled days for partial-week habits', () => {
+    const ctx = createClientContext();
+    // Habit scheduled only on Mon, Wed, Fri
+    const mwfHabit = { id: 'habit_mwf', name: 'Gym', days: ['Mon', 'Wed', 'Fri'] };
+    // 2026-10-26 is Mon, 2026-10-23 is Fri, 2026-10-21 is Wed
+    ctx.completions['2026-10-26'] = { habit_mwf: true };
+    ctx.completions['2026-10-23'] = { habit_mwf: true };
+    ctx.completions['2026-10-21'] = { habit_mwf: true };
+
+    const streak = ctx.getStreak(mwfHabit, '2026-10-26');
+    assert.strictEqual(streak, 3, 'Streak should count 3 consecutive scheduled days across weekend gap');
+  });
+
+  test('6. Backup Restore truncates oversized habit names and ignores non-object entries', () => {
+    const ctx = createClientContext();
+    const longName = 'A'.repeat(150);
+    const restored = ctx.restoreFromJson({
+      habits: [
+        null,
+        'invalid-string-entry',
+        { id: 'long_name_1', name: longName },
+        { id: 'no_name_1' }
+      ],
+      completions: {},
+      dailyTasks: {}
+    });
+
+    assert.strictEqual(restored.habits.length, 2);
+    assert.strictEqual(restored.habits[0].name.length, 100);
+    assert.strictEqual(restored.habits[1].name, 'Untitled Habit');
   });
 });
