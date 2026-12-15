@@ -3970,6 +3970,16 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         const connectSrc = connectSrcMatch[1];
         assert.strictEqual(connectSrc.includes('*.googleapis.com'), false, `connect-src on ${route} must NOT use *.googleapis.com wildcard`);
         assert.ok(connectSrc.includes('https://firestore.googleapis.com'), 'connect-src must allow firestore.googleapis.com');
+        assert.ok(connectSrc.includes('https://www.google.com'), 'connect-src must allow www.google.com for reCAPTCHA');
+
+        const styleSrcMatch = csp.match(/style-src\s+([^;]+)/i);
+        assert.ok(styleSrcMatch, `style-src directive must exist on ${route}`);
+        assert.ok(styleSrcMatch[1].includes('https://accounts.google.com'), 'style-src must allow accounts.google.com for GIS /gsi/style');
+
+        const frameSrcMatch = csp.match(/frame-src\s+([^;]+)/i);
+        assert.ok(frameSrcMatch, `frame-src directive must exist on ${route}`);
+        assert.ok(frameSrcMatch[1].includes('https://www.google.com'), 'frame-src must allow www.google.com for reCAPTCHA');
+        assert.ok(frameSrcMatch[1].includes('https://recaptcha.google.com'), 'frame-src must allow recaptcha.google.com for reCAPTCHA');
       }
     });
 

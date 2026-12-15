@@ -265,9 +265,10 @@ app.use(helmet({
       ],
       styleSrc: [
         "'self'",
-        "'unsafe-inline'",             // Required for dynamic inline style attributes in rendered views
-        "https://fonts.googleapis.com",
-        "https://fonts.gstatic.com"
+        "'unsafe-inline'",             // Required for dynamic inline style attributes (745 attrs in HTML/JS)
+        "https://fonts.googleapis.com",// Google Fonts stylesheets (Plus Jakarta Sans, JetBrains Mono)
+        "https://fonts.gstatic.com",   // Google Fonts companion styles
+        "https://accounts.google.com"  // Google Identity Services (GIS) injected /gsi/style stylesheet
       ],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
       imgSrc: ["'self'", "data:", "blob:", "https:"],
@@ -275,12 +276,18 @@ app.use(helmet({
         "'self'",                               // Same-origin backend API
         "https://habbittracker-1.onrender.com", // Production Render API origin (for Android WebView)
         "https://appassets.androidplatform.net",// Android WebViewAssetLoader local assets origin
-        "https://firestore.googleapis.com",     // Cloud Firestore real-time listeners (nudges & profile)
+        "https://firestore.googleapis.com",     // Cloud Firestore real-time listeners (WebChannel/long-polling)
         "https://identitytoolkit.googleapis.com",// Firebase Auth & Phone OTP verification
         "https://securetoken.googleapis.com",   // Firebase Auth token refresh
-        "https://accounts.google.com"           // Google Identity Services (GIS)
+        "https://accounts.google.com",          // Google Identity Services (GIS) sign-in
+        "https://www.google.com"                // reCAPTCHA verification for Firebase Phone OTP
       ],
-      frameSrc: ["'self'", "https://accounts.google.com", "https://www.google.com"],
+      frameSrc: [
+        "'self'",
+        "https://accounts.google.com",          // Google Identity Services (GIS) One-Tap / chooser iframe
+        "https://www.google.com",               // reCAPTCHA v2/invisible iframe for Firebase Phone Auth
+        "https://recaptcha.google.com"          // reCAPTCHA fallback frame origin
+      ],
       objectSrc: ["'none'"],
       upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
     }
