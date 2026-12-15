@@ -3695,6 +3695,198 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.deepStrictEqual(ghostBody, wrongPassBody, 'Unknown user and wrong password must return identical error responses');
     });
   });
+
+  describe('Step 27: Async Bcrypt, Plaintext Rejection, Untrimmed Passwords, Uniform Plan Limits & Backup Validation', () => {
+    test('1. Rejects legacy plaintext passwords at login (no plaintext fallback)', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `plainrej_${sfx}`;
+      await dbAdapter.saveUser(u, {
+        username: u,
+        fullName: 'Plaintext User',
+        password: 'PlaintextPassword123!',
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+
+      const res = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: u, password: 'PlaintextPassword123!' })
+      });
+      assert.strictEqual(res.status, 401, 'Plaintext stored password must be rejected without fallback');
+    });
+
+    test('2. Preserves leading/trailing spaces in new passwords and migrates legacy trimmed accounts on login', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+
+      // 2a: New registration preserves exact spaces
+      const uNew = `space_new_${sfx}`;
+      const exactPass = '  SpacePass123  ';
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: uNew, fullName: 'Space New', className: 'S1', password: exactPass })
+      });
+      assert.strictEqual(regRes.status, 200);
+
+      // Trimmed password must fail for new account
+      const wrongTrimRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: uNew, password: 'SpacePass123' })
+      });
+      assert.strictEqual(wrongTrimRes.status, 401, 'Trimmed password must not match untrimmed new account');
+
+      // Exact untrimmed password succeeds
+      const exactRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: uNew, password: exactPass })
+      });
+      assert.strictEqual(exactRes.status, 200);
+
+      // 2b: Legacy account hashed from trimmed password migrates to exact untrimmed password on login
+      const uLegacy = `space_leg_${sfx}`;
+      const bcrypt = require('bcryptjs');
+      const legacyTrimmedHash = await bcrypt.hash('LegacyTrim123', 12);
+      await dbAdapter.saveUser(uLegacy, {
+        username: uLegacy,
+        fullName: 'Legacy Trim',
+        password: legacyTrimmedHash,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+
+      const migRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: uLegacy, password: ' LegacyTrim123 ' })
+      });
+      assert.strictEqual(migRes.status, 200, 'Legacy trimmed account should still log in during migration');
+
+      const updatedUser = await dbAdapter.getUser(uLegacy);
+      assert.strictEqual(
+        await bcrypt.compare(' LegacyTrim123 ', updatedUser.password),
+        true,
+        'Account password hash should be re-hashed with exact untrimmed password after legacy login'
+      );
+    });
+
+    test('3. /api/backup enforces free-plan 5-habit limit (closes bypass) while allowing Pro users >5 habits', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const freeUser = `bkfree_${sfx}`;
+      const proUser = `bkpro_${sfx}`;
+      await dbAdapter.saveUser(freeUser, { username: freeUser, fullName: 'Free Backup', plan: 'free', createdAt: new Date().toISOString() });
+      await dbAdapter.saveUser(proUser, { username: proUser, fullName: 'Pro Backup', plan: 'pro', createdAt: new Date().toISOString() });
+      const freeTok = await dbAdapter.createSession(freeUser, 24);
+      const proTok = await dbAdapter.createSession(proUser, 24);
+
+      const sixHabits = [
+        { id: 'h1', name: 'Habit 1' },
+        { id: 'h2', name: 'Habit 2' },
+        { id: 'h3', name: 'Habit 3' },
+        { id: 'h4', name: 'Habit 4' },
+        { id: 'h5', name: 'Habit 5' },
+        { id: 'h6', name: 'Habit 6' }
+      ];
+
+      const freeRes = await fetch(`${baseUrl}/api/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${freeTok}` },
+        body: JSON.stringify({ habits: sixHabits })
+      });
+      assert.strictEqual(freeRes.status, 403, 'Free user must be blocked from backing up >5 habits');
+      const freeData = await freeRes.json();
+      assert.strictEqual(freeData.code, 'PLAN_LIMIT_EXCEEDED');
+
+      const proRes = await fetch(`${baseUrl}/api/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${proTok}` },
+        body: JSON.stringify({ habits: sixHabits })
+      });
+      assert.strictEqual(proRes.status, 200, 'Pro user should be allowed to back up >5 habits');
+    });
+
+    test('4. Null and empty-object habits return HTTP 400 (never 500) on /api/sync and /api/backup', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `nullhab_${sfx}`;
+      await dbAdapter.saveUser(u, { username: u, fullName: 'Null Habit', plan: 'pro', createdAt: new Date().toISOString() });
+      const tok = await dbAdapter.createSession(u, 24);
+
+      for (const endpoint of ['/api/sync', '/api/backup']) {
+        for (const badHabits of [[null], [{}], [{ name: '' }], [123]]) {
+          const res = await fetch(`${baseUrl}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+            body: JSON.stringify({ habits: badHabits })
+          });
+          assert.strictEqual(res.status, 400, `${endpoint} with habits=${JSON.stringify(badHabits)} must return 400, not 500`);
+        }
+      }
+    });
+
+    test('5. /api/backup returns HTTP 413 when serialized backup exceeds 900 KB and validates completions/dailyTasks shapes', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `bksize_${sfx}`;
+      await dbAdapter.saveUser(u, { username: u, fullName: 'Size Guard', plan: 'pro', createdAt: new Date().toISOString() });
+      const tok = await dbAdapter.createSession(u, 24);
+
+      // 5a: Valid client export format succeeds
+      const validRes = await fetch(`${baseUrl}/api/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({
+          habits: [{ id: 'h1', name: 'Read', days: ['Mon', 'Wed'] }],
+          completions: { '2026-12-15': { h1: true } },
+          dailyTasks: { '2026-12-15': [{ id: 't1', name: 'Buy book', done: false, reminderTime: null }] },
+          weeklyMeta: { focus: 'Reading', goalPercent: 90 }
+        })
+      });
+      assert.strictEqual(validRes.status, 200);
+
+      // 5b: Malformed completions/dailyTasks rejected with 400
+      const badCompRes = await fetch(`${baseUrl}/api/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({
+          habits: ['Read'],
+          completions: { '2026-12-15': 'not-an-object' }
+        })
+      });
+      assert.strictEqual(badCompRes.status, 400);
+
+      // 5c: Oversized backup (>900 KB, <2 MB Express limit) returns 413 BACKUP_TOO_LARGE
+      const hugeDailyTasks = {};
+      for (let d = 0; d < 100; d++) {
+        const dateKey = `2026-01-${String(d + 1).padStart(3, '0')}`;
+        hugeDailyTasks[dateKey] = [];
+        for (let t = 0; t < 60; t++) {
+          hugeDailyTasks[dateKey].push({
+            id: `t_${d}_${t}`,
+            name: 'X'.repeat(180),
+            done: false,
+            reminderTime: null
+          });
+        }
+      }
+      const hugeRes = await fetch(`${baseUrl}/api/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({
+          habits: [{ id: 'h1', name: 'Read' }],
+          dailyTasks: hugeDailyTasks
+        })
+      });
+      assert.strictEqual(hugeRes.status, 413, 'Backup >900KB must return HTTP 413');
+      const hugeData = await hugeRes.json();
+      assert.strictEqual(hugeData.code, 'BACKUP_TOO_LARGE');
+    });
+  });
 });
 
 

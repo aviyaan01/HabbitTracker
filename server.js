@@ -92,18 +92,35 @@ const SESSION_EXPIRY_HOURS = parseInt(process.env.SESSION_EXPIRY_HOURS, 10) || 2
 // Password Security & Hashing Config (P0 Scalability & Security)
 const BCRYPT_SALT_ROUNDS = 12;
 
-function hashPassword(plainPassword) {
-  return bcrypt.hashSync(plainPassword, BCRYPT_SALT_ROUNDS);
+function isBcryptHash(val) {
+  return typeof val === 'string' && (val.startsWith('$2a$') || val.startsWith('$2b$') || val.startsWith('$2y$'));
 }
 
-function verifyPassword(plainPassword, storedPassword) {
-  if (!plainPassword || !storedPassword) return false;
-  // If stored password is an existing bcrypt hash
-  if (storedPassword.startsWith('$2a$') || storedPassword.startsWith('$2b$')) {
-    return bcrypt.compareSync(plainPassword, storedPassword);
+async function hashPassword(plainPassword) {
+  return bcrypt.hash(plainPassword, BCRYPT_SALT_ROUNDS);
+}
+
+async function verifyPassword(plainPassword, storedPassword) {
+  if (typeof plainPassword !== 'string' || !plainPassword || !isBcryptHash(storedPassword)) {
+    return false;
   }
-  // Seamless migration: If stored password was created prior to hashing (plaintext fallback)
-  return storedPassword === plainPassword;
+  return bcrypt.compare(plainPassword, storedPassword);
+}
+
+// Compatibility helper: verifies the exact untrimmed password first; for legacy accounts created
+// when passwords were trimmed, falls back to trimmed comparison and signals caller to re-hash exact.
+async function verifyPasswordWithLegacyTrim(rawPassword, storedPassword) {
+  if (typeof rawPassword !== 'string' || !rawPassword || !isBcryptHash(storedPassword)) {
+    return { ok: false, usedLegacyTrim: false };
+  }
+  if (await verifyPassword(rawPassword, storedPassword)) {
+    return { ok: true, usedLegacyTrim: false };
+  }
+  const trimmed = rawPassword.trim();
+  if (trimmed !== rawPassword && trimmed.length > 0 && await verifyPassword(trimmed, storedPassword)) {
+    return { ok: true, usedLegacyTrim: true };
+  }
+  return { ok: false, usedLegacyTrim: false };
 }
 
 // Automatic UID Backfill for legacy Firestore user profiles (Firebase Auth UID only — NEVER Google sub)
@@ -820,7 +837,7 @@ const RegisterInputSchema = z.object({
   username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Username must be 3-20 lowercase letters, numbers, or underscores.'),
   fullName: z.string().trim().min(2, 'Full name must be 2-60 characters.').max(60, 'Full name must be 2-60 characters.'),
   className: z.string().trim().min(1, 'Class must be 1-30 characters.').max(30, 'Class must be 1-30 characters.'),
-  password: z.string().trim().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
 });
 
 const LoginInputSchema = z.object({
@@ -837,7 +854,7 @@ const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
 
 const RestoreInputSchema = z.object({
   username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Enter a valid username.'),
-  password: z.string().trim().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
 });
 
 const ProfileUpdateInputSchema = z.object({
@@ -851,27 +868,105 @@ const ProfileUpdateInputSchema = z.object({
   newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(128).optional().or(z.literal(''))
 }).passthrough();
 
-const SyncInputSchema = z.object({
-  basic_habit_names: z.array(z.string().max(100)).max(100).optional(),
-  habits: z.array(z.any()).max(100).optional(),
-  activity: z.object({
-    highestStreak: z.number().or(z.string()).optional(),
-    todayCompleted: z.number().or(z.string()).optional(),
-    todayTotal: z.number().or(z.string()).optional()
-  }).optional(),
-  data: z.any().optional()
+const FREE_PLAN_HABIT_LIMIT = 5;
+const MAX_BACKUP_BYTES = 900 * 1024; // 900 KB safety ceiling below Firestore's 1 MiB document limit
+
+const HabitEntrySchema = z.union([
+  z.string().trim().min(1, 'Habit name cannot be empty.').max(100, 'Habit name cannot exceed 100 characters.'),
+  z.object({
+    name: z.string().trim().min(1, 'Habit name is required.').max(100, 'Habit name cannot exceed 100 characters.')
+  }).passthrough()
+]);
+
+const ActivityInputSchema = z.object({
+  highestStreak: z.number().or(z.string()).optional(),
+  todayCompleted: z.number().or(z.string()).optional(),
+  todayTotal: z.number().or(z.string()).optional()
 }).passthrough();
 
-const BackupInputSchema = z.object({
-  habits: z.array(z.any()).max(500).optional(),
-  completions: z.record(z.any()).optional(),
-  dailyTasks: z.record(z.any()).optional(),
-  weeklyMeta: z.record(z.any()).optional(),
-  habitHistory: z.record(z.any()).optional(),
-  activeChallenges: z.array(z.any()).optional(),
-  activity: z.record(z.any()).optional(),
-  exportedAt: z.string().optional()
+const SyncDataInnerSchema = z.object({
+  basic_habit_names: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+  habits: z.array(HabitEntrySchema).max(100).optional(),
+  activity: ActivityInputSchema.optional()
 }).passthrough();
+
+const SyncInputSchema = z.object({
+  basic_habit_names: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+  habits: z.array(HabitEntrySchema).max(100).optional(),
+  activity: ActivityInputSchema.optional(),
+  data: SyncDataInnerSchema.optional()
+}).passthrough();
+
+const CompletionsDaySchema = z.record(
+  z.string().max(128),
+  z.union([z.boolean(), z.number()])
+).refine((obj) => Object.keys(obj).length <= 500, 'Too many habit completion entries for a single day.');
+
+const CompletionsSchema = z.record(
+  z.string().max(64),
+  CompletionsDaySchema
+).refine((obj) => Object.keys(obj).length <= 2000, 'Too many completion date entries in backup.');
+
+const DailyTaskItemSchema = z.object({
+  id: z.string().max(128).optional(),
+  name: z.string().max(200).optional(),
+  text: z.string().max(200).optional(),
+  done: z.boolean().optional(),
+  reminderTime: z.string().max(32).nullable().optional()
+}).passthrough();
+
+const DailyTasksSchema = z.record(
+  z.string().max(64),
+  z.array(DailyTaskItemSchema).max(200)
+).refine((obj) => Object.keys(obj).length <= 2000, 'Too many daily task date entries in backup.');
+
+const BoundedRecordSchema = z.record(
+  z.string().max(128),
+  z.any()
+).refine((obj) => Object.keys(obj).length <= 500, 'Too many entries in backup metadata map.');
+
+const BackupInputSchema = z.object({
+  habits: z.array(HabitEntrySchema).max(500).optional(),
+  completions: CompletionsSchema.optional(),
+  dailyTasks: DailyTasksSchema.optional(),
+  weeklyMeta: BoundedRecordSchema.optional(),
+  habitHistory: BoundedRecordSchema.optional(),
+  activeChallenges: z.array(z.any()).max(200).optional(),
+  activity: ActivityInputSchema.optional(),
+  exportedAt: z.string().max(64).optional()
+}).passthrough();
+
+function extractHabitNames(rawHabits) {
+  if (!Array.isArray(rawHabits)) return [];
+  const names = [];
+  for (const h of rawHabits) {
+    if (typeof h === 'string') {
+      const t = h.trim();
+      if (t) names.push(t);
+    } else if (h && typeof h === 'object' && typeof h.name === 'string') {
+      const t = h.name.trim();
+      if (t) names.push(t);
+    }
+  }
+  return [...new Set(names)];
+}
+
+function checkHabitPlanLimit(user, habitNames) {
+  const currentPlan = (user && user.plan) || 'free';
+  if (currentPlan === 'free' && habitNames.length > FREE_PLAN_HABIT_LIMIT) {
+    return {
+      allowed: false,
+      status: 403,
+      body: {
+        error: `Free plan limit exceeded (max ${FREE_PLAN_HABIT_LIMIT} habits). Please upgrade to Pro for unlimited habits!`,
+        code: 'PLAN_LIMIT_EXCEEDED',
+        habitCount: habitNames.length,
+        limit: FREE_PLAN_HABIT_LIMIT
+      }
+    };
+  }
+  return { allowed: true };
+}
 
 const SyncOfflineAccountSchema = z.object({
   username: z.string().trim().min(3).max(30),
@@ -953,7 +1048,7 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
     fullName,
     fullNameLower: (fullName || '').trim().toLowerCase(),
     className,
-    password: hashPassword(password),
+    password: await hashPassword(password),
     email: null,
     emailVerified: false,
     basic_habit_names: [],
@@ -1017,16 +1112,17 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
 
   const user = await dbAdapter.getUser(matchedUser, { includeDeleted: true });
   if (!user) {
-    // Timing equalization: run dummy bcrypt compare so unknown user latency matches wrong password latency
+    // Timing equalization: run async dummy bcrypt compare so unknown user latency matches wrong password latency
     dummyBcryptCompareCount += 1;
-    verifyPassword(password.trim(), DUMMY_BCRYPT_HASH);
+    await verifyPassword(password, DUMMY_BCRYPT_HASH);
     await dbAdapter.recordLoginFailure(matchedUser, lockoutCfg);
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
 
   if (user.isDeleted) {
     const storedPass = user.password || user.passwordHash;
-    if (storedPass && verifyPassword(password.trim(), storedPass)) {
+    const delCheck = storedPass ? await verifyPasswordWithLegacyTrim(password, storedPass) : { ok: false };
+    if (delCheck.ok) {
       await dbAdapter.clearLoginFailures(matchedUser);
       return res.status(409).json({
         error: 'This account is deactivated and pending deletion. Restore it within the 30-day recovery window.',
@@ -1044,7 +1140,8 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
     return res.status(401).json({ error: 'System accounts cannot be logged into directly.', code: 'SYSTEM_ACCOUNT_LOCKED' });
   }
 
-  if (!verifyPassword(password.trim(), user.password || user.passwordHash)) {
+  const loginCheck = await verifyPasswordWithLegacyTrim(password, user.password || user.passwordHash);
+  if (!loginCheck.ok) {
     await dbAdapter.recordLoginFailure(matchedUser, lockoutCfg);
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
@@ -1052,9 +1149,9 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
   // Successful login resets per-account failure counters
   await dbAdapter.clearLoginFailures(matchedUser);
 
-  // Automatic Migration: Upgrade legacy plaintext password to secure bcrypt hash on successful login
-  if (user.password && !user.password.startsWith('$2a$') && !user.password.startsWith('$2b$')) {
-    user.password = hashPassword(password.trim());
+  // Seamless migration: if the account matched via legacy trimmed password, re-hash the exact untrimmed password
+  if (loginCheck.usedLegacyTrim) {
+    user.password = await hashPassword(password);
     await dbAdapter.saveUser(matchedUser, user);
   }
 
@@ -1522,14 +1619,15 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
     }
 
     let passwordChanged = false;
-    // 7. Handle Password Update (Only when non-empty password is submitted)
-    if (newPassword && typeof newPassword === 'string' && newPassword.trim().length >= MIN_PASSWORD_LENGTH) {
+    // 7. Handle Password Update (Only when non-empty password is submitted; passwords are NOT trimmed)
+    if (newPassword && typeof newPassword === 'string' && newPassword.length >= MIN_PASSWORD_LENGTH) {
       if (user.password) {
-        if (!currentPassword || !verifyPassword(currentPassword.trim(), user.password)) {
+        const curCheck = currentPassword ? await verifyPasswordWithLegacyTrim(currentPassword, user.password) : { ok: false };
+        if (!curCheck.ok) {
           return res.status(400).json({ error: 'Current password does not match!' });
         }
       }
-      user.password = hashPassword(newPassword.trim());
+      user.password = await hashPassword(newPassword);
       passwordChanged = true;
     }
 
@@ -1609,8 +1707,13 @@ app.post('/api/user/restore', authRateLimiter, validateBody(RestoreInputSchema),
     if (!storedPassword) {
       return res.status(401).json({ error: 'This account has no password set and cannot be restored with password sign-in.' });
     }
-    if (!verifyPassword(password.trim(), storedPassword)) {
+    const restoreCheck = await verifyPasswordWithLegacyTrim(password, storedPassword);
+    if (!restoreCheck.ok) {
       return res.status(401).json({ error: 'Incorrect password.' });
+    }
+    if (restoreCheck.usedLegacyTrim) {
+      user.password = await hashPassword(password);
+      await dbAdapter.saveUser(cleanUser, user);
     }
 
     // Capture friends list BEFORE calling restoreUser for guaranteed cache invalidation
@@ -1670,22 +1773,15 @@ app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, re
 
   let habitNames = [];
   if (Array.isArray(data.basic_habit_names)) {
-    habitNames = data.basic_habit_names.map(n => String(n).trim()).filter(Boolean);
+    habitNames = extractHabitNames(data.basic_habit_names);
   } else if (Array.isArray(data.habits)) {
-    habitNames = data.habits.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean);
+    habitNames = extractHabitNames(data.habits);
   }
-  // Deduplicate habit names to prevent duplicates from consuming quota
-  habitNames = [...new Set(habitNames)];
 
-  // Server-side Freemium Plan Gating (PRD F1/F8 & TRD §4.2)
-  const currentPlan = user.plan || 'free';
-  if (currentPlan === 'free' && habitNames.length > 5) {
-    return res.status(403).json({
-      error: 'Free plan limit exceeded (max 5 habits). Please upgrade to Pro for unlimited habits!',
-      code: 'PLAN_LIMIT_EXCEEDED',
-      habitCount: habitNames.length,
-      limit: 5
-    });
+  // Server-side Freemium Plan Gating (shared helper across /api/sync and /api/backup)
+  const planCheck = checkHabitPlanLimit(user, habitNames);
+  if (!planCheck.allowed) {
+    return res.status(planCheck.status).json(planCheck.body);
   }
 
   user.basic_habit_names = habitNames;
@@ -1725,6 +1821,13 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
 
     const backupPayload = req.body || {};
     const habitsList = Array.isArray(backupPayload.habits) ? backupPayload.habits : [];
+    const habitNames = extractHabitNames(habitsList);
+
+    // Enforce the same free-plan habit limit on /api/backup as on /api/sync
+    const planCheck = checkHabitPlanLimit(user, habitNames);
+    if (!planCheck.allowed) {
+      return res.status(planCheck.status).json(planCheck.body);
+    }
 
     // Store complete full backup in user's record
     const cloudBackup = {
@@ -1740,8 +1843,19 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
       activeChallenges: backupPayload.activeChallenges || []
     };
 
+    // Guard against Firestore's 1 MiB document size limit (900 KB safety ceiling)
+    const serializedBytes = Buffer.byteLength(JSON.stringify(cloudBackup), 'utf8');
+    if (serializedBytes > MAX_BACKUP_BYTES) {
+      return res.status(413).json({
+        error: `Backup payload exceeds maximum allowed size of ${Math.floor(MAX_BACKUP_BYTES / 1024)} KB (Firestore 1 MB document limit). Please trim old history and try again.`,
+        code: 'BACKUP_TOO_LARGE',
+        maxBytes: MAX_BACKUP_BYTES,
+        actualBytes: serializedBytes
+      });
+    }
+
     // Note: cloudBackup is never attached directly to user document to prevent hitting Firestore's 1MB limit
-    user.basic_habit_names = [...new Set(habitsList.map(h => typeof h === 'string' ? h.trim() : (h.name || '').trim()).filter(Boolean))];
+    user.basic_habit_names = habitNames;
     if (backupPayload.activity && typeof backupPayload.activity === 'object') {
       user.activity = {
         highestStreak: Math.max(0, parseInt(backupPayload.activity.highestStreak, 10) || 0),
@@ -1927,15 +2041,16 @@ async function verifySyncIdentityProof(req, existingUser) {
     }
   }
 
-  // 3. Check password
+  // 3. Check password (exact match first; legacy trimmed fallback for pre-migration accounts)
   if (password && typeof password === 'string') {
     if (existingUser) {
-      if (verifyPassword(password.trim(), existingUser.password)) {
-        return { verified: true, method: 'password' };
+      const pwCheck = await verifyPasswordWithLegacyTrim(password, existingUser.password);
+      if (pwCheck.ok) {
+        return { verified: true, method: 'password', usedLegacyTrim: pwCheck.usedLegacyTrim };
       }
       return { verified: false, error: 'Incorrect account password.' };
     } else {
-      if (password.trim().length >= MIN_PASSWORD_LENGTH) {
+      if (password.length >= MIN_PASSWORD_LENGTH) {
         return { verified: true, method: 'password' };
       }
       return { verified: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.` };
@@ -1996,7 +2111,7 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
         plan: 'free',
         createdAt: new Date().toISOString(),
         firebaseUid: (proof.decoded && proof.decoded.uid) || null,
-        password: password ? hashPassword(password.trim()) : null
+        password: password ? await hashPassword(password) : null
       };
       await dbAdapter.saveUser(normUser, newUser);
     } else {
