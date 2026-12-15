@@ -36,6 +36,7 @@ firebase-key.json
 *firebase-key*.json
 service-account*.json
 **/firebase-key.json
+app/google-services.json
 
 # Dependencies & Build artifacts
 **/node_modules/

@@ -33,6 +33,17 @@
 }
 
 # =============================================
+# Android WebView JavaScript Bridge (R8 Keep)
+# =============================================
+-keepattributes JavascriptInterface
+-keep class com.example.habittracker.MainActivity$AndroidBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class com.example.habittracker.MainActivity$AndroidBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# =============================================
 # General Android
 # =============================================
 -keepattributes SourceFile,LineNumberTable

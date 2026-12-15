@@ -473,41 +473,38 @@
   const API_BASE = getApiBase();
   let authMode = 'login';
 
-  // Firebase Firestore Real-Time Cloud Database Setup
-  const DEFAULT_FIREBASE_CONFIG = {
-    apiKey: "AIzaSyB_HabbitTracker_Universal_Key",
-    authDomain: "habbittracker-13150.firebaseapp.com",
-    projectId: "habbittracker-13150",
-    storageBucket: "habbittracker-13150.appspot.com",
-    messagingSenderId: "365378782048",
-    appId: "1:365378782048:web:habbittracker"
-  };
-
+  // Firebase Firestore Real-Time Cloud Database Setup (loaded strictly from /api/config — no placeholder keys)
   let dbFirestore = null;
+  let firebaseConfigError = '';
   let phoneConfirmationResult = null;
   let recaptchaVerifier = null;
 
   async function initLoginFirestore() {
     if (typeof firebase === 'undefined') return;
     try {
-      let config = null;
-      try {
-        const res = await fetch(`${API_BASE}/api/config`);
-        if (res.ok) {
-          const cfg = await res.json();
-          if (cfg && cfg.firebase && cfg.firebase.projectId) {
-            config = { ...DEFAULT_FIREBASE_CONFIG, ...cfg.firebase };
-            if (!config.apiKey) config.apiKey = DEFAULT_FIREBASE_CONFIG.apiKey;
-          }
-        }
-      } catch(e){}
-      if (!config) config = DEFAULT_FIREBASE_CONFIG;
+      const res = await fetch(`${API_BASE}/api/config`);
+      if (!res.ok) {
+        firebaseConfigError = 'Firebase configuration could not be loaded from /api/config.';
+        console.error(firebaseConfigError);
+        return;
+      }
+      const cfg = await res.json().catch(() => ({}));
+      const fbCfg = cfg && cfg.firebase ? cfg.firebase : null;
+      if (!fbCfg || !fbCfg.apiKey || !fbCfg.projectId) {
+        firebaseConfigError = 'Firebase is not configured on this server (missing FIREBASE_API_KEY in /api/config).';
+        console.warn(firebaseConfigError);
+        return;
+      }
 
       if (!firebase.apps || !firebase.apps.length) {
-        firebase.initializeApp(config);
+        firebase.initializeApp(fbCfg);
       }
       dbFirestore = firebase.firestore();
-    } catch(e){}
+      firebaseConfigError = '';
+    } catch (e) {
+      firebaseConfigError = 'Failed to initialize Firebase from /api/config.';
+      console.warn(firebaseConfigError, e);
+    }
   }
   initLoginFirestore();
 
@@ -539,6 +536,10 @@
   // FIREBASE PHONE / SMS AUTHENTICATION
   // =============================================
   function openPhoneAuthModal() {
+    if (!firebase || !firebase.apps || !firebase.apps.length) {
+      showToast('⚠️ ' + (firebaseConfigError || 'Phone Sign-In is unavailable because Firebase is not configured on this server.'), 4000);
+      return;
+    }
     const modal = document.getElementById('phoneAuthModal');
     if (!modal) return;
     modal.classList.remove('hidden');

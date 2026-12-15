@@ -1,0 +1,38 @@
+{
+  "_comment": "TODO: Replace this template by downloading the real google-services.json from Firebase Console -> Project Settings -> Your Apps (Android) and saving it as app/google-services.json (gitignored).",
+  "project_info": {
+    "project_number": "REPLACE_WITH_FIREBASE_PROJECT_NUMBER",
+    "project_id": "REPLACE_WITH_FIREBASE_PROJECT_ID",
+    "storage_bucket": "REPLACE_WITH_FIREBASE_PROJECT_ID.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "REPLACE_WITH_ANDROID_APP_ID",
+        "android_client_info": {
+          "package_name": "REPLACE_WITH_FINAL_APPLICATION_ID"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "REPLACE_WITH_ANDROID_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "REPLACE_WITH_FINAL_APPLICATION_ID",
+            "certificate_hash": "REPLACE_WITH_RELEASE_SHA1_NO_COLONS"
+          }
+        },
+        {
+          "client_id": "REPLACE_WITH_WEB_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "REPLACE_WITH_FIREBASE_ANDROID_API_KEY"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}

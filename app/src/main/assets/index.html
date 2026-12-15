@@ -7551,16 +7551,8 @@
 
         // =============================================
         // FIREBASE CLOUD FIRESTORE REAL-TIME INTEGRATION
+        // Loaded strictly from /api/config — no placeholder API keys
         // =============================================
-        const DEFAULT_FIREBASE_CONFIG = {
-          apiKey: "AIzaSyB_HabbitTracker_Universal_Key",
-          authDomain: "habbittracker-13150.firebaseapp.com",
-          projectId: "habbittracker-13150",
-          storageBucket: "habbittracker-13150.appspot.com",
-          messagingSenderId: "365378782048",
-          appId: "1:365378782048:web:habbittracker"
-        };
-
         let dbFirestore = null;
         let firestoreEnabled = false;
         let firestoreUserUnsubscribe = null;
@@ -7572,23 +7564,21 @@
           try {
             let config = customConfig;
             if (!config) {
-              const saved = localStorage.getItem('habbittracker_firebase_config');
-              if (saved) {
-                try { config = JSON.parse(saved); } catch(e){}
+              const res = await fetch(`${API_BASE}/api/config`);
+              if (res.ok) {
+                const cfg = await res.json().catch(() => ({}));
+                if (cfg && cfg.firebase) {
+                  config = cfg.firebase;
+                }
               }
             }
-            if (!config) {
-              try {
-                const res = await fetch(`${API_BASE}/api/config`);
-                if (res.ok) {
-                  const cfg = await res.json();
-                  if (cfg && cfg.firebase && cfg.firebase.projectId) {
-                    config = cfg.firebase;
-                  }
-                }
-              } catch(e) {}
+            if (!config || !config.apiKey || !config.projectId) {
+              console.error('Firebase is not configured: /api/config returned an empty apiKey or projectId.');
+              if (typeof showToast === 'function') {
+                showToast('⚠️ Real-time cloud sync is unavailable (Firebase API key not configured on server).', 4000);
+              }
+              return null;
             }
-            if (!config) config = DEFAULT_FIREBASE_CONFIG;
 
             if (!firebase.apps || !firebase.apps.length) {
               firebase.initializeApp(config);
