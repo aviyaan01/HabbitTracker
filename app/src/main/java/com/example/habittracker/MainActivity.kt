@@ -2,10 +2,11 @@ package com.example.habittracker
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -13,26 +14,29 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
-import android.app.AlertDialog
-import android.text.InputType
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.webkit.JavascriptInterface
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewAssetLoader
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.launch
-import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        private val ALLOWED_WEBVIEW_HOSTS = setOf(
+            "appassets.androidplatform.net",
+            "habbittracker-1.onrender.com"
+        )
+    }
 
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -53,18 +57,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isTrustedOrigin(urlString: String?): Boolean {
+        if (urlString.isNullOrBlank()) return false
+        val uri = try {
+            Uri.parse(urlString)
+        } catch (_: Exception) {
+            return false
+        }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return scheme == "https" && host in ALLOWED_WEBVIEW_HOSTS
+    }
+
     inner class AndroidBridge {
         @JavascriptInterface
         fun signInWithGoogle() {
             runOnUiThread {
-                launchGoogleSignIn()
+                if (::webView.isInitialized && isTrustedOrigin(webView.url)) {
+                    launchGoogleSignIn()
+                }
             }
         }
 
         @JavascriptInterface
         fun triggerGoogleSignIn() {
             runOnUiThread {
-                launchGoogleSignIn()
+                if (::webView.isInitialized && isTrustedOrigin(webView.url)) {
+                    launchGoogleSignIn()
+                }
             }
         }
     }
@@ -89,11 +109,11 @@ class MainActivity : ComponentActivity() {
                 val result = credentialManager.getCredential(this@MainActivity, request)
                 handleCredentialResponse(result.credential)
             } catch (e: GetCredentialException) {
-                e.printStackTrace()
-                promptGoogleAccountFallback()
+                android.util.Log.w("HabbitTracker", "Google Sign-In cancelled or failed: ${e.message}")
+                notifyGoogleSignInError("Google Sign-In could not be completed. Please try again or sign in with username and password.")
             } catch (e: Exception) {
-                e.printStackTrace()
-                promptGoogleAccountFallback()
+                android.util.Log.e("HabbitTracker", "Unexpected Google Sign-In error", e)
+                notifyGoogleSignInError("Google Sign-In failed. Please try again later.")
             }
         }
     }
@@ -111,47 +131,33 @@ class MainActivity : ComponentActivity() {
                 val safeIdToken = org.json.JSONObject.quote(idToken)
 
                 runOnUiThread {
-                    webView.evaluateJavascript(
-                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeDisplayName, $safeIdToken); }",
-                        null
-                    )
+                    if (::webView.isInitialized && isTrustedOrigin(webView.url)) {
+                        webView.evaluateJavascript(
+                            "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeDisplayName, $safeIdToken); }",
+                            null
+                        )
+                    }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
-                promptGoogleAccountFallback()
+                android.util.Log.e("HabbitTracker", "Failed to parse Google ID token credential", e)
+                notifyGoogleSignInError("Google Sign-In verification failed. Please try again.")
             }
         } else {
-            promptGoogleAccountFallback()
+            notifyGoogleSignInError("Unsupported credential type returned by Google Sign-In.")
         }
     }
 
-    private fun promptGoogleAccountFallback() {
-        val input = EditText(this).apply {
-            hint = "user@gmail.com"
-            inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-        }
-        val container = FrameLayout(this).apply {
-            setPadding(50, 20, 50, 10)
-            addView(input)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Google Sign-In")
-            .setMessage("Choose or enter your Google account email:")
-            .setView(container)
-            .setPositiveButton("Sign In") { _, _ ->
-                val email = input.text.toString().trim()
-                if (email.isNotEmpty() && email.contains("@")) {
-                    val name = email.substringBefore("@")
-                    val safeEmail = org.json.JSONObject.quote(email)
-                    val safeName = org.json.JSONObject.quote(name)
-                    webView.evaluateJavascript(
-                        "if (typeof window.onAndroidGoogleSignInSuccess === 'function') { window.onAndroidGoogleSignInSuccess($safeEmail, $safeName); }",
-                        null
-                    )
-                }
+    private fun notifyGoogleSignInError(message: String) {
+        val safeMsg = org.json.JSONObject.quote(message)
+        runOnUiThread {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            if (::webView.isInitialized && isTrustedOrigin(webView.url)) {
+                webView.evaluateJavascript(
+                    "if (typeof showToast === 'function') { showToast($safeMsg); }",
+                    null
+                )
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -160,6 +166,9 @@ class MainActivity : ComponentActivity() {
 
         // Make window edge-to-edge
         WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        WebView.setWebContentsDebuggingEnabled(isDebuggable)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -171,7 +180,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
 
-            // Register Native JavaScript Bridge for Google Sign-In
+            // Register Native JavaScript Bridge for Google Sign-In (origin-checked inside bridge)
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
             // Real native app behavior: smooth scrolling with dark background
@@ -184,19 +193,13 @@ class MainActivity : ComponentActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
-                allowFileAccess = true
-                allowContentAccess = true
-                // Strictly enabled WebSettings as required for cross-origin and file:// access
-                @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = true
-                @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                allowFileAccess = false
+                allowContentAccess = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 builtInZoomControls = false
                 displayZoomControls = false
-                cacheMode = WebSettings.LOAD_NO_CACHE
                 mediaPlaybackRequiresUserGesture = false
                 // Standard chrome UA supports modern Web features.
                 userAgentString = userAgentString.replace("; wv", "")
@@ -219,43 +222,28 @@ class MainActivity : ComponentActivity() {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
-                    val url = request?.url?.toString() ?: return false
-                    // Only redirect to external browser if:
-                    // 1. It's a real external URL (not our backend or app assets)
-                    // 2. It's a user-initiated navigation (not a fetch/XHR resource load)
-                    val isOurBackend = url.contains("habbittracker-1.onrender.com")
-                    val isAssetNavigation = url.startsWith("file://") || url.startsWith("https://appassets.androidplatform.net")
-                    val isGoogleAuth = url.contains("accounts.google.com") || url.contains("google.com/o/oauth")
-                    if (isOurBackend || isAssetNavigation || isGoogleAuth) {
-                        return false // Let WebView handle it internally
-                    }
-                    // External link → open in system browser
-                    if (url.startsWith("http://") || url.startsWith("https://")) {
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                            startActivity(intent)
-                            return true
-                        } catch (e: Exception) {
-                            android.util.Log.e("HabbitTracker", "Failed to open external URL: $url", e)
-                        }
-                    }
-                    return false
-                }
+                    val uri = request?.url ?: return true
+                    val scheme = uri.scheme?.lowercase() ?: ""
+                    val host = uri.host?.lowercase() ?: ""
 
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    // LOG applied WebSettings at runtime — visible in chrome://inspect > Console
-                    val s = view?.settings
-                    android.util.Log.d("HabbitTracker", "[WebSettings] onPageFinished url=$url")
-                    android.util.Log.d("HabbitTracker", "[WebSettings] allowUniversalAccessFromFileURLs=${s?.allowUniversalAccessFromFileURLs}")
-                    android.util.Log.d("HabbitTracker", "[WebSettings] allowFileAccessFromFileURLs=${s?.allowFileAccessFromFileURLs}")
-                    android.util.Log.d("HabbitTracker", "[WebSettings] javaScriptEnabled=${s?.javaScriptEnabled}")
-                    android.util.Log.d("HabbitTracker", "[WebSettings] mixedContentMode=${s?.mixedContentMode}")
-                    // Inject a console.log visible in chrome://inspect so we can confirm
-                    view?.evaluateJavascript(
-                        """console.log('[HabbitTracker Native] Page loaded: $url | allowUniversal=${s?.allowUniversalAccessFromFileURLs} | JS=${s?.javaScriptEnabled}');""",
-                        null
-                    )
+                    // Strictly allow in-WebView navigation ONLY for exact HTTPS allowlisted hosts
+                    if (scheme == "https" && host in ALLOWED_WEBVIEW_HOSTS) {
+                        return false
+                    }
+
+                    // External HTTP/HTTPS links open in the system browser (outside WebView/AndroidBridge)
+                    if (scheme == "https" || scheme == "http") {
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, uri)
+                            startActivity(intent)
+                        } catch (e: Exception) {
+                            android.util.Log.e("HabbitTracker", "Failed to open external URL: $uri", e)
+                        }
+                        return true
+                    }
+
+                    // Block all other schemes (file://, javascript:, intent:, etc.)
+                    return true
                 }
 
                 @Suppress("DEPRECATION")
@@ -299,12 +287,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Enable chrome://inspect remote debugging (safe — only debug builds use it,
-        // but enabled here temporarily to diagnose the "Could not reach server" issue.
-        // Remove or gate on BuildConfig.DEBUG before final release.)
-        WebView.setWebContentsDebuggingEnabled(true)
-
-        webView.clearCache(true)
         setContentView(webView)
 
         if (savedInstanceState != null) {
