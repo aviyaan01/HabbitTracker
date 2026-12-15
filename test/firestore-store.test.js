@@ -432,17 +432,38 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     );
     assert.strictEqual(crossDeliverRes.statusCode, 403, 'Cannot deliver another user queue');
 
-    // User 3 links Firebase UID and flushes pending nudges
+    // User 3 links Firebase UID via verified idToken and flushes pending nudges
+    const { getApps } = require('firebase-admin/app');
+    const { getAuth } = require('firebase-admin/auth');
+    const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+    assert.ok(fbAuth, 'Firebase Admin Auth must be available');
+    const origVerifyIdToken = fbAuth.verifyIdToken;
+
+    const u3Email = `${user3}@example.com`;
+    await db.firestore.collection('users').doc(user3.toLowerCase()).update({
+      email: u3Email,
+      emailVerified: true
+    });
+
     const targetUid = 'fs_target_firebase_uid_' + testId;
-    const deliverRes = await makeRequest(
-      'POST',
-      '/api/nudges/deliver-pending',
-      { firebaseUid: targetUid },
-      { Authorization: `Bearer ${user3Token}` }
-    );
-    assert.strictEqual(deliverRes.statusCode, 200);
-    assert.strictEqual(deliverRes.data.success, true);
-    assert.strictEqual(deliverRes.data.deliveredCount, 1);
+    fbAuth.verifyIdToken = async (tok) => {
+      if (tok === 'fs_valid_u3_token') return { uid: targetUid, email: u3Email, email_verified: true };
+      throw new Error('Invalid token');
+    };
+
+    try {
+      const deliverRes = await makeRequest(
+        'POST',
+        '/api/nudges/deliver-pending',
+        { idToken: 'fs_valid_u3_token' },
+        { Authorization: `Bearer ${user3Token}` }
+      );
+      assert.strictEqual(deliverRes.statusCode, 200);
+      assert.strictEqual(deliverRes.data.success, true);
+      assert.strictEqual(deliverRes.data.deliveredCount, 1);
+    } finally {
+      fbAuth.verifyIdToken = origVerifyIdToken;
+    }
 
     // Verify user3's pendingNudges becomes empty in both DB adapter and Firestore /_private
     const u3After = await db.getUser(user3);

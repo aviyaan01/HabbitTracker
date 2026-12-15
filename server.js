@@ -106,9 +106,12 @@ function verifyPassword(plainPassword, storedPassword) {
   return storedPassword === plainPassword;
 }
 
-// Automatic UID Backfill for legacy Firestore user profiles
+// Automatic UID Backfill for legacy Firestore user profiles (Firebase Auth UID only — NEVER Google sub)
 async function backfillFirestoreUserUid(username, uid, email) {
   if (!username || !uid) return;
+  const cleanUid = String(uid).trim();
+  // Reject numeric Google OAuth `sub` IDs (18-25 digits); only genuine Firebase Auth UIDs belong in `uid`
+  if (!cleanUid || /^\d{18,25}$/.test(cleanUid)) return;
   const hasCreds = process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
     process.env.GOOGLE_APPLICATION_CREDENTIALS ||
     process.env.K_SERVICE ||
@@ -124,14 +127,15 @@ async function backfillFirestoreUserUid(username, uid, email) {
       const docSnap = await userDocRef.get();
       if (docSnap.exists) {
         const data = docSnap.data() || {};
-        if (!data.uid || data.uid !== uid) {
-          await userDocRef.set({ uid: uid }, { merge: true });
-          logger.info('[Firestore Migration] Backfilled uid for user', { username, uid });
+        // Never overwrite an already-linked different UID silently
+        if (!data.uid) {
+          await userDocRef.set({ uid: cleanUid }, { merge: true });
+          logger.info('[Firestore Migration] Backfilled Firebase Auth uid for user', { username, uid: cleanUid });
         }
       }
     }
     if (dbAdapter && typeof dbAdapter.deliverPendingNudges === 'function') {
-      await dbAdapter.deliverPendingNudges(username, uid);
+      await dbAdapter.deliverPendingNudges(username, cleanUid);
     }
   } catch (_) {}
 }
@@ -1265,8 +1269,9 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
         const token = await createSession(targetUser);
         logger.setUser(targetUser);
 
-        if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
-          backfillFirestoreUserUid(targetUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
+        const verifiedFirebaseUid = (verification.source === 'firebase' ? verification.googleSub : null) || (userObj && (userObj.firebase_uid || userObj.firebaseUid));
+        if (verifiedFirebaseUid) {
+          backfillFirestoreUserUid(targetUser, verifiedFirebaseUid, email).catch(() => {});
         }
 
         return res.json({
@@ -1328,8 +1333,9 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
 
     const token = await createSession(matchedUser);
 
-    if (googleSub || (userObj && (userObj.firebase_uid || userObj.firebaseUid))) {
-      backfillFirestoreUserUid(matchedUser, googleSub || userObj.firebase_uid || userObj.firebaseUid, email).catch(() => {});
+    const verifiedFirebaseUid = (verification.source === 'firebase' ? verification.googleSub : null) || (userObj && (userObj.firebase_uid || userObj.firebaseUid));
+    if (verifiedFirebaseUid) {
+      backfillFirestoreUserUid(matchedUser, verifiedFirebaseUid, email).catch(() => {});
     }
 
     res.json({
@@ -2293,7 +2299,7 @@ async function handleNudge(req, res) {
 app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), handleNudge);
 app.post('/api/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), handleNudge);
 
-// Deliver queued nudges for authenticated user once Firebase UID is confirmed
+// Deliver queued nudges for authenticated user once Firebase UID is cryptographically verified (ADR 0014)
 app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
   try {
     const currentUsername = req.user;
@@ -2308,24 +2314,99 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: 'User not found.', code: 'USER_NOT_FOUND' });
     }
-    let targetUid = user.firebaseUid || user.firebase_uid || user.uid;
 
-    // If user account does not yet have a linked Firebase UID, allow initial linking from verified candidate
-    if (!targetUid && req.body && req.body.firebaseUid) {
-      const candidateUid = String(req.body.firebaseUid).trim();
-      if (/^[a-zA-Z0-9_\-\.]{5,128}$/.test(candidateUid) && candidateUid.toLowerCase() !== currentUsername.toLowerCase() && candidateUid !== 'null') {
-        targetUid = candidateUid;
-        user.firebaseUid = candidateUid;
+    const existingUid = user.firebaseUid || user.firebase_uid || user.uid || null;
+    const rawIdToken = req.body && typeof req.body.idToken === 'string' ? req.body.idToken.trim() : '';
+
+    // Never accept a bare client-supplied firebaseUid without cryptographic idToken verification
+    if (!rawIdToken && req.body && req.body.firebaseUid) {
+      return res.status(400).json({
+        error: 'Bare firebaseUid is not accepted. Provide a verified Firebase ID token (idToken).',
+        code: 'BARE_UID_NOT_ALLOWED'
+      });
+    }
+
+    let targetUid = existingUid;
+
+    if (rawIdToken) {
+      if (!firebaseAdminAuth) {
+        return res.status(503).json({
+          error: 'Firebase Auth verification is unavailable on this server.',
+          code: 'FIREBASE_AUTH_UNAVAILABLE'
+        });
+      }
+
+      let decoded;
+      try {
+        decoded = await firebaseAdminAuth.verifyIdToken(rawIdToken);
+      } catch (fbErr) {
+        return res.status(401).json({
+          error: 'Invalid or expired Firebase ID token.',
+          code: 'INVALID_ID_TOKEN'
+        });
+      }
+
+      if (!decoded || !decoded.uid) {
+        return res.status(401).json({
+          error: 'Firebase ID token is missing uid claim.',
+          code: 'INVALID_ID_TOKEN'
+        });
+      }
+
+      const decodedUid = String(decoded.uid).trim();
+
+      // Never silently overwrite an already-linked different UID
+      if (existingUid && existingUid !== decodedUid) {
+        return res.status(409).json({
+          error: 'This account is already linked to a different Firebase UID.',
+          code: 'UID_CONFLICT'
+        });
+      }
+
+      if (!existingUid) {
+        // Initial linking: verify token belongs to this account via verified email match
+        const tokenEmailVerified = decoded.email_verified === true || decoded.email_verified === 'true';
+        const tokenEmail = (decoded.email || '').trim().toLowerCase();
+        const accountEmail = (user.email || '').trim().toLowerCase();
+        const emailMatches = Boolean(
+          tokenEmailVerified &&
+          user.emailVerified === true &&
+          tokenEmail &&
+          accountEmail &&
+          tokenEmail === accountEmail
+        );
+
+        if (!emailMatches) {
+          return res.status(403).json({
+            error: 'Firebase ID token must have a verified email matching this account before linking.',
+            code: 'TOKEN_ACCOUNT_MISMATCH'
+          });
+        }
+
+        // Enforce 1:1 uniqueness — a Firebase UID can only be linked to ONE account
+        const existingOwner = await dbAdapter.getUserByFirebaseUid(decodedUid, { excludeUsername: currentUsername });
+        if (existingOwner) {
+          return res.status(409).json({
+            error: 'This Firebase UID is already linked to another account.',
+            code: 'UID_ALREADY_LINKED'
+          });
+        }
+
+        user.firebaseUid = decodedUid;
+        user.uid = decodedUid;
         await dbAdapter.saveUser(currentUsername, user);
       }
+
+      targetUid = decodedUid;
     }
 
     if (!targetUid || String(targetUid).toLowerCase() === currentUsername.toLowerCase() || String(targetUid) === 'null') {
       return res.status(400).json({
-        error: 'A valid Firebase UID is required to deliver queued nudges.',
+        error: 'A verified Firebase ID token (idToken) or previously linked Firebase UID is required to deliver queued nudges.',
         code: 'MISSING_UID'
       });
     }
+
     const deliveredCount = await dbAdapter.deliverPendingNudges(currentUsername, targetUid);
     res.json({
       success: true,

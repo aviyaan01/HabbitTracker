@@ -3090,6 +3090,194 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       );
     });
   });
+
+  // =================================================================
+  // FIREBASE UID LINKING & UNIQUENESS HARDENING TESTS (ADR 0014)
+  // =================================================================
+  describe('Step 24: Firebase UID Linking via Verified ID Token Only', () => {
+    const { getApps } = require('firebase-admin/app');
+    const { getAuth } = require('firebase-admin/auth');
+
+    test('1. Bare firebaseUid without idToken is rejected with 400 BARE_UID_NOT_ALLOWED', async () => {
+      app._resetAllRateLimits();
+      const u = `bareuid_${Date.now().toString(36).slice(-5)}`;
+      await dbAdapter.saveUser(u, {
+        username: u,
+        fullName: 'Bare UID User',
+        email: `${u}@example.com`,
+        emailVerified: true,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+      const tok = await dbAdapter.createSession(u, 24);
+
+      const res = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ firebaseUid: 'stolen_victim_uid_123' })
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.code, 'BARE_UID_NOT_ALLOWED');
+    });
+
+    test('2. Mismatched or unverified idToken is rejected with 403 TOKEN_ACCOUNT_MISMATCH', async () => {
+      const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+      assert.ok(fbAuth);
+      const origVerify = fbAuth.verifyIdToken;
+
+      const u = `misuid_${Date.now().toString(36).slice(-5)}`;
+      await dbAdapter.saveUser(u, {
+        username: u,
+        fullName: 'Mismatch User',
+        email: `${u}@example.com`,
+        emailVerified: true,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+      const tok = await dbAdapter.createSession(u, 24);
+
+      try {
+        fbAuth.verifyIdToken = async () => ({
+          uid: 'someone_else_uid',
+          email: 'different@example.com',
+          email_verified: true
+        });
+        const resWrongEmail = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ idToken: 'mock.wrong.email' })
+        });
+        assert.strictEqual(resWrongEmail.status, 403);
+        const dataWrong = await resWrongEmail.json();
+        assert.strictEqual(dataWrong.code, 'TOKEN_ACCOUNT_MISMATCH');
+
+        fbAuth.verifyIdToken = async () => ({
+          uid: 'unverified_tok_uid',
+          email: `${u}@example.com`,
+          email_verified: false
+        });
+        const resUnverified = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ idToken: 'mock.unverified.email' })
+        });
+        assert.strictEqual(resUnverified.status, 403);
+      } finally {
+        fbAuth.verifyIdToken = origVerify;
+      }
+    });
+
+    test('3. Duplicate UID across accounts (409 UID_ALREADY_LINKED) and overwriting existing UID (409 UID_CONFLICT) are rejected', async () => {
+      const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+      assert.ok(fbAuth);
+      const origVerify = fbAuth.verifyIdToken;
+
+      const sfx = Date.now().toString(36).slice(-5);
+      const userA = `dupa_${sfx}`;
+      const userB = `dupb_${sfx}`;
+      const sharedUid = `unique_fb_uid_${sfx}`;
+
+      await dbAdapter.saveUser(userA, {
+        username: userA,
+        fullName: 'User A',
+        email: `${userA}@example.com`,
+        emailVerified: true,
+        firebaseUid: sharedUid,
+        uid: sharedUid,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(userB, {
+        username: userB,
+        fullName: 'User B',
+        email: `${userB}@example.com`,
+        emailVerified: true,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+
+      const tokA = await dbAdapter.createSession(userA, 24);
+      const tokB = await dbAdapter.createSession(userB, 24);
+
+      try {
+        // User B attempts to link sharedUid already owned by User A -> 409 UID_ALREADY_LINKED
+        fbAuth.verifyIdToken = async () => ({
+          uid: sharedUid,
+          email: `${userB}@example.com`,
+          email_verified: true
+        });
+        const dupRes = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokB}` },
+          body: JSON.stringify({ idToken: 'mock.dup.token' })
+        });
+        assert.strictEqual(dupRes.status, 409);
+        const dupData = await dupRes.json();
+        assert.strictEqual(dupData.code, 'UID_ALREADY_LINKED');
+
+        // User A attempts to overwrite existing sharedUid with a different UID -> 409 UID_CONFLICT
+        fbAuth.verifyIdToken = async () => ({
+          uid: `different_uid_${sfx}`,
+          email: `${userA}@example.com`,
+          email_verified: true
+        });
+        const conflictRes = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokA}` },
+          body: JSON.stringify({ idToken: 'mock.conflict.token' })
+        });
+        assert.strictEqual(conflictRes.status, 409);
+        const conflictData = await conflictRes.json();
+        assert.strictEqual(conflictData.code, 'UID_CONFLICT');
+      } finally {
+        fbAuth.verifyIdToken = origVerify;
+      }
+    });
+
+    test('4. Happy path: verified idToken with matching verified email links UID and flushes pending nudges', async () => {
+      const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+      assert.ok(fbAuth);
+      const origVerify = fbAuth.verifyIdToken;
+
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `happyu_${sfx}`;
+      const fbUid = `happy_fb_uid_${sfx}`;
+      await dbAdapter.saveUser(u, {
+        username: u,
+        fullName: 'Happy UID User',
+        email: `${u}@example.com`,
+        emailVerified: true,
+        pendingNudges: [{ from: 'friend1', emoji: '🔥', timestamp: new Date().toISOString() }],
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+      const tok = await dbAdapter.createSession(u, 24);
+
+      try {
+        fbAuth.verifyIdToken = async () => ({
+          uid: fbUid,
+          email: `${u}@example.com`,
+          email_verified: true
+        });
+        const res = await fetch(`${baseUrl}/api/nudges/deliver-pending`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ idToken: 'mock.happy.token' })
+        });
+        assert.strictEqual(res.status, 200);
+        const data = await res.json();
+        assert.strictEqual(data.success, true);
+        assert.strictEqual(data.toUid, fbUid);
+        assert.strictEqual(data.deliveredCount, 1);
+
+        const stored = await dbAdapter.getUser(u);
+        assert.strictEqual(stored.firebaseUid, fbUid);
+      } finally {
+        fbAuth.verifyIdToken = origVerify;
+      }
+    });
+  });
 });
 
 

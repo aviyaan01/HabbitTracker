@@ -638,93 +638,121 @@ describe('Full App Flow Integration Tests', () => {
     assert.strictEqual(u2Before.pendingNudges[0].from, user1);
     assert.strictEqual(u2Before.pendingNudges[0].emoji, '🔥');
 
-    // Recipient links Firebase UID and flushes queued nudges via POST /api/nudges/deliver-pending
+    // Recipient links Firebase UID via verified idToken and flushes queued nudges
+    const { getApps } = require('firebase-admin/app');
+    const { getAuth } = require('firebase-admin/auth');
+    const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+    assert.ok(fbAuth, 'Firebase Admin Auth must be initialized');
+    const origVerifyIdToken = fbAuth.verifyIdToken;
+
+    const u2Email = `${user2}@example.com`;
+    const u1Email = `${user1}@example.com`;
+    const u2Seed = await db.getUser(user2);
+    u2Seed.email = u2Email;
+    u2Seed.emailVerified = true;
+    await db.saveUser(user2, u2Seed);
+    const u1Seed = await db.getUser(user1);
+    u1Seed.email = u1Email;
+    u1Seed.emailVerified = true;
+    await db.saveUser(user1, u1Seed);
+
     const recipientFirebaseUid = 'fb_uid_recipient_' + testId;
-    const deliverRes = await makeRequest(
-      'POST',
-      '/api/nudges/deliver-pending',
-      { firebaseUid: recipientFirebaseUid },
-      { Authorization: `Bearer ${user2Token}` }
-    );
-    assert.strictEqual(deliverRes.statusCode, 200, `Deliver pending failed: ${JSON.stringify(deliverRes.data)}`);
-    assert.strictEqual(deliverRes.data.success, true);
-    assert.strictEqual(deliverRes.data.deliveredCount, 2);
-    assert.strictEqual(deliverRes.data.toUid, recipientFirebaseUid);
+    const user1FirebaseUid = 'fb_uid_user1_' + testId;
+    fbAuth.verifyIdToken = async (tok) => {
+      if (tok === 'tok_u2') return { uid: recipientFirebaseUid, email: u2Email, email_verified: true };
+      if (tok === 'tok_u1') return { uid: user1FirebaseUid, email: u1Email, email_verified: true };
+      throw new Error('Invalid token');
+    };
 
-    // Verify user2's pendingNudges is cleared in database
-    const u2After = await db.getUser(user2);
-    assert.deepStrictEqual(u2After.pendingNudges, [], 'pendingNudges must be cleared after delivery');
+    try {
+      const deliverRes = await makeRequest(
+        'POST',
+        '/api/nudges/deliver-pending',
+        { idToken: 'tok_u2' },
+        { Authorization: `Bearer ${user2Token}` }
+      );
+      assert.strictEqual(deliverRes.statusCode, 200, `Deliver pending failed: ${JSON.stringify(deliverRes.data)}`);
+      assert.strictEqual(deliverRes.data.success, true);
+      assert.strictEqual(deliverRes.data.deliveredCount, 2);
+      assert.strictEqual(deliverRes.data.toUid, recipientFirebaseUid);
 
-    // Verify delivered nudges are queryable via getDeliveredNudges
-    const deliveredList = await db.getDeliveredNudges(user2);
-    assert.ok(Array.isArray(deliveredList), 'Delivered nudges must be an array');
-    const matchedNudge = deliveredList.find(n => n.toUid === recipientFirebaseUid && n.from === user1);
-    assert.ok(matchedNudge, 'Delivered nudge must match recipient UID and sender');
-    assert.strictEqual(matchedNudge.emoji, '🔥');
-    assert.strictEqual(matchedNudge.queuedDelivery, true);
+      // Verify user2's pendingNudges is cleared in database
+      const u2After = await db.getUser(user2);
+      assert.deepStrictEqual(u2After.pendingNudges, [], 'pendingNudges must be cleared after delivery');
 
-    // E: POST /api/nudges/deliver-pending requires auth and cannot deliver another user's queue
-    // 1) Unauthenticated call -> 401 Unauthorized
-    const unauthedDeliver = await makeRequest(
-      'POST',
-      '/api/nudges/deliver-pending',
-      { firebaseUid: recipientFirebaseUid }
-    );
-    assert.strictEqual(unauthedDeliver.statusCode, 401, 'Unauthenticated deliver-pending must return 401');
-    assert.strictEqual(unauthedDeliver.data.code, 'UNAUTHORIZED');
+      // Verify delivered nudges are queryable via getDeliveredNudges
+      const deliveredList = await db.getDeliveredNudges(user2);
+      assert.ok(Array.isArray(deliveredList), 'Delivered nudges must be an array');
+      const matchedNudge = deliveredList.find(n => n.toUid === recipientFirebaseUid && n.from === user1);
+      assert.ok(matchedNudge, 'Delivered nudge must match recipient UID and sender');
+      assert.strictEqual(matchedNudge.emoji, '🔥');
+      assert.strictEqual(matchedNudge.queuedDelivery, true);
 
-    // Queue another nudge for user2 to verify cross-user delivery protection
-    const u2Data = await db.getUser(user2);
-    delete u2Data.uid;
-    delete u2Data.firebaseUid;
-    delete u2Data.firebase_uid;
-    await db.saveUser(user2, u2Data);
+      // E: POST /api/nudges/deliver-pending requires auth and cannot deliver another user's queue
+      // 1) Unauthenticated call -> 401 Unauthorized
+      const unauthedDeliver = await makeRequest(
+        'POST',
+        '/api/nudges/deliver-pending',
+        { idToken: 'tok_u2' }
+      );
+      assert.strictEqual(unauthedDeliver.statusCode, 401, 'Unauthenticated deliver-pending must return 401');
+      assert.strictEqual(unauthedDeliver.data.code, 'UNAUTHORIZED');
 
-    const queueRes2 = await makeRequest(
-      'POST',
-      '/api/nudge',
-      { friendUsername: user2, emoji: '⚡' },
-      { Authorization: `Bearer ${user1Token}` }
-    );
-    assert.strictEqual(queueRes2.statusCode, 200);
-    assert.strictEqual(queueRes2.data.queued, true);
+      // Queue another nudge for user2 to verify cross-user delivery protection
+      const u2Data = await db.getUser(user2);
+      delete u2Data.uid;
+      delete u2Data.firebaseUid;
+      delete u2Data.firebase_uid;
+      await db.saveUser(user2, u2Data);
 
-    const u2HasPending = await db.getUser(user2);
-    assert.strictEqual(u2HasPending.pendingNudges.length, 1);
+      const queueRes2 = await makeRequest(
+        'POST',
+        '/api/nudge',
+        { friendUsername: user2, emoji: '⚡' },
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(queueRes2.statusCode, 200);
+      assert.strictEqual(queueRes2.data.queued, true);
 
-    // 2) User 1 attempts to deliver User 2's queue by passing { username: user2 } -> 403 Forbidden
-    const crossUserDeliver = await makeRequest(
-      'POST',
-      '/api/nudges/deliver-pending',
-      { username: user2, firebaseUid: 'evil_fake_uid' },
-      { Authorization: `Bearer ${user1Token}` }
-    );
-    assert.strictEqual(crossUserDeliver.statusCode, 403, 'Cross-user deliver attempt must return 403');
-    assert.strictEqual(crossUserDeliver.data.code, 'FORBIDDEN');
+      const u2HasPending = await db.getUser(user2);
+      assert.strictEqual(u2HasPending.pendingNudges.length, 1);
 
-    // 3) User 1 calling deliver-pending without username only processes User 1's queue
-    const user1Deliver = await makeRequest(
-      'POST',
-      '/api/nudges/deliver-pending',
-      { firebaseUid: 'user1_fb_uid' },
-      { Authorization: `Bearer ${user1Token}` }
-    );
-    assert.strictEqual(user1Deliver.statusCode, 200);
-    assert.strictEqual(user1Deliver.data.deliveredCount, 0, 'User 1 has 0 pending nudges');
+      // 2) User 1 attempts to deliver User 2's queue by passing { username: user2 } -> 403 Forbidden
+      const crossUserDeliver = await makeRequest(
+        'POST',
+        '/api/nudges/deliver-pending',
+        { username: user2, idToken: 'tok_u1' },
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(crossUserDeliver.statusCode, 403, 'Cross-user deliver attempt must return 403');
+      assert.strictEqual(crossUserDeliver.data.code, 'FORBIDDEN');
 
-    // Confirm User 2's pending queue was NOT delivered or tampered with
-    const u2StillPending = await db.getUser(user2);
-    assert.strictEqual(u2StillPending.pendingNudges.length, 1, 'User 2 pending queue must remain intact');
+      // 3) User 1 calling deliver-pending without username only processes User 1's queue
+      const user1Deliver = await makeRequest(
+        'POST',
+        '/api/nudges/deliver-pending',
+        { idToken: 'tok_u1' },
+        { Authorization: `Bearer ${user1Token}` }
+      );
+      assert.strictEqual(user1Deliver.statusCode, 200);
+      assert.strictEqual(user1Deliver.data.deliveredCount, 0, 'User 1 has 0 pending nudges');
 
-    // 4) User 2 delivers their own queue successfully
-    const u2OwnDeliver = await makeRequest(
-      'POST',
-      '/api/nudges/deliver-pending',
-      { firebaseUid: recipientFirebaseUid },
-      { Authorization: `Bearer ${user2Token}` }
-    );
-    assert.strictEqual(u2OwnDeliver.statusCode, 200);
-    assert.strictEqual(u2OwnDeliver.data.deliveredCount, 1);
+      // Confirm User 2's pending queue was NOT delivered or tampered with
+      const u2StillPending = await db.getUser(user2);
+      assert.strictEqual(u2StillPending.pendingNudges.length, 1, 'User 2 pending queue must remain intact');
+
+      // 4) User 2 delivers their own queue successfully
+      const u2OwnDeliver = await makeRequest(
+        'POST',
+        '/api/nudges/deliver-pending',
+        { idToken: 'tok_u2' },
+        { Authorization: `Bearer ${user2Token}` }
+      );
+      assert.strictEqual(u2OwnDeliver.statusCode, 200);
+      assert.strictEqual(u2OwnDeliver.data.deliveredCount, 1);
+    } finally {
+      fbAuth.verifyIdToken = origVerifyIdToken;
+    }
   });
 
   // 7. HABIT BACKUP & RESTORE

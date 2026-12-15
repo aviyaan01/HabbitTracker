@@ -395,6 +395,40 @@ class DatabaseAdapter {
     return null;
   }
 
+  async getUserByFirebaseUid(uid, options = {}) {
+    if (!uid || typeof uid !== 'string') return null;
+    const cleanUid = uid.trim();
+    if (!cleanUid) return null;
+    const exclude = options && options.excludeUsername ? String(options.excludeUsername).toLowerCase().trim() : null;
+
+    if (this.mode === 'firestore') {
+      const [byFbUid, byUid] = await Promise.all([
+        this.firestore.collection('users').where('firebaseUid', '==', cleanUid).limit(5).get(),
+        this.firestore.collection('users').where('uid', '==', cleanUid).limit(5).get()
+      ]);
+      for (const snap of [byFbUid, byUid]) {
+        for (const doc of snap.docs) {
+          const docKey = doc.id.toLowerCase().trim();
+          if (exclude && docKey === exclude) continue;
+          const u = doc.data() || {};
+          if (u.isDeleted || u.deleted_at) continue;
+          return { username: u.username || doc.id, ...u };
+        }
+      }
+      return null;
+    }
+
+    for (const [key, user] of this.memoryCache.users.entries()) {
+      if (!user || user.isDeleted || user.deleted_at) continue;
+      const uKey = (user.username || key || '').toLowerCase().trim();
+      if (exclude && uKey === exclude) continue;
+      if (user.firebaseUid === cleanUid || user.firebase_uid === cleanUid || user.uid === cleanUid) {
+        return user;
+      }
+    }
+    return null;
+  }
+
   async saveUser(username, userData) {
     if (!username) return false;
     const key = username.toLowerCase().trim();
