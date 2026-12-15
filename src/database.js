@@ -1391,24 +1391,20 @@ class DatabaseAdapter {
       throw new Error('You are already friends with this user.');
     }
 
+    const existingReqs = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
+    if (existingReqs.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
+      return targetUser.username || target;
+    }
+    if (existingReqs.length >= MAX_FRIEND_REQUESTS) {
+      const capErr = new Error('This user has reached the maximum number of pending friend requests.');
+      capErr.statusCode = 400;
+      throw capErr;
+    }
+
     if (this.mode === 'firestore') {
       const { FieldValue } = require('firebase-admin/firestore');
       const targetPrivRef = this.firestore.collection('_private').doc(target);
-      await this.firestore.runTransaction(async (tx) => {
-        const snap = await tx.get(targetPrivRef);
-        const existingReqs = snap.exists && Array.isArray(snap.data().friendRequests)
-          ? snap.data().friendRequests
-          : [];
-        if (existingReqs.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
-          return;
-        }
-        if (existingReqs.length >= MAX_FRIEND_REQUESTS) {
-          const capErr = new Error('This user has reached the maximum number of pending friend requests.');
-          capErr.statusCode = 400;
-          throw capErr;
-        }
-        tx.set(targetPrivRef, { friendRequests: FieldValue.arrayUnion(curr) }, { merge: true });
-      });
+      await targetPrivRef.set({ friendRequests: FieldValue.arrayUnion(curr) }, { merge: true });
       return targetUser.username || target;
     }
 
@@ -1417,14 +1413,14 @@ class DatabaseAdapter {
     if (!liveTarget) {
       throw new Error(`User '${friendUsername}' was not found.`);
     }
-    const existingReqs = Array.isArray(liveTarget.friendRequests) ? liveTarget.friendRequests : [];
-    if (!existingReqs.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
-      if (existingReqs.length >= MAX_FRIEND_REQUESTS) {
+    const liveReqs = Array.isArray(liveTarget.friendRequests) ? liveTarget.friendRequests : [];
+    if (!liveReqs.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
+      if (liveReqs.length >= MAX_FRIEND_REQUESTS) {
         const capErr = new Error('This user has reached the maximum number of pending friend requests.');
         capErr.statusCode = 400;
         throw capErr;
       }
-      liveTarget.friendRequests = [...existingReqs, curr];
+      liveTarget.friendRequests = [...liveReqs, curr];
       this.persistAsync();
     }
 
