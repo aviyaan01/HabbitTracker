@@ -332,13 +332,31 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-// Static files serving
-app.use(express.static(__dirname));
+// Static files serving — explicit allowlist of public web assets only (never serve repo root)
+const PUBLIC_STATIC_FILES = new Map([
+  ['/', 'index.html'],
+  ['/index.html', 'index.html'],
+  ['/login', 'login.html'],
+  ['/login.html', 'login.html'],
+  ['/admin.html', 'admin.html'],
+  ['/privacy-policy.html', 'privacy-policy.html'],
+  ['/sw.js', 'sw.js'],
+  ['/manifest.json', 'manifest.json'],
+  ['/icon-192.png', 'icon-192.png'],
+  ['/icon-512.png', 'icon-512.png']
+]);
 
-// Route for login page
-app.get('/login', (req, res) => {
-  res.sendFile(path.join(__dirname, 'login.html'));
-});
+for (const [routePath, filename] of PUBLIC_STATIC_FILES.entries()) {
+  app.get(routePath, (req, res) => {
+    if (filename === 'sw.js') {
+      res.type('application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+    } else if (filename === 'manifest.json') {
+      res.type('application/manifest+json; charset=utf-8');
+    }
+    res.sendFile(path.join(__dirname, filename));
+  });
+}
 
 // =============================================
 // ASYNCHRONOUS DATABASE & SESSION ENGINE

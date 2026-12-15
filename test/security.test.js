@@ -2417,6 +2417,58 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.strictEqual(dbAdapter.memoryCache.users.get(unauthUname).fullNameLower, undefined);
     });
   });
+
+  // =================================================================
+  // STATIC FILE SERVING ALLOWLIST TESTS (ADR 0008)
+  // =================================================================
+  describe('Step 20: Static File Serving Allowlist (No Repo Root Exposure)', () => {
+    const allowedRoutes = [
+      { path: '/', expectedType: /text\/html/i },
+      { path: '/index.html', expectedType: /text\/html/i },
+      { path: '/login', expectedType: /text\/html/i },
+      { path: '/login.html', expectedType: /text\/html/i },
+      { path: '/admin.html', expectedType: /text\/html/i },
+      { path: '/privacy-policy.html', expectedType: /text\/html/i },
+      { path: '/sw.js', expectedType: /javascript/i },
+      { path: '/manifest.json', expectedType: /json/i },
+      { path: '/icon-192.png', expectedType: /image\/png/i },
+      { path: '/icon-512.png', expectedType: /image\/png/i }
+    ];
+
+    for (const { path: routePath, expectedType } of allowedRoutes) {
+      test(`Allowlisted public route ${routePath} returns 200 with expected Content-Type`, async () => {
+        const res = await fetch(`${baseUrl}${routePath}`);
+        assert.strictEqual(res.status, 200, `Expected 200 for ${routePath}, got ${res.status}`);
+        const contentType = res.headers.get('content-type') || '';
+        assert.match(contentType, expectedType, `Unexpected Content-Type for ${routePath}: ${contentType}`);
+      });
+    }
+
+    const blockedPaths = [
+      '/server.js',
+      '/src/database.js',
+      '/firestore.rules',
+      '/app/google-services.json',
+      '/package.json',
+      '/package-lock.json',
+      '/data/db.json',
+      '/CLAUDE.md',
+      '/README.md',
+      '/SECURITY.md',
+      '/test/security.test.js',
+      '/scripts/clear-test-data.js',
+      '/docs/decisions/0001-username-password-auth.md',
+      '/.env',
+      '/.env.example'
+    ];
+
+    for (const blockedPath of blockedPaths) {
+      test(`Sensitive/non-public path ${blockedPath} must return 404`, async () => {
+        const res = await fetch(`${baseUrl}${blockedPath}`);
+        assert.strictEqual(res.status, 404, `Expected 404 for ${blockedPath}, got ${res.status}`);
+      });
+    }
+  });
 });
 
 
