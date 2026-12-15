@@ -977,6 +977,7 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
     className,
     password: hashPassword(password),
     email: null,
+    emailVerified: false,
     basic_habit_names: [],
     plan: 'free',
     createdAt: new Date().toISOString()
@@ -1262,7 +1263,11 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
     const name = verification.name;
     const googleSub = verification.googleSub;
 
-    let userObj = await dbAdapter.getUserByEmail(email, { includeDeleted: true });
+    // Only link to an existing account whose email is cryptographically verified (prevents pre-hijacking)
+    let userObj = await dbAdapter.getUserByEmail(email, { includeDeleted: true, verifiedOnly: true });
+    if (userObj && userObj.emailVerified !== true) {
+      userObj = null;
+    }
     if (userObj && userObj.isDeleted) {
       const targetUser = (userObj.username || userObj.fullName).toLowerCase().trim();
       if (userObj.deletionScheduledAt && new Date(userObj.deletionScheduledAt) < new Date()) {
@@ -1319,11 +1324,12 @@ app.post('/api/auth/google', authRateLimiter, async (req, res) => {
         return res.status(401).json({ error: 'System accounts cannot be logged into via Google.', code: 'SYSTEM_ACCOUNT_LOCKED' });
       }
 
-      // Register new user
+      // Register new user with verified email from Google token
       const rawFullName = name || matchedUser;
       userObj = {
         username: matchedUser,
         email,
+        emailVerified: true,
         basic_habit_names: [],
         authProvider: 'google',
         googleSub,
@@ -1373,6 +1379,8 @@ app.get('/api/user/profile', requireAuth, async (req, res) => {
     success: true,
     username,
     email: user.email || '',
+    emailVerified: user.emailVerified === true,
+    pendingEmail: user.pendingEmail || '',
     fullName: user.fullName || weeklyMeta.profileName || '',
     className: user.className || '',
     bloodGroup: user.bloodGroup || '',
@@ -1436,20 +1444,32 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       }
     }
 
-    // 2. Handle Email update
+    // 2. Handle Email update (store as pendingEmail; never reveal whether another account uses it)
+    let emailPendingVerification = false;
     if (newEmailRaw !== undefined) {
       const emailTrim = (newEmailRaw || '').trim().toLowerCase();
       if (emailTrim) {
         if (!emailTrim.includes('@') || !emailTrim.includes('.')) {
           return res.status(400).json({ error: 'Please enter a valid email address.' });
         }
-        const existingEmailUser = await dbAdapter.getUserByEmail(emailTrim);
-        if (existingEmailUser && existingEmailUser.username.toLowerCase() !== effectiveUsername.toLowerCase()) {
-          return res.status(400).json({ error: 'An account with this email already exists!' });
+        const currentEmailLower = (user.email || '').trim().toLowerCase();
+        if (emailTrim !== currentEmailLower || user.emailVerified !== true) {
+          // Silently check verified ownership without revealing existence to prevent email enumeration
+          const existingVerifiedUser = await dbAdapter.getUserByEmail(emailTrim, { includeDeleted: true, verifiedOnly: true });
+          const ownedByOther = existingVerifiedUser && existingVerifiedUser.username.toLowerCase() !== effectiveUsername.toLowerCase();
+          if (!ownedByOther) {
+            user.pendingEmail = emailTrim;
+            if (!user.emailVerified) {
+              user.emailVerified = false;
+            }
+          }
+          // Return generic non-enumerating state regardless of whether ownedByOther is true
+          emailPendingVerification = true;
         }
-        user.email = emailTrim;
       } else {
         user.email = null;
+        user.pendingEmail = null;
+        user.emailVerified = false;
       }
     }
 
@@ -1501,11 +1521,15 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
 
     res.json({
       success: true,
-      message: 'Profile updated successfully!',
+      message: emailPendingVerification
+        ? 'Profile updated successfully. If the submitted email is eligible, verification is required before it becomes active.'
+        : 'Profile updated successfully!',
+      ...(emailPendingVerification ? { emailVerificationRequired: true } : {}),
       ...(newToken ? { token: newToken } : {}),
       user: {
         username: effectiveUsername,
         email: user.email || '',
+        emailVerified: user.emailVerified === true,
         fullName: user.fullName || '',
         className: user.className || '',
         bloodGroup: user.bloodGroup || '',
@@ -1858,8 +1882,15 @@ async function verifySyncIdentityProof(req, existingUser) {
       const decoded = await firebaseAdminAuth.verifyIdToken(idToken);
       if (decoded && decoded.uid) {
         if (existingUser) {
-          const emailMatch = decoded.email && existingUser.email && (decoded.email.toLowerCase() === existingUser.email.toLowerCase());
-          const uidMatch = existingUser.firebaseUid && (existingUser.firebaseUid === decoded.uid);
+          const isTokenEmailVerified = decoded.email_verified === true || decoded.email_verified === 'true';
+          const emailMatch = Boolean(
+            isTokenEmailVerified &&
+            decoded.email &&
+            existingUser.email &&
+            existingUser.emailVerified === true &&
+            decoded.email.toLowerCase() === existingUser.email.toLowerCase()
+          );
+          const uidMatch = Boolean(existingUser.firebaseUid && existingUser.firebaseUid === decoded.uid);
           if (!emailMatch && !uidMatch) {
             return { verified: false, error: 'Firebase identity proof does not match existing account credentials.' };
           }
@@ -1924,11 +1955,15 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
 
     if (!existingUser) {
       // Create new account with verified identity
-      const rawEmail = (proof.decoded && proof.decoded.email) || (email ? email.trim().toLowerCase() : null);
+      const tokenEmailVerified = Boolean(proof.decoded && (proof.decoded.email_verified === true || proof.decoded.email_verified === 'true') && proof.decoded.email);
+      const rawEmail = tokenEmailVerified ? proof.decoded.email.trim().toLowerCase() : null;
+      const pendingEmail = !tokenEmailVerified && email ? email.trim().toLowerCase() : null;
       const syncFullName = fullName || (proof.decoded && proof.decoded.name) || normUser;
       const newUser = {
         username: normUser,
         email: rawEmail,
+        emailVerified: tokenEmailVerified,
+        ...(pendingEmail ? { pendingEmail } : {}),
         fullName: syncFullName,
         fullNameLower: (syncFullName || '').trim().toLowerCase(),
         photo: photo || (proof.decoded && proof.decoded.picture) || '',

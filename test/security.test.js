@@ -2058,6 +2058,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       await dbAdapter.saveUser(u, {
         username: u,
         email,
+        emailVerified: true,
         fullName: 'Email User',
         plan: 'free'
       });
@@ -2129,6 +2130,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         username: epUname,
         fullName: 'Person Alpha',
         email: 'example.person@mail.test',
+        emailVerified: true,
         createdAt: new Date().toISOString()
       });
       await dbAdapter.saveUser(searcherUname, {
@@ -2711,6 +2713,299 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       } finally {
         process.env = origEnv;
       }
+    });
+  });
+
+  // =================================================================
+  // VERIFIED EMAIL LINKING & ANTI-PRE-HIJACKING TESTS (ADR 0011)
+  // =================================================================
+  describe('Step 22: Verified Email Linking, Pre-Hijacking Prevention & Enumeration Protection', () => {
+    const TEST_WEB_CLIENT_ID = 'test-web-client-verified-link.apps.googleusercontent.com';
+    const FAKE_JWT = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ2ZXJpZmllZCJ9.c2ln';
+    let origClientId;
+
+    before(() => {
+      origClientId = process.env.GOOGLE_CLIENT_ID;
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      app._resetAllRateLimits();
+    });
+
+    after(() => {
+      app._setGoogleTokenVerifier(null);
+      if (origClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = origClientId;
+    });
+
+    test('1. Pre-hijacking attempt: attacker setting victim email in profile cannot hijack victim Google Sign-In', async () => {
+      app._resetAllRateLimits();
+      const suffix = Date.now().toString(36).slice(-5);
+      const attackerUser = `att_${suffix}`;
+      const victimEmail = `victim_${suffix}@example.com`;
+
+      // Attacker registers password account (starts with emailVerified: false)
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: attackerUser,
+          fullName: 'Attacker Account',
+          className: 'Test',
+          password: 'AttackerPassword123!'
+        })
+      });
+      assert.strictEqual(regRes.status, 200);
+      const regData = await regRes.json();
+
+      // Attacker submits victim's email via PUT /api/user/profile
+      const profRes = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${regData.token}`
+        },
+        body: JSON.stringify({ email: victimEmail })
+      });
+      assert.strictEqual(profRes.status, 200);
+      const profData = await profRes.json();
+      assert.strictEqual(profData.emailVerificationRequired, true);
+      assert.strictEqual(profData.user.emailVerified, false);
+      assert.strictEqual(profData.user.email, '', 'Unverified email must be stored as pendingEmail, not active email');
+
+      // Attacker account must NOT be returned by verified-only getUserByEmail
+      const foundByEmail = await dbAdapter.getUserByEmail(victimEmail);
+      assert.strictEqual(foundByEmail, null, 'Unverified pendingEmail must never match getUserByEmail');
+
+      // Victim later signs in with Google (cryptographically verified email)
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'google',
+        payload: {
+          iss: 'https://accounts.google.com',
+          aud: TEST_WEB_CLIENT_ID,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: victimEmail,
+          name: 'Real Victim',
+          email_verified: true,
+          sub: `google-sub-${suffix}`
+        }
+      }));
+
+      const gRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(gRes.status, 200);
+      const gData = await gRes.json();
+      assert.notStrictEqual(gData.username, attackerUser, 'Victim must NEVER land in attacker account');
+      const victimStored = await dbAdapter.getUser(gData.username);
+      assert.strictEqual(victimStored.emailVerified, true);
+      assert.strictEqual(victimStored.email, victimEmail);
+    });
+
+    test('2. Legacy unverified email directly on user record is still excluded from Google linking', async () => {
+      app._resetAllRateLimits();
+      const suffix = Date.now().toString(36).slice(-5);
+      const legacyUser = `leg_${suffix}`;
+      const sharedEmail = `legacy_${suffix}@example.com`;
+
+      await dbAdapter.saveUser(legacyUser, {
+        username: legacyUser,
+        fullName: 'Legacy Unverified',
+        email: sharedEmail,
+        emailVerified: false,
+        password: 'hashed_placeholder_value',
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'google',
+        payload: {
+          iss: 'https://accounts.google.com',
+          aud: TEST_WEB_CLIENT_ID,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: sharedEmail,
+          name: 'Google Owner',
+          email_verified: true,
+          sub: `google-legacy-${suffix}`
+        }
+      }));
+
+      const gRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(gRes.status, 200);
+      const gData = await gRes.json();
+      assert.notStrictEqual(gData.username, legacyUser, 'Google Sign-In must not link to unverified legacy account');
+    });
+
+    test('3. Email enumeration prevention: PUT /api/user/profile gives identical generic response for existing vs new email', async () => {
+      app._resetAllRateLimits();
+      const suffix = Date.now().toString(36).slice(-5);
+      const ownerUser = `own_${suffix}`;
+      const proberUser = `prb_${suffix}`;
+      const takenEmail = `taken_${suffix}@example.com`;
+      const freshEmail = `fresh_${suffix}@example.com`;
+
+      await dbAdapter.saveUser(ownerUser, {
+        username: ownerUser,
+        fullName: 'Verified Owner',
+        email: takenEmail,
+        emailVerified: true,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: proberUser,
+          fullName: 'Prober',
+          className: 'Test',
+          password: 'ProberPassword123!'
+        })
+      });
+      const regData = await regRes.json();
+
+      // Probe with already-taken verified email
+      const resTaken = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${regData.token}`
+        },
+        body: JSON.stringify({ email: takenEmail })
+      });
+      assert.strictEqual(resTaken.status, 200, 'Must not return 400 revealing email existence');
+      const dataTaken = await resTaken.json();
+      assert.doesNotMatch(dataTaken.message || '', /already exists/i);
+
+      // Probe with fresh email
+      const resFresh = await fetch(`${baseUrl}/api/user/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${regData.token}`
+        },
+        body: JSON.stringify({ email: freshEmail })
+      });
+      assert.strictEqual(resFresh.status, 200);
+      const dataFresh = await resFresh.json();
+
+      assert.strictEqual(dataTaken.message, dataFresh.message, 'Responses for taken vs available email must be identical');
+      assert.strictEqual(dataTaken.emailVerificationRequired, dataFresh.emailVerificationRequired);
+
+      // Verify owner's verified email is untouched
+      const ownerStill = await dbAdapter.getUserByEmail(takenEmail);
+      assert.strictEqual(ownerStill.username, ownerUser);
+    });
+
+    test('4. sync-offline-account rejects Firebase ID token when decoded.email_verified is false', async () => {
+      app._resetAllRateLimits();
+      const { getApps } = require('firebase-admin/app');
+      const { getAuth } = require('firebase-admin/auth');
+      const fbAuth = getApps().length > 0 ? getAuth(getApps()[0]) : null;
+      assert.ok(fbAuth, 'Firebase Admin Auth must be available');
+
+      const suffix = Date.now().toString(36).slice(-5);
+      const targetUser = `syncv_${suffix}`;
+      const targetEmail = `syncv_${suffix}@example.com`;
+
+      await dbAdapter.saveUser(targetUser, {
+        username: targetUser,
+        fullName: 'Sync Victim',
+        email: targetEmail,
+        emailVerified: true,
+        plan: 'free',
+        createdAt: new Date().toISOString()
+      });
+
+      const origVerify = fbAuth.verifyIdToken;
+      try {
+        // Attacker presents Firebase ID token with matching email but email_verified: false
+        fbAuth.verifyIdToken = async () => ({
+          uid: 'attacker-unverified-fb-uid',
+          email: targetEmail,
+          email_verified: false
+        });
+
+        const resUnverified = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: targetUser,
+            idToken: 'mock.unverified.token'
+          })
+        });
+        assert.strictEqual(resUnverified.status, 401, 'Unverified Firebase token email must be rejected');
+
+        // Verified Firebase ID token with email_verified: true matching verified account succeeds
+        fbAuth.verifyIdToken = async () => ({
+          uid: 'verified-owner-fb-uid',
+          email: targetEmail,
+          email_verified: true
+        });
+
+        const resVerified = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: targetUser,
+            idToken: 'mock.verified.token'
+          })
+        });
+        assert.strictEqual(resVerified.status, 200, 'Verified Firebase token matching verified account email must succeed');
+      } finally {
+        fbAuth.verifyIdToken = origVerify;
+      }
+    });
+
+    test('5. Exact-email user search excludes accounts with unverified emails', async () => {
+      app._resetAllRateLimits();
+      const suffix = Date.now().toString(36).slice(-5);
+      const unverifiedUser = `unvs_${suffix}`;
+      const verifiedUser = `vers_${suffix}`;
+      const searcherUser = `srch_${suffix}`;
+      const unverifiedEmail = `unvs_${suffix}@mail.test`;
+      const verifiedEmail = `vers_${suffix}@mail.test`;
+
+      await dbAdapter.saveUser(unverifiedUser, {
+        username: unverifiedUser,
+        fullName: 'Unverified Search Target',
+        email: unverifiedEmail,
+        emailVerified: false,
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(verifiedUser, {
+        username: verifiedUser,
+        fullName: 'Verified Search Target',
+        email: verifiedEmail,
+        emailVerified: true,
+        createdAt: new Date().toISOString()
+      });
+      await dbAdapter.saveUser(searcherUser, {
+        username: searcherUser,
+        fullName: 'Searcher',
+        createdAt: new Date().toISOString()
+      });
+      const searcherToken = await dbAdapter.createSession(searcherUser, 24);
+
+      const resUnv = await fetch(`${baseUrl}/api/users/search?q=${encodeURIComponent(unverifiedEmail)}`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resUnv.status, 200);
+      const dataUnv = await resUnv.json();
+      assert.strictEqual(dataUnv.users.some(u => u.username === unverifiedUser), false, 'Unverified email must not match exact-email search');
+
+      const resVer = await fetch(`${baseUrl}/api/users/search?q=${encodeURIComponent(verifiedEmail)}`, {
+        headers: { Authorization: `Bearer ${searcherToken}` }
+      });
+      assert.strictEqual(resVer.status, 200);
+      const dataVer = await resVer.json();
+      assert.strictEqual(dataVer.users.some(u => u.username === verifiedUser), true, 'Verified email must match exact-email search');
     });
   });
 });

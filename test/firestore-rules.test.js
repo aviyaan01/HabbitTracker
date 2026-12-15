@@ -693,5 +693,54 @@ describe('Firestore Security Rules Unit Tests', () => {
       })
     );
   });
+
+  // ----------------------------------------------------------------
+  // 17. Privileged email verification fields cannot be set by clients
+  // ----------------------------------------------------------------
+  test('17. Clients cannot set emailVerified or pendingEmail on create or update', async () => {
+    const uid = 'email_priv_uid';
+    const userDb = testEnv.authenticatedContext(uid).firestore();
+
+    await assertFails(
+      userDb.collection('users').doc('email_priv_user').set({
+        uid,
+        username: 'email_priv_user',
+        fullName: 'Email Priv User',
+        email: 'spoof@example.com',
+        emailVerified: true
+      })
+    );
+
+    await assertFails(
+      userDb.collection('users').doc('email_priv_user').set({
+        uid,
+        username: 'email_priv_user',
+        fullName: 'Email Priv User',
+        pendingEmail: 'pending@example.com'
+      })
+    );
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('email_priv_existing').set({
+        uid,
+        username: 'email_priv_existing',
+        fullName: 'Existing User',
+        email: 'unverified@example.com',
+        emailVerified: false
+      });
+    });
+
+    await assertFails(
+      userDb.collection('users').doc('email_priv_existing').update({
+        emailVerified: true
+      })
+    );
+
+    await assertFails(
+      userDb.collection('users').doc('email_priv_existing').update({
+        pendingEmail: 'spoof@example.com'
+      })
+    );
+  });
 });
 

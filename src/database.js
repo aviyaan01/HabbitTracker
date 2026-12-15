@@ -379,13 +379,14 @@ class DatabaseAdapter {
     if (!email || !email.includes('@')) return null;
     const cleanEmail = email.toLowerCase().trim();
     const includeDeleted = options && options.includeDeleted === true;
+    const verifiedOnly = !(options && options.verifiedOnly === false);
 
     if (this.mode === 'firestore') {
       // Parallel read: Query users collection by email AND check direct email document key simultaneously
       const [snap, directPubSnap, directPrivSnap] = await Promise.all([
         this.firestore.collection('users')
           .where('email', '==', cleanEmail)
-          .limit(1)
+          .limit(10)
           .get(),
         this.firestore.collection('users').doc(cleanEmail).get(),
         this.firestore.collection('_private').doc(cleanEmail).get()
@@ -393,31 +394,30 @@ class DatabaseAdapter {
 
       if (directPubSnap.exists) {
         const u = directPubSnap.data() || {};
-        if (!includeDeleted && (u.isDeleted || u.deleted_at)) {
-          return null;
+        const deleted = Boolean(u.isDeleted || u.deleted_at);
+        if ((includeDeleted || !deleted) && (!verifiedOnly || u.emailVerified === true)) {
+          return { ...u, ...(directPrivSnap.exists ? directPrivSnap.data() : {}) };
         }
-        return { ...u, ...(directPrivSnap.exists ? directPrivSnap.data() : {}) };
       }
 
       if (!snap.empty) {
-        const doc = snap.docs[0];
-        const u = doc.data() || {};
-        if (!includeDeleted && (u.isDeleted || u.deleted_at)) {
-          return null;
+        for (const doc of snap.docs) {
+          const u = doc.data() || {};
+          if (!includeDeleted && (u.isDeleted || u.deleted_at)) continue;
+          if (verifiedOnly && u.emailVerified !== true) continue;
+          const [privDoc] = await Promise.all([
+            this.firestore.collection('_private').doc(doc.id).get()
+          ]);
+          return { ...u, ...(privDoc.exists ? privDoc.data() : {}) };
         }
-        const [privDoc] = await Promise.all([
-          this.firestore.collection('_private').doc(doc.id).get()
-        ]);
-        return { ...u, ...(privDoc.exists ? privDoc.data() : {}) };
       }
       return null;
     }
 
     for (const user of this.memoryCache.users.values()) {
       if (user.email && user.email.toLowerCase() === cleanEmail) {
-        if (!includeDeleted && (user.isDeleted || user.deleted_at)) {
-          return null;
-        }
+        if (!includeDeleted && (user.isDeleted || user.deleted_at)) continue;
+        if (verifiedOnly && user.emailVerified !== true) continue;
         return user;
       }
     }
@@ -430,11 +430,11 @@ class DatabaseAdapter {
 
     if (this.mode === 'firestore') {
       // Split into public doc (client-visible) and _private doc (server-only)
-      const PUBLIC_FIELDS = new Set(['username', 'email', 'fullName', 'fullNameLower', 'className', 'photo', 'bloodGroup',
+      const PUBLIC_FIELDS = new Set(['username', 'email', 'emailVerified', 'fullName', 'fullNameLower', 'className', 'photo', 'bloodGroup',
         'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
         'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt']);
       const PRIVATE_FIELDS = new Set(['password', 'passwordHash', 'friends', 'friendRequests',
-        'role', 'isAdmin', 'sessions', 'pendingNudges']);
+        'role', 'isAdmin', 'sessions', 'pendingNudges', 'pendingEmail']);
 
       const publicData = { username: key };
       const privateData = {};
@@ -1430,7 +1430,8 @@ class DatabaseAdapter {
           .get()
       );
 
-      // 2. Email query (strictly exact full email match, case-insensitive)
+      // 2. Email query (strictly exact full email match, case-insensitive, verified emails only)
+      const emailQueryIdx = q.includes('@') ? queries.length : -1;
       if (q.includes('@')) {
         queries.push(
           this.firestore.collection('users')
@@ -1450,10 +1451,13 @@ class DatabaseAdapter {
       );
 
       const snapshots = await Promise.all(queries);
-      for (const snap of snapshots) {
+      for (let snapIdx = 0; snapIdx < snapshots.length; snapIdx++) {
+        const snap = snapshots[snapIdx];
+        const isEmailBranch = snapIdx === emailQueryIdx;
         for (const doc of snap.docs) {
           if (results.length >= maxResults) break;
           const u = doc.data() || {};
+          if (isEmailBranch && u.emailVerified !== true) continue;
           const docId = (doc.id || '').toLowerCase().trim();
           const objUsername = (u.username || '').toLowerCase().trim();
           const uname = objUsername || docId;
@@ -1504,7 +1508,7 @@ class DatabaseAdapter {
       const matchMapKey = mapKey.startsWith(q);
       const matchUsername = objUsername ? objUsername.startsWith(q) : false;
       const matchFullName = fnLower.startsWith(q);
-      const matchEmail = q.includes('@') ? email === q : false;
+      const matchEmail = q.includes('@') ? (email === q && uObj.emailVerified === true) : false;
 
       if (matchMapKey || matchUsername || matchFullName || matchEmail) {
         seenUsernames.add(effectiveKey);

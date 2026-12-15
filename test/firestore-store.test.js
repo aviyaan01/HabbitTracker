@@ -870,6 +870,7 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
       username: epUname,
       fullName: 'Person Alpha',
       email: 'example.person@mail.test',
+      emailVerified: true,
       createdAt: new Date().toISOString()
     });
     await db.firestore.collection('users').doc(searcherUname).set({

@@ -183,3 +183,13 @@ A dedicated suite of cross-account and IDOR prevention integration tests has bee
 5. **Cross-User Delivery Prevention**: User A attempting to trigger queued nudge delivery for User B via `POST /api/nudges/deliver-pending` receives `403 Forbidden` (`code: FORBIDDEN`).
 6. **Admin Isolation**: User A presenting their regular session bearer token to `/api/admin/stats` receives `401 Unauthorized` (`Invalid or expired admin session token`).
 7. **Profile Ownership**: User A accessing `/api/user/profile` strictly receives User A's data, never User B's data.
+
+---
+
+## 5. Email Verification & Account-Linking Boundaries (ADR 0011)
+
+- **Verified-Only Account Linking**: `POST /api/auth/google` only links to an existing account when `emailVerified === true` (enforced by `dbAdapter.getUserByEmail(..., { verifiedOnly: true })` plus an explicit guard). Unverified password accounts or `pendingEmail` values can never pre-hijack a victim's Google Sign-In.
+- **Profile Email Changes (`pendingEmail`)**: `PUT /api/user/profile` never promotes an unverified email to active `email` and never reveals whether an email belongs to another account (identical generic `200 OK` response prevents email enumeration).
+- **Offline Sync Firebase Proof**: `POST /api/auth/sync-offline-account` requires `decoded.email_verified === true` AND `existingUser.emailVerified === true` for email-based proof, or a match against a previously server-verified `firebaseUid`.
+- **Exact-Email Discovery**: `/api/users/search` matches emails strictly on exact equality AND `emailVerified === true` (and never returns `email` or `pendingEmail` in responses).
+- **Firestore Rules Protection**: `emailVerified` and `pendingEmail` are blocked from client creation (`hasNoPrivilegedCreateKeys`) and client updates (`onlyClientEditableKeys`) in `firestore.rules`. `pendingEmail` is stored exclusively in the server-only `_private` collection.

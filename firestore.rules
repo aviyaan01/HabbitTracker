@@ -62,7 +62,7 @@ service cloud.firestore {
       let privileged = ['plan', 'points', 'friends', 'friendRequests',
                         'passwordHash', 'password', 'role', 'isAdmin',
                         'sessions', 'firebaseUid', 'firebase_uid', 'pendingNudges',
-                        'fullNameLower'];
+                        'fullNameLower', 'emailVerified', 'pendingEmail'];
       return !request.resource.data.keys().hasAny(privileged);
     }
 
