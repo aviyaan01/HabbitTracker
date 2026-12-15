@@ -512,4 +512,48 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
     assert.deepStrictEqual(redirects, ['login.html'], 'Must redirect to login.html on 401');
     assert.ok(toasts.some((t) => /session expired/i.test(t)), 'Must notify user that session expired');
   });
+
+  test('HTML escaping helpers (esc, safeAvatarSrc, renderAvatarHtml, formatAICoachText) neutralize XSS payloads', () => {
+    const appSource = fs.existsSync(path.join(rootDir, 'js', 'app.js'))
+      ? fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8')
+      : indexHtml;
+    const escSrc = extractFunctionSource(appSource, 'function esc(');
+    const safeAvatarSrc = extractFunctionSource(appSource, 'function safeAvatarSrc(');
+    const renderAvatarSrc = extractFunctionSource(appSource, 'function renderAvatarHtml(');
+    const formatCoachSrc = extractFunctionSource(appSource, 'function formatAICoachText(');
+
+    const ctx = {};
+    vm.runInNewContext(
+      `${escSrc}\n${safeAvatarSrc}\n${renderAvatarSrc}\n${formatCoachSrc}\nthis.esc=esc;this.safeAvatarSrc=safeAvatarSrc;this.renderAvatarHtml=renderAvatarHtml;this.formatAICoachText=formatAICoachText;`,
+      ctx
+    );
+
+    const xss = '<img src=x onerror="alert(1)">\'&';
+    const escaped = ctx.esc(xss);
+    assert.strictEqual(escaped.includes('<'), false);
+    assert.strictEqual(escaped.includes('>'), false);
+    assert.strictEqual(escaped.includes('"'), false);
+    assert.strictEqual(escaped.includes("'"), false);
+
+    // safeAvatarSrc rejects javascript: and data:text/html URIs
+    assert.strictEqual(ctx.safeAvatarSrc('javascript:alert(1)'), '');
+    assert.strictEqual(ctx.safeAvatarSrc('data:text/html,<script>alert(1)</script>'), '');
+    assert.strictEqual(ctx.safeAvatarSrc('https://cdn.example.com/a.png'), 'https://cdn.example.com/a.png');
+
+    // renderAvatarHtml escapes alt text and rejects bad URLs
+    const badAvatar = ctx.renderAvatarHtml('javascript:alert(1)', '"><script>', '', '<');
+    assert.strictEqual(badAvatar.includes('<script'), false);
+    assert.strictEqual(badAvatar.includes('javascript:'), false);
+
+    // formatAICoachText escapes HTML before converting markdown bold
+    const coachHtml = ctx.formatAICoachText('**Great** <script>alert(1)</script>');
+    assert.strictEqual(coachHtml.includes('<script>'), false);
+    assert.ok(coachHtml.includes('<strong>Great</strong>'));
+
+    // Static check: no raw unescaped h.id / t.id / showSuccessOverlay title/sub / cloud_account_last_sync sinks
+    assert.strictEqual(/data-habit-id="\$\{h\.id\}"/.test(appSource), false, 'h.id in data-habit-id must be escaped');
+    assert.strictEqual(/data-task-id="\$\{t\.id\}"/.test(appSource), false, 't.id in data-task-id must be escaped');
+    assert.strictEqual(/<div class="success-title">\$\{title\}<\/div>/.test(appSource), false, 'success-title must be escaped');
+    assert.strictEqual(/<div class="success-sub">\$\{sub\}<\/div>/.test(appSource), false, 'success-sub must be escaped');
+  });
 });

@@ -300,9 +300,9 @@
             tr.innerHTML = `
               <td><strong>${escapeHtml(user.username)}</strong></td>
               <td>${escapeHtml(user.email)}</td>
-              <td><span style="background: ${user.plan === 'pro' ? '#F59E0B' : '#E5E7EB'}; color: ${user.plan === 'pro' ? '#fff' : '#374151'}; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem;">${user.plan.toUpperCase()}</span></td>
-              <td>${user.habitCount}</td>
-              <td>${dateStr}</td>
+              <td><span style="background: ${user.plan === 'pro' ? '#F59E0B' : '#E5E7EB'}; color: ${user.plan === 'pro' ? '#fff' : '#374151'}; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem;">${escapeHtml(String(user.plan || 'free').toUpperCase())}</span></td>
+              <td>${escapeHtml(String(user.habitCount ?? 0))}</td>
+              <td>${escapeHtml(dateStr)}</td>
             `;
             tbody.appendChild(tr);
           });

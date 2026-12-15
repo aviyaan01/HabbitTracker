@@ -8455,8 +8455,8 @@
           el.className = 'success-overlay';
           el.innerHTML = `
     <div class="success-circle">🎉</div>
-    <div class="success-title">${title}</div>
-    <div class="success-sub">${sub}</div>
+    <div class="success-title">${esc(title)}</div>
+    <div class="success-sub">${esc(sub)}</div>
     <button class="success-close" data-action="dismiss-success-overlay">Start Exploring!</button>
   `;
           document.body.appendChild(el);
@@ -9025,7 +9025,7 @@
           const active = (h.days && h.days.length) ? h.days : DAY_NAMES.slice();
           return DAY_NAMES.map(d => {
             const on = active.includes(d);
-            return `<div class="day-chip ${on ? 'active' : ''}" role="checkbox" aria-checked="${on}" aria-label="${d}" data-action="toggle-habit-day" data-habit-id="${h.id}" data-date="${d}">${d}</div>`;
+            return `<div class="day-chip ${on ? 'active' : ''}" role="checkbox" aria-checked="${on}" aria-label="${esc(d)}" data-action="toggle-habit-day" data-habit-id="${esc(h.id)}" data-date="${esc(d)}">${esc(d)}</div>`;
           }).join('');
         }
 
@@ -10540,7 +10540,7 @@
         // PROFILE UI HEADER
         // =============================================
         function renderProfileHeader() {
-          const proBadge = isPro() ? `<span class="pro-badge-brand">⭐ ${currentPlan.toUpperCase()}</span>` : '';
+          const proBadge = isPro() ? `<span class="pro-badge-brand">⭐ ${esc(currentPlan.toUpperCase())}</span>` : '';
           const activeThemeObj = VISUAL_THEMES.find(t => t.id === currentTheme) || VISUAL_THEMES[0];
 
           const themeSwitcherHtml = `
@@ -10634,7 +10634,7 @@
           <input id="edit-input-${h.id}" value="${esc(h.name)}" aria-label="Edit habit name"
             style="flex:1;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:var(--sans);background:rgba(15,23,42,0.5);color:var(--ink);" />
           <input type="time" id="edit-time-${h.id}" class="time-input" value="${h.reminderTime || ''}" aria-label="Reminder time" title="Reminder time"/>
-          <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${h.id}" aria-label="Save" title="Save">${checkIcon()}</button>
+          <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${esc(h.id)}" aria-label="Save" title="Save">${checkIcon()}</button>
           <button class="icon-btn" data-action="cancel-habit-edit" aria-label="Cancel" title="Cancel">✕</button>
         </div>
         <div class="day-chips-row" role="group" aria-label="Weekly schedule">${dayChips(h)}</div>
@@ -10650,8 +10650,8 @@
             const streak = getStreak(h, dateStr);
             const streakBadge = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak} days" aria-label="${streak} day streak">🔥 ${streak}</span>` : '';
 
-            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="habit" data-id="${h.id}" title="Alarm set for ${formatLogTime(h.reminderTime)}. Click to edit">⏰ ${formatLogTime(h.reminderTime)}</span>` : '';
-            const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" style="${h.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="habit" data-id="${h.id}"
+            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}" title="Alarm set for ${esc(formatLogTime(h.reminderTime))}. Click to edit">⏰ ${esc(formatLogTime(h.reminderTime))}</span>` : '';
+            const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" style="${h.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}"
         aria-label="${esc(h.name)} Alarm ${h.reminderTime ? '(' + formatLogTime(h.reminderTime) + ')' : ''}" title="${h.reminderTime ? 'Alarm set for ' + formatLogTime(h.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             let checkboxEl;
@@ -10660,7 +10660,7 @@
             } else {
               checkboxEl = `<div class="chk ${done ? 'done' : ''} ${status === 'not_scheduled' ? 'missed' : ''}"
         role="checkbox" aria-checked="${done}" aria-label="${esc(h.name)}"
-        data-action="${locked ? '' : 'toggle-habit'}" data-date="${dateStr}" data-habit-id="${h.id}">${done ? checkIcon() : ''}</div>`;
+        data-action="${locked ? '' : 'toggle-habit'}" data-date="${esc(dateStr)}" data-habit-id="${esc(h.id)}">${done ? checkIcon() : ''}</div>`;
             }
 
             return `<div class="habit-row ${status === 'missed' ? 'locked-row' : ''}" role="listitem">
@@ -10672,8 +10672,8 @@
       </div>
       <div class="row-actions">
         ${alarmBtn}
-        <button class="icon-btn" data-action="edit-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Edit" title="Edit">${pencilIcon()}</button>
-        <button class="icon-btn" data-action="delete-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Delete" title="Delete">${trashIcon()}</button>
+        <button class="icon-btn" data-action="edit-habit" data-habit-id="${esc(h.id)}" aria-label="${esc(h.name)} Edit" title="Edit">${pencilIcon()}</button>
+        <button class="icon-btn" data-action="delete-habit" data-habit-id="${esc(h.id)}" aria-label="${esc(h.name)} Delete" title="Delete">${trashIcon()}</button>
       </div>
     </div>`;
           }).join('') : `
@@ -10694,31 +10694,31 @@
           const taskRows = tList.length ? tList.map(t => {
             if (editingTaskKey === (dateStr + '|' + t.id)) {
               return `<div class="habit-row" role="listitem">
-        <input id="edit-task-${dateStr}-${t.id}" value="${esc(t.name)}" aria-label="Task Edit"
+        <input id="edit-task-${esc(dateStr)}-${esc(t.id)}" value="${esc(t.name)}" aria-label="Task Edit"
           style="flex:1;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:var(--sans);background:rgba(15,23,42,0.5);color:var(--ink);"/>
         <div class="row-actions">
-          <button class="icon-btn" data-action="save-task-edit" data-date="${dateStr}" data-task-id="${t.id}" aria-label="Save" title="Save">${checkIcon()}</button>
+          <button class="icon-btn" data-action="save-task-edit" data-date="${esc(dateStr)}" data-task-id="${esc(t.id)}" aria-label="Save" title="Save">${checkIcon()}</button>
           <button class="icon-btn" data-action="cancel-task-edit" aria-label="Cancel" title="Cancel">✕</button>
         </div>
       </div>`;
             }
-            const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${dateStr}" title="Alarm set for ${formatLogTime(t.reminderTime)}. Click to edit">⏰ ${formatLogTime(t.reminderTime)}</span>` : '';
+            const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}" title="Alarm set for ${esc(formatLogTime(t.reminderTime))}. Click to edit">⏰ ${esc(formatLogTime(t.reminderTime))}</span>` : '';
             const taskAlarmBtn = `<button class="icon-btn ${t.reminderTime ? 'alarm-active' : ''}" style="${t.reminderTime ? 'color:var(--ember);' : ''}"
-              data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${dateStr}"
+              data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}"
               aria-label="${esc(t.name)} Alarm ${t.reminderTime ? '(' + formatLogTime(t.reminderTime) + ')' : ''}"
               title="${t.reminderTime ? 'Alarm set for ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             return `<div class="habit-row" role="listitem">
       <div class="chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
-        data-action="toggle-task" data-date="${dateStr}" data-task-id="${t.id}">${t.done ? checkIcon() : ''}</div>
+        data-action="toggle-task" data-date="${esc(dateStr)}" data-task-id="${esc(t.id)}">${t.done ? checkIcon() : ''}</div>
       <div class="habit-name ${t.done ? 'done' : ''}">
         <span class="habit-title-text">${esc(t.name)}</span>
         ${taskAlarmBadge}
       </div>
       <div class="row-actions">
         ${taskAlarmBtn}
-        <button class="icon-btn" data-action="edit-task" data-date="${dateStr}" data-task-id="${t.id}" aria-label="${esc(t.name)} Edit" title="Edit">${pencilIcon()}</button>
-        <button class="icon-btn" data-action="delete-task" data-date="${dateStr}" data-task-id="${t.id}" aria-label="${esc(t.name)} Delete" title="Delete">${trashIcon()}</button>
+        <button class="icon-btn" data-action="edit-task" data-date="${esc(dateStr)}" data-task-id="${esc(t.id)}" aria-label="${esc(t.name)} Edit" title="Edit">${pencilIcon()}</button>
+        <button class="icon-btn" data-action="delete-task" data-date="${esc(dateStr)}" data-task-id="${esc(t.id)}" aria-label="${esc(t.name)} Delete" title="Delete">${trashIcon()}</button>
       </div>
     </div>`;
           }).join('') : `
@@ -10818,7 +10818,7 @@
             ${formattedText}
           </div>
           <div class="ai-msg-source">
-            ${isUser ? 'You' : (msg.source === 'gemini-1.5-flash' ? '✨ Gemini AI' : '🤖 Behavioral Coach')}
+            ${isUser ? 'You' : (msg.source && msg.source !== 'offline-coach-engine' ? '✨ Gemini AI' : '🤖 Behavioral Coach')}
           </div>
         </div>`;
           }).join('');
@@ -13393,7 +13393,7 @@
               <h2>
                 ${esc(displayName)}
                 ${userProfile.fullName && userProfile.fullName !== currentUser ? `<span style="font-size:12px;font-weight:600;color:var(--muted);margin-left:2px;">(@${esc(currentUser)})</span>` : ''}
-                ${isPro() ? `<span class="pro-badge-brand" style="font-size:11px;">⭐ ${currentPlan.toUpperCase()}</span>` : ''}
+                ${isPro() ? `<span class="pro-badge-brand" style="font-size:11px;">⭐ ${esc(currentPlan.toUpperCase())}</span>` : ''}
               </h2>
               <p>Member of HabbitTracker • Local-First &amp; Privacy-First</p>
               <div class="profile-badge-row">
@@ -13465,7 +13465,7 @@
             <span>🛡️ Cloud Account &amp; Local Backup Hub</span>
           </div>
           <div style="font-size:11px;color:var(--muted);font-family:var(--mono);" id="cloud-status-badge">
-            ${localStorage.getItem('cloud_account_last_sync') ? '☁️ Synced: ' + localStorage.getItem('cloud_account_last_sync') : '🟢 Cloud Sync: Ready'}
+            ${localStorage.getItem('cloud_account_last_sync') ? '☁️ Synced: ' + esc(localStorage.getItem('cloud_account_last_sync')) : '🟢 Cloud Sync: Ready'}
           </div>
         </div>
         <p style="font-size:12.5px;color:var(--muted);margin:0;line-height:1.5;">
@@ -13630,7 +13630,7 @@
           <input id="edit-input-${h.id}" value="${esc(h.name)}" aria-label="Habit name"
             style="flex:1;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13px;background:rgba(15,23,42,0.5);color:var(--ink);"/>
           <input type="time" id="edit-time-${h.id}" class="time-input" value="${h.reminderTime || ''}" aria-label="Reminder time"/>
-          <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${h.id}" aria-label="Save">${checkIcon()}</button>
+          <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${esc(h.id)}" aria-label="Save">${checkIcon()}</button>
           <button class="icon-btn" data-action="cancel-habit-edit" aria-label="Cancel">✕</button>
         </div>
         <div class="day-chips-row" role="group" aria-label="Weekly schedule">${dayChips(h)}</div>
@@ -13676,14 +13676,14 @@
             const pct = habitWeekPercent(h.id, dates);
             const streak = getStreak(h, fmtDate(new Date()));
             const sb = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak}d">🔥${streak}</span>` : '';
-            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;cursor:pointer;" data-action="open-alarm" data-type="habit" data-id="${h.id}" title="Alarm: ${formatLogTime(h.reminderTime)}">⏰${formatLogTime(h.reminderTime)}</span>` : '';
+            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" style="font-size:9.5px;padding:1px 5px;margin-left:4px;cursor:pointer;" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}" title="Alarm: ${esc(formatLogTime(h.reminderTime))}">⏰${esc(formatLogTime(h.reminderTime))}</span>` : '';
             const col = h.reminderTime ? 'color:var(--ember);' : '';
             const ac = `<button class="icon-btn" style="width:18px;height:18px;${col}"
-              data-action="open-alarm" data-type="habit" data-id="${h.id}" aria-label="${esc(h.name)} Alarm" title="${h.reminderTime ? 'Alarm set for ' + formatLogTime(h.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
+              data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}" aria-label="${esc(h.name)} Alarm" title="${h.reminderTime ? 'Alarm set for ' + esc(formatLogTime(h.reminderTime)) : 'Set Alarm'}">${bellIcon()}</button>`;
             return `<tr>
       <td scope="row"><span style="vertical-align:middle;">${esc(h.name)}</span>${sb}${alarmBadge}${ac}
-        <button class="icon-btn" style="width:18px;height:18px;" data-action="edit-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Edit">${pencilIcon()}</button>
-        <button class="icon-btn" style="width:18px;height:18px;" data-action="delete-habit" data-habit-id="${h.id}" aria-label="${esc(h.name)} Delete">${trashIcon()}</button>
+        <button class="icon-btn" style="width:18px;height:18px;" data-action="edit-habit" data-habit-id="${esc(h.id)}" aria-label="${esc(h.name)} Edit">${pencilIcon()}</button>
+        <button class="icon-btn" style="width:18px;height:18px;" data-action="delete-habit" data-habit-id="${esc(h.id)}" aria-label="${esc(h.name)} Delete">${trashIcon()}</button>
       </td>${cells}
       <td class="prog-cell">${pct}%</td>
     </tr>`;
@@ -13720,18 +13720,18 @@
             const tasksHtml = list.length ? list.map(t => {
               if (editingTaskKey === (ds + '|' + t.id)) {
                 return `<div class="day-task">
-          <input id="edit-task-${ds}-${t.id}" value="${esc(t.name)}" aria-label="Task"
+          <input id="edit-task-${esc(ds)}-${esc(t.id)}" value="${esc(t.name)}" aria-label="Task"
             style="flex:1;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:rgba(15,23,42,0.5);color:var(--ink);"/>
-          <button class="icon-btn" style="width:20px;height:20px;" data-action="save-task-edit" data-date="${ds}" data-task-id="${t.id}" aria-label="Save">${checkIcon()}</button>
+          <button class="icon-btn" style="width:20px;height:20px;" data-action="save-task-edit" data-date="${esc(ds)}" data-task-id="${esc(t.id)}" aria-label="Save">${checkIcon()}</button>
         </div>`;
               }
-              const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" style="font-size:8.5px;padding:1px 4px;margin-left:3px;cursor:pointer;" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${ds}" title="Alarm: ${formatLogTime(t.reminderTime)}">⏰${formatLogTime(t.reminderTime)}</span>` : '';
+              const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" style="font-size:8.5px;padding:1px 4px;margin-left:3px;cursor:pointer;" data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(ds)}" title="Alarm: ${esc(formatLogTime(t.reminderTime))}">⏰${esc(formatLogTime(t.reminderTime))}</span>` : '';
               return `<div class="day-task">
         <div class="mini-chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
-          data-action="toggle-task" data-date="${ds}" data-task-id="${t.id}"></div>
-        <span class="${t.done ? 'done' : ''}" data-dblclick-action="edit-task" data-date="${ds}" data-task-id="${t.id}">${esc(t.name)}</span>${taskAlarmBadge}
-        <button class="icon-btn" style="width:16px;height:16px;${t.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${ds}" title="${t.reminderTime ? 'Alarm: ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>
-        <button class="icon-btn" style="width:16px;height:16px;" data-action="delete-task" data-date="${ds}" data-task-id="${t.id}" aria-label="${esc(t.name)} Delete">${trashIcon()}</button>
+          data-action="toggle-task" data-date="${esc(ds)}" data-task-id="${esc(t.id)}"></div>
+        <span class="${t.done ? 'done' : ''}" data-dblclick-action="edit-task" data-date="${esc(ds)}" data-task-id="${esc(t.id)}">${esc(t.name)}</span>${taskAlarmBadge}
+        <button class="icon-btn" style="width:16px;height:16px;${t.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(ds)}" title="${t.reminderTime ? 'Alarm: ' + esc(formatLogTime(t.reminderTime)) : 'Set Alarm'}">${bellIcon()}</button>
+        <button class="icon-btn" style="width:16px;height:16px;" data-action="delete-task" data-date="${esc(ds)}" data-task-id="${esc(t.id)}" aria-label="${esc(t.name)} Delete">${trashIcon()}</button>
       </div>`;
             }).join('') : `<div class="empty" style="padding:6px 0;font-size:11px;">no tasks</div>`;
             return `<div class="day-card ${ds === todayStr ? 'today' : ''}" role="region" aria-label="${DAY_NAMES[(d.getDay() + 6) % 7]} tasks">
@@ -13856,7 +13856,7 @@
 
           const listHtml = habits.map(h => {
             const stats = allTimeStats(h.id), active = h.id === selectedHistoryHabitId;
-            return `<div class="history-habit-card ${active ? 'active' : ''}" role="button" aria-pressed="${active}" data-action="select-history-habit" data-habit-id="${h.id}">
+            return `<div class="history-habit-card ${active ? 'active' : ''}" role="button" aria-pressed="${active}" data-action="select-history-habit" data-habit-id="${esc(h.id)}">
       <div class="history-habit-name">${esc(h.name)}</div>
       <div class="history-habit-pct">${stats.total ? stats.pct + '%' : 'no data'}</div>
     </div>`;
