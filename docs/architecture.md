@@ -41,7 +41,7 @@ flowchart TB
 
     subgraph External_Auth ["Identity & External Integrations"]
         DRIVE["Google Drive API\nPrivate app-data backup authorization"]
-        GEMINI["Google Gemini AI API\n(gemini-1.5-flash / gemini-2.5-flash)\nFallback: Rule-Based Behavioral Engine"]
+        GEMINI["Google Gemini AI API\n(GEMINI_MODEL, default: gemini-2.5-flash)\nHeader Auth (x-goog-api-key) + 15s Timeout\nFallback: Rule-Based Engine (degraded: true)"]
     end
 
     subgraph Persistence_Layer ["Unified Database Engine (src/database.js)"]
@@ -102,7 +102,7 @@ flowchart TB
 | **Express Backend** | `server.js` | REST API, authentication, validation, rate limiting | **Production-Ready** | Well hardened with Helmet, strict CORS, Zod schema validation, sanitized error logging, and constant-time secret checks. |
 | **Database Adapter (Firestore Mode)** | `src/database.js` | Production persistence abstraction | **Production-Ready** | Uses official `firebase-admin` SDK; manages collections (`users`, `sessions`, `activity`, `friends`, `backups`) properly. |
 | **Database Adapter (Local Mode)** | `src/database.js` (`async-local`) + `data/db.json` | In-memory cache + atomic file write fallback | **Dev-Only** | Excellent for zero-config offline hacking, but **unsafe for production** due to concurrency bottlenecks and ephemeral storage resets. |
-| **Gemini AI Habit Coach** | `POST /api/ai/coach` | Behavioral habit coaching | **Production-Ready (Hybrid)** | Gracefully calls `gemini-1.5-flash` / `gemini-2.5-flash` via API key, falling back to a deterministic rule-based behavioral engine if offline or rate-limited. |
+| **Gemini AI Habit Coach** | `POST /api/ai/coach` | Behavioral habit coaching | **Production-Ready (Hybrid)** | Calls the configured `GEMINI_MODEL` (default `gemini-2.5-flash`) with `x-goog-api-key` header auth, separate `systemInstruction`, sanitized habit names (max 20 x 60 chars), and a 15s `AbortController` timeout; falls back to the offline behavioral engine with `degraded: true` on failure. |
 | **Duplicate `habbit-tracker/` Folder** | `c:\Users\ASUS\Desktop\HabbitTracker\habbit-tracker\` | Inactive Firebase Functions boilerplate | **Should Be Retired (DELETE)** | Contains a duplicate `.eslintrc.js`, stale `package.json`, and empty stubs marked with `DEPRECATED.md`. It causes confusion for developers and IDEs. |
 | **`scratch/` Directory** | `c:\Users\ASUS\Desktop\HabbitTracker\scratch\` | Historical ad-hoc verification scripts | **Dev-Only (Retire or Gitignore)** | 14 ad-hoc testing scripts (`verify_e2e_api.js`, `test_profile_api.js`). These are not wired into `npm test` or CI. Should be moved to `test/manual/` or added to `.gitignore`. |
 | **Firebase Data Connect Stubs** | `dataconnect/`, `src/dataconnect-generated/` | Unused PostgreSQL Data Connect config | **Should Be Retired (DELETE)** | Leftover from an experimental trial with Firebase Data Connect (SQL). Conflicts with the core Firestore architecture. |
