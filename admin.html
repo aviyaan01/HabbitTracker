@@ -192,6 +192,9 @@
             </tbody>
           </table>
         </div>
+        <div id="paginationControls" style="margin-top: 16px; display: flex; justify-content: center;">
+          <button id="loadMoreBtn" class="hidden" type="button" style="width: auto; padding: 0.6rem 1.5rem;">Load More Users</button>
+        </div>
       </div>
 
     </div>
@@ -203,6 +206,8 @@
     const loginForm = document.getElementById('loginForm');
     const loginError = document.getElementById('loginError');
     const logoutBtn = document.getElementById('logoutBtn');
+    const loadMoreBtn = document.getElementById('loadMoreBtn');
+    let currentNextCursor = null;
     
     // API configuration to handle different host ports if needed
     const apiBase = window.location.origin;
@@ -256,9 +261,18 @@
       logoutBtn.classList.remove('hidden');
     }
 
-    async function fetchStats(token) {
+    loadMoreBtn.addEventListener('click', () => {
+      const activeToken = localStorage.getItem('admin_token');
+      if (activeToken && currentNextCursor) {
+        fetchStats(activeToken, currentNextCursor, true);
+      }
+    });
+
+    async function fetchStats(token, startAfter = null, append = false) {
       try {
-        const res = await fetch(`${apiBase}/api/admin/stats`, {
+        const params = new URLSearchParams({ limit: '50' });
+        if (startAfter) params.set('startAfter', startAfter);
+        const res = await fetch(`${apiBase}/api/admin/stats?${params.toString()}`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         
@@ -273,7 +287,7 @@
           document.getElementById('totalUsers').textContent = data.totalUsers;
           
           const tbody = document.querySelector('#usersTable tbody');
-          tbody.innerHTML = '';
+          if (!append) tbody.innerHTML = '';
           
           data.users.forEach(user => {
             const tr = document.createElement('tr');
@@ -292,6 +306,13 @@
             `;
             tbody.appendChild(tr);
           });
+
+          currentNextCursor = data.nextCursor || null;
+          if (data.hasMore && currentNextCursor) {
+            loadMoreBtn.classList.remove('hidden');
+          } else {
+            loadMoreBtn.classList.add('hidden');
+          }
         }
       } catch (err) {
         console.error('Failed to fetch stats:', err);

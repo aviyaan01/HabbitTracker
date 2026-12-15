@@ -1259,4 +1259,84 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     await freshDb.clearLoginFailures(lockUser);
     assert.strictEqual(await freshDb.getLoginThrottle(lockUser), null, 'clearLoginFailures must remove _login_attempts doc');
   });
+
+  // =========================================================================
+  // TEST 13: Atomic Array Updates Under Concurrency & Password-Change Race
+  // =========================================================================
+  test('13. Firestore: 20 parallel friend requests all persist and password change racing with friend request keeps new hash', async () => {
+    app._resetAllRateLimits();
+    const sfx = Date.now().toString(36).slice(-5);
+    const target = `fstar_${sfx}`;
+    const oldPass = 'OldRacePass123!';
+    const newPass = 'NewRacePass456!';
+
+    const regTarget = await makeRequest('POST', '/api/auth/register', {
+      username: target, fullName: 'Race Target', className: 'R1', password: oldPass
+    });
+    assert.strictEqual(regTarget.statusCode, 200);
+    const targetToken = regTarget.data.token;
+
+    // Create 20 senders directly in Firestore
+    const senders = [];
+    for (let i = 0; i < 20; i++) {
+      const s = `fsnd${i}_${sfx}`;
+      senders.push(s);
+      await db.saveUser(s, {
+        username: s, fullName: `Sender ${i}`, plan: 'free', createdAt: new Date().toISOString()
+      });
+    }
+
+    // Fire all 20 friend requests in parallel against the same target user
+    await Promise.all(senders.map(s => db.sendFriendRequest(s, target)));
+
+    const afterReqs = await db.getUser(target);
+    assert.strictEqual(
+      Array.isArray(afterReqs.friendRequests) ? afterReqs.friendRequests.length : 0,
+      20,
+      'All 20 parallel friend requests must persist with zero lost updates'
+    );
+
+    // Race a password change on target concurrently with another friend request
+    const racer = `fsracer_${sfx}`;
+    await db.saveUser(racer, { username: racer, fullName: 'Racer', plan: 'free', createdAt: new Date().toISOString() });
+
+    const [pwRes] = await Promise.all([
+      makeRequest('PUT', '/api/user/profile', {
+        currentPassword: oldPass,
+        newPassword: newPass
+      }, { Authorization: `Bearer ${targetToken}` }),
+      db.sendFriendRequest(racer, target)
+    ]);
+    assert.strictEqual(pwRes.statusCode, 200, 'Password change must succeed');
+
+    // Verify BOTH the new password hash AND the racer's friend request survived the concurrent race
+    const finalTarget = await db.getUser(target);
+    assert.ok(finalTarget.friendRequests.includes(racer), 'Concurrent friend request must persist alongside password change');
+
+    const loginNew = await makeRequest('POST', '/api/auth/login', { username: target, password: newPass });
+    assert.strictEqual(loginNew.statusCode, 200, 'New password hash must NOT be overwritten by concurrent friend request');
+    const loginOld = await makeRequest('POST', '/api/auth/login', { username: target, password: oldPass });
+    assert.strictEqual(loginOld.statusCode, 401, 'Old password hash must NOT be restored');
+  });
+
+  // =========================================================================
+  // TEST 14: Paginated getAllUsersForAdmin & Batched getUsersPrivateBatch
+  // =========================================================================
+  test('14. Firestore: getAllUsersForAdmin paginates with limit/startAfter and getUsersPrivateBatch batches reads', async () => {
+    const page1 = await db.getAllUsersForAdmin({ limit: 3 });
+    assert.strictEqual(page1.users.length, 3);
+    assert.strictEqual(page1.hasMore, true);
+    assert.ok(page1.nextCursor, 'Page 1 must return nextCursor');
+    assert.ok(page1.totalUsers > 3, 'totalUsers must reflect full collection count');
+
+    const page2 = await db.getAllUsersForAdmin({ limit: 3, startAfter: page1.nextCursor });
+    assert.strictEqual(page2.users.length, 3);
+    const p1Names = new Set(page1.users.map(u => u.username));
+    for (const u of page2.users) {
+      assert.strictEqual(p1Names.has(u.username), false, 'Page 2 must not duplicate Page 1 users');
+    }
+
+    const batchMap = await db.getUsersPrivateBatch(page1.users.map(u => u.username));
+    assert.ok(batchMap instanceof Map, 'getUsersPrivateBatch must return a Map');
+  });
 });

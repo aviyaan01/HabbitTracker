@@ -3887,6 +3887,67 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.strictEqual(hugeData.code, 'BACKUP_TOO_LARGE');
     });
   });
+
+  describe('Step 28: Atomic Friend Requests Cap, Partial Updates & Admin Stats Pagination', () => {
+    test('1. 20 parallel friend requests persist and friendRequests cap (200) is enforced', async () => {
+      const sfx = Date.now().toString(36).slice(-5);
+      const target = `cap_t_${sfx}`;
+      await dbAdapter.saveUser(target, { username: target, fullName: 'Cap Target', plan: 'free', createdAt: new Date().toISOString() });
+
+      const senders = [];
+      for (let i = 0; i < 20; i++) {
+        const s = `cap_s${i}_${sfx}`;
+        senders.push(s);
+        await dbAdapter.saveUser(s, { username: s, fullName: `Cap S${i}`, plan: 'free', createdAt: new Date().toISOString() });
+      }
+      await Promise.all(senders.map(s => dbAdapter.sendFriendRequest(s, target)));
+      const after20 = await dbAdapter.getUser(target);
+      assert.strictEqual(after20.friendRequests.length, 20, 'All 20 parallel requests must persist');
+
+      // Fill to cap (200) and verify 201st is rejected
+      const padded = Array.from({ length: 200 }, (_, i) => `padded_req_${i}`);
+      await dbAdapter.saveUser(target, { friendRequests: padded });
+      const extraSender = `cap_over_${sfx}`;
+      await dbAdapter.saveUser(extraSender, { username: extraSender, fullName: 'Over', plan: 'free', createdAt: new Date().toISOString() });
+      await assert.rejects(
+        () => dbAdapter.sendFriendRequest(extraSender, target),
+        /maximum number of pending friend requests/i
+      );
+    });
+
+    test('2. GET /api/admin/stats supports limit and startAfter cursor pagination with nextCursor', async () => {
+      app._resetAllRateLimits();
+      const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: process.env.ADMIN_PASSWORD })
+      });
+      assert.strictEqual(loginRes.status, 200);
+      const { token: adminToken } = await loginRes.json();
+
+      const res1 = await fetch(`${baseUrl}/api/admin/stats?limit=2`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.strictEqual(res1.status, 200);
+      const page1 = await res1.json();
+      assert.strictEqual(page1.success, true);
+      assert.strictEqual(page1.users.length, 2);
+      assert.strictEqual(page1.hasMore, true);
+      assert.ok(page1.nextCursor, 'Page 1 must return nextCursor');
+      assert.ok(page1.totalUsers >= 2);
+
+      const res2 = await fetch(`${baseUrl}/api/admin/stats?limit=2&startAfter=${encodeURIComponent(page1.nextCursor)}`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.strictEqual(res2.status, 200);
+      const page2 = await res2.json();
+      assert.strictEqual(page2.users.length, 2);
+      const p1Set = new Set(page1.users.map(u => u.username));
+      for (const u of page2.users) {
+        assert.strictEqual(p1Set.has(u.username), false, 'Page 2 must not overlap Page 1');
+      }
+    });
+  });
 });
 
 

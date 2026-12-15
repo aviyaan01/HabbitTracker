@@ -460,23 +460,23 @@ class DatabaseAdapter {
   }
 
   async saveUser(username, userData) {
-    if (!username) return false;
+    if (!username || !userData || typeof userData !== 'object') return false;
     const key = username.toLowerCase().trim();
 
     if (this.mode === 'firestore') {
-      // Split into public doc (client-visible) and _private doc (server-only)
-      const PUBLIC_FIELDS = new Set(['username', 'email', 'emailVerified', 'fullName', 'fullNameLower', 'className', 'photo', 'bloodGroup',
-        'uid', 'firebaseUid', 'firebase_uid', 'plan', 'basic_habit_names', 'habits',
-        'activity', 'habitHistory', 'createdAt', 'updatedAt', 'migratedAt']);
+      // Partial update support: split into public doc (client-visible) and _private doc (server-only)
+      // Never write untouched fields (especially password/passwordHash) or empty doc updates.
       const PRIVATE_FIELDS = new Set(['password', 'passwordHash', 'friends', 'friendRequests',
         'role', 'isAdmin', 'sessions', 'pendingNudges', 'pendingEmail']);
 
-      const publicData = { username: key };
+      const publicData = {};
       const privateData = {};
       for (const [k, v] of Object.entries(userData)) {
+        if (v === undefined) continue;
+        if (k === 'cloudBackup' || k === 'backup') continue;
         if (PRIVATE_FIELDS.has(k)) {
           privateData[k] = v;
-        } else if (PUBLIC_FIELDS.has(k) || !PRIVATE_FIELDS.has(k)) {
+        } else {
           publicData[k] = v;
         }
       }
@@ -490,9 +490,19 @@ class DatabaseAdapter {
       delete publicData.cloudBackup;
       delete publicData.backup;
 
+      const hasPublicFields = Object.keys(publicData).length > 0;
+      const hasPrivateFields = Object.keys(privateData).length > 0;
+      if (!hasPublicFields && !hasPrivateFields) return true;
+
+      if (hasPublicFields && publicData.username === undefined) {
+        publicData.username = key;
+      }
+
       const batch = this.firestore.batch();
-      batch.set(this.firestore.collection('users').doc(key), publicData, { merge: true });
-      if (Object.keys(privateData).length > 0) {
+      if (hasPublicFields) {
+        batch.set(this.firestore.collection('users').doc(key), publicData, { merge: true });
+      }
+      if (hasPrivateFields) {
         batch.set(this.firestore.collection('_private').doc(key), privateData, { merge: true });
       }
       await batch.commit();
@@ -500,9 +510,16 @@ class DatabaseAdapter {
     }
 
     const existing = this.memoryCache.users.get(key) || {};
-    const toSave = { ...existing, ...userData, username: key };
-    if (toSave.fullName !== undefined) {
-      toSave.fullNameLower = (toSave.fullName || '').trim().toLowerCase();
+    const definedUpdates = {};
+    for (const [k, v] of Object.entries(userData)) {
+      if (v === undefined || k === 'cloudBackup' || k === 'backup') continue;
+      definedUpdates[k] = v;
+    }
+    const toSave = { ...existing, ...definedUpdates, username: existing.username || definedUpdates.username || key };
+    if (definedUpdates.fullName !== undefined) {
+      toSave.fullNameLower = (definedUpdates.fullName || '').trim().toLowerCase();
+    } else if (definedUpdates.fullNameLower !== undefined) {
+      toSave.fullNameLower = (definedUpdates.fullNameLower || '').trim().toLowerCase();
     }
     delete toSave.cloudBackup;
     delete toSave.backup;
@@ -1350,6 +1367,7 @@ class DatabaseAdapter {
   }
 
   async sendFriendRequest(currentUsername, friendUsername) {
+    const MAX_FRIEND_REQUESTS = 200;
     const curr = currentUsername.toLowerCase().trim();
     const target = friendUsername.toLowerCase().trim();
 
@@ -1368,18 +1386,49 @@ class DatabaseAdapter {
       throw new Error(`Cannot send friend request to '${friendUsername}'. System and community accounts do not accept friend requests.`);
     }
 
-    currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    if (currentUser.friends.some(f => f.toLowerCase() === target)) {
+    const currFriends = Array.isArray(currentUser?.friends) ? currentUser.friends : [];
+    if (currFriends.some(f => f.toLowerCase() === target)) {
       throw new Error('You are already friends with this user.');
     }
 
-    targetUser.friendRequests = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
-    if (!targetUser.friendRequests.some(f => f.toLowerCase() === curr)) {
-      targetUser.friendRequests.push(curr);
-      await this.saveUser(target, targetUser);
+    if (this.mode === 'firestore') {
+      const { FieldValue } = require('firebase-admin/firestore');
+      const targetPrivRef = this.firestore.collection('_private').doc(target);
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(targetPrivRef);
+        const existingReqs = snap.exists && Array.isArray(snap.data().friendRequests)
+          ? snap.data().friendRequests
+          : [];
+        if (existingReqs.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
+          return;
+        }
+        if (existingReqs.length >= MAX_FRIEND_REQUESTS) {
+          const capErr = new Error('This user has reached the maximum number of pending friend requests.');
+          capErr.statusCode = 400;
+          throw capErr;
+        }
+        tx.set(targetPrivRef, { friendRequests: FieldValue.arrayUnion(curr) }, { merge: true });
+      });
+      return targetUser.username || target;
     }
 
-    return targetUser.username || target;
+    // Local adapter: mutate live cache object directly so concurrent ops never clobber other fields (e.g. password)
+    const liveTarget = this.memoryCache.users.get(target);
+    if (!liveTarget) {
+      throw new Error(`User '${friendUsername}' was not found.`);
+    }
+    const existingReqs = Array.isArray(liveTarget.friendRequests) ? liveTarget.friendRequests : [];
+    if (!existingReqs.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
+      if (existingReqs.length >= MAX_FRIEND_REQUESTS) {
+        const capErr = new Error('This user has reached the maximum number of pending friend requests.');
+        capErr.statusCode = 400;
+        throw capErr;
+      }
+      liveTarget.friendRequests = [...existingReqs, curr];
+      this.persistAsync();
+    }
+
+    return liveTarget.username || target;
   }
 
   async getFriendRequests(username, limit = 50) {
@@ -1454,47 +1503,85 @@ class DatabaseAdapter {
     const curr = currentUsername.toLowerCase().trim();
     const target = friendUsername.toLowerCase().trim();
 
-    const currentUser = await this.getUser(curr);
     const targetUser = await this.getUser(target);
-
     if (!targetUser) {
       throw new Error(`User '${friendUsername}' was not found.`);
     }
 
-    currentUser.friendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-    const requestIndex = currentUser.friendRequests.findIndex(f => f.toLowerCase() === target);
-    if (requestIndex === -1) {
+    if (this.mode === 'firestore') {
+      const { FieldValue } = require('firebase-admin/firestore');
+      const currPrivRef = this.firestore.collection('_private').doc(curr);
+      const targetPrivRef = this.firestore.collection('_private').doc(target);
+      await this.firestore.runTransaction(async (tx) => {
+        const currSnap = await tx.get(currPrivRef);
+        const reqs = currSnap.exists && Array.isArray(currSnap.data().friendRequests)
+          ? currSnap.data().friendRequests
+          : [];
+        const matchedEntry = reqs.find(f => typeof f === 'string' && f.toLowerCase() === target);
+        if (!matchedEntry) {
+          throw new Error('No pending friend request from this user.');
+        }
+        tx.set(currPrivRef, {
+          friendRequests: FieldValue.arrayRemove(matchedEntry),
+          friends: FieldValue.arrayUnion(target)
+        }, { merge: true });
+        tx.set(targetPrivRef, {
+          friends: FieldValue.arrayUnion(curr)
+        }, { merge: true });
+      });
+      return targetUser.username || target;
+    }
+
+    const liveCurr = this.memoryCache.users.get(curr);
+    const liveTarget = this.memoryCache.users.get(target);
+    if (!liveTarget) {
+      throw new Error(`User '${friendUsername}' was not found.`);
+    }
+    const currReqs = Array.isArray(liveCurr?.friendRequests) ? liveCurr.friendRequests : [];
+    const reqIdx = currReqs.findIndex(f => typeof f === 'string' && f.toLowerCase() === target);
+    if (reqIdx === -1) {
       throw new Error('No pending friend request from this user.');
     }
 
-    currentUser.friendRequests.splice(requestIndex, 1);
-    currentUser.friends = Array.isArray(currentUser.friends) ? currentUser.friends : [];
-    targetUser.friends = Array.isArray(targetUser.friends) ? targetUser.friends : [];
-
-    if (!currentUser.friends.some(f => f.toLowerCase() === target)) {
-      currentUser.friends.push(target);
+    liveCurr.friendRequests = currReqs.filter((_, idx) => idx !== reqIdx);
+    const currFriends = Array.isArray(liveCurr.friends) ? liveCurr.friends : [];
+    const targetFriends = Array.isArray(liveTarget.friends) ? liveTarget.friends : [];
+    if (!currFriends.some(f => typeof f === 'string' && f.toLowerCase() === target)) {
+      liveCurr.friends = [...currFriends, target];
     }
-    if (!targetUser.friends.some(f => f.toLowerCase() === curr)) {
-      targetUser.friends.push(curr);
+    if (!targetFriends.some(f => typeof f === 'string' && f.toLowerCase() === curr)) {
+      liveTarget.friends = [...targetFriends, curr];
     }
-
-    await this.saveUser(curr, currentUser);
-    await this.saveUser(target, targetUser);
-    return targetUser.username || target;
+    this.persistAsync();
+    return liveTarget.username || target;
   }
 
   async rejectFriendRequest(currentUsername, friendUsername) {
     const curr = currentUsername.toLowerCase().trim();
     const target = friendUsername.toLowerCase().trim();
 
-    const currentUser = await this.getUser(curr);
-    if (!currentUser) return false;
+    if (this.mode === 'firestore') {
+      const { FieldValue } = require('firebase-admin/firestore');
+      const currPrivRef = this.firestore.collection('_private').doc(curr);
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(currPrivRef);
+        if (!snap.exists) return;
+        const reqs = Array.isArray(snap.data().friendRequests) ? snap.data().friendRequests : [];
+        const matched = reqs.filter(f => typeof f === 'string' && f.toLowerCase() === target);
+        if (matched.length > 0) {
+          tx.set(currPrivRef, { friendRequests: FieldValue.arrayRemove(...matched) }, { merge: true });
+        }
+      });
+      return true;
+    }
 
-    currentUser.friendRequests = Array.isArray(currentUser.friendRequests) ? currentUser.friendRequests : [];
-    const requestIndex = currentUser.friendRequests.findIndex(f => f.toLowerCase() === target);
-    if (requestIndex !== -1) {
-      currentUser.friendRequests.splice(requestIndex, 1);
-      await this.saveUser(curr, currentUser);
+    const liveCurr = this.memoryCache.users.get(curr);
+    if (!liveCurr) return false;
+    const reqs = Array.isArray(liveCurr.friendRequests) ? liveCurr.friendRequests : [];
+    const next = reqs.filter(f => !(typeof f === 'string' && f.toLowerCase() === target));
+    if (next.length !== reqs.length) {
+      liveCurr.friendRequests = next;
+      this.persistAsync();
     }
     return true;
   }
@@ -1508,11 +1595,30 @@ class DatabaseAdapter {
       throw new Error(`User '${friendUsername}' was not found.`);
     }
 
-    targetUser.friendRequests = Array.isArray(targetUser.friendRequests) ? targetUser.friendRequests : [];
-    const requestIndex = targetUser.friendRequests.findIndex(f => f.toLowerCase() === curr);
-    if (requestIndex !== -1) {
-      targetUser.friendRequests.splice(requestIndex, 1);
-      await this.saveUser(target, targetUser);
+    if (this.mode === 'firestore') {
+      const { FieldValue } = require('firebase-admin/firestore');
+      const targetPrivRef = this.firestore.collection('_private').doc(target);
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(targetPrivRef);
+        if (!snap.exists) return;
+        const reqs = Array.isArray(snap.data().friendRequests) ? snap.data().friendRequests : [];
+        const matched = reqs.filter(f => typeof f === 'string' && f.toLowerCase() === curr);
+        if (matched.length > 0) {
+          tx.set(targetPrivRef, { friendRequests: FieldValue.arrayRemove(...matched) }, { merge: true });
+        }
+      });
+      return true;
+    }
+
+    const liveTarget = this.memoryCache.users.get(target);
+    if (!liveTarget) {
+      throw new Error(`User '${friendUsername}' was not found.`);
+    }
+    const reqs = Array.isArray(liveTarget.friendRequests) ? liveTarget.friendRequests : [];
+    const next = reqs.filter(f => !(typeof f === 'string' && f.toLowerCase() === curr));
+    if (next.length !== reqs.length) {
+      liveTarget.friendRequests = next;
+      this.persistAsync();
     }
     return true;
   }
@@ -1521,17 +1627,72 @@ class DatabaseAdapter {
     const curr = currentUsername.toLowerCase().trim();
     const target = friendUsername.toLowerCase().trim();
 
-    const currentUser = await this.getUser(curr);
-    const targetUser = await this.getUser(target);
+    if (this.mode === 'firestore') {
+      const { FieldValue } = require('firebase-admin/firestore');
+      const currPrivRef = this.firestore.collection('_private').doc(curr);
+      const targetPrivRef = this.firestore.collection('_private').doc(target);
+      await this.firestore.runTransaction(async (tx) => {
+        const [currSnap, targetSnap] = await Promise.all([tx.get(currPrivRef), tx.get(targetPrivRef)]);
+        if (currSnap.exists && Array.isArray(currSnap.data().friends)) {
+          const matched = currSnap.data().friends.filter(f => typeof f === 'string' && f.toLowerCase() === target);
+          if (matched.length > 0) {
+            tx.set(currPrivRef, { friends: FieldValue.arrayRemove(...matched) }, { merge: true });
+          }
+        }
+        if (targetSnap.exists && Array.isArray(targetSnap.data().friends)) {
+          const matched = targetSnap.data().friends.filter(f => typeof f === 'string' && f.toLowerCase() === curr);
+          if (matched.length > 0) {
+            tx.set(targetPrivRef, { friends: FieldValue.arrayRemove(...matched) }, { merge: true });
+          }
+        }
+      });
+      return true;
+    }
 
-    if (currentUser && Array.isArray(currentUser.friends)) {
-      currentUser.friends = currentUser.friends.filter(f => f.toLowerCase() !== target);
-      await this.saveUser(curr, currentUser);
+    const liveCurr = this.memoryCache.users.get(curr);
+    const liveTarget = this.memoryCache.users.get(target);
+    let dirty = false;
+    if (liveCurr && Array.isArray(liveCurr.friends)) {
+      const next = liveCurr.friends.filter(f => !(typeof f === 'string' && f.toLowerCase() === target));
+      if (next.length !== liveCurr.friends.length) {
+        liveCurr.friends = next;
+        dirty = true;
+      }
     }
-    if (targetUser && Array.isArray(targetUser.friends)) {
-      targetUser.friends = targetUser.friends.filter(f => f.toLowerCase() !== curr);
-      await this.saveUser(target, targetUser);
+    if (liveTarget && Array.isArray(liveTarget.friends)) {
+      const next = liveTarget.friends.filter(f => !(typeof f === 'string' && f.toLowerCase() === curr));
+      if (next.length !== liveTarget.friends.length) {
+        liveTarget.friends = next;
+        dirty = true;
+      }
     }
+    if (dirty) this.persistAsync();
+    return true;
+  }
+
+  async queuePendingNudge(targetUsername, nudgeEntry) {
+    const MAX_PENDING_NUDGES = 50;
+    const target = String(targetUsername || '').toLowerCase().trim();
+    if (!target) return false;
+
+    if (this.mode === 'firestore') {
+      const targetPrivRef = this.firestore.collection('_private').doc(target);
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(targetPrivRef);
+        const existing = snap.exists && Array.isArray(snap.data().pendingNudges)
+          ? snap.data().pendingNudges
+          : [];
+        const updated = [...existing, nudgeEntry].slice(-MAX_PENDING_NUDGES);
+        tx.set(targetPrivRef, { pendingNudges: updated }, { merge: true });
+      });
+      return true;
+    }
+
+    const liveTarget = this.memoryCache.users.get(target);
+    if (!liveTarget) return false;
+    const existing = Array.isArray(liveTarget.pendingNudges) ? liveTarget.pendingNudges : [];
+    liveTarget.pendingNudges = [...existing, nudgeEntry].slice(-MAX_PENDING_NUDGES);
+    this.persistAsync();
     return true;
   }
 
@@ -1620,12 +1781,13 @@ class DatabaseAdapter {
       this.memoryCache.nudges.set(key, [...existing, ...newDelivered]);
     }
 
-    // Clear pendingNudges and record the linked uid
-    user.pendingNudges = [];
-    user.uid = cleanUid;
-    user.firebaseUid = cleanUid;
-    user.firebase_uid = cleanUid;
-    await this.saveUser(key, user);
+    // Clear pendingNudges and record the linked uid using a targeted partial update (never touches password/friends)
+    await this.saveUser(key, {
+      pendingNudges: [],
+      uid: cleanUid,
+      firebaseUid: cleanUid,
+      firebase_uid: cleanUid
+    });
     return pending.length;
   }
 
@@ -1923,34 +2085,99 @@ class DatabaseAdapter {
     return results;
   }
 
-  async getAllUsersForAdmin() {
+  /**
+   * Batched lookup of `_private` docs for a list of usernames (eliminates N+1 in user search).
+   * Returns Map<lowercaseUsername, privateDocData>.
+   */
+  async getUsersPrivateBatch(usernames) {
+    const result = new Map();
+    if (!Array.isArray(usernames) || usernames.length === 0) return result;
+    const keys = [...new Set(usernames.map(u => String(u || '').toLowerCase().trim()).filter(Boolean))];
+    if (keys.length === 0) return result;
+
     if (this.mode === 'firestore') {
-      const snap = await this.firestore.collection('users').get();
-      const users = [];
-      snap.forEach(doc => {
-        const u = doc.data();
-        users.push({
-          username: u.username,
+      const refs = keys.map(k => this.firestore.collection('_private').doc(k));
+      const snaps = await this.firestore.getAll(...refs);
+      for (const snap of snaps) {
+        if (snap.exists) {
+          result.set(snap.id.toLowerCase(), snap.data() || {});
+        }
+      }
+      return result;
+    }
+
+    for (const k of keys) {
+      const u = this.memoryCache.users.get(k);
+      if (u) result.set(k, u);
+    }
+    return result;
+  }
+
+  async getAllUsersForAdmin(options = {}) {
+    const rawLimit = parseInt(options.limit, 10);
+    const pageSize = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 50;
+    const startAfterCursor = options.startAfter ? String(options.startAfter).toLowerCase().trim() : null;
+
+    if (this.mode === 'firestore') {
+      const { FieldPath } = require('firebase-admin/firestore');
+      const colRef = this.firestore.collection('users');
+      let q = colRef.orderBy(FieldPath.documentId()).limit(pageSize + 1);
+      if (startAfterCursor) {
+        q = q.startAfter(startAfterCursor);
+      }
+      const [snap, countSnap] = await Promise.all([
+        q.get(),
+        colRef.count().get().catch(() => null)
+      ]);
+      const docs = snap.docs;
+      const hasMore = docs.length > pageSize;
+      const pageDocs = hasMore ? docs.slice(0, pageSize) : docs;
+      const users = pageDocs.map(doc => {
+        const u = doc.data() || {};
+        return {
+          username: u.username || doc.id,
           email: u.email || 'N/A',
           plan: u.plan || 'free',
           habitCount: (u.basic_habit_names || []).length,
           createdAt: u.createdAt || 'Unknown'
-        });
+        };
       });
-      return users;
+      const nextCursor = hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1].id : null;
+      const totalUsers = countSnap && typeof countSnap.data === 'function'
+        ? Number(countSnap.data().count)
+        : users.length;
+      return { users, totalUsers, nextCursor, hasMore };
     }
 
-    const users = [];
-    for (const u of this.memoryCache.users.values()) {
-      users.push({
-        username: u.username,
+    // Local adapter: deduplicate canonical entries, sort by username, and apply cursor pagination
+    const seen = new Set();
+    const allUsers = [];
+    for (const [k, u] of this.memoryCache.users.entries()) {
+      if (!u) continue;
+      const canonical = (u.username || k).toLowerCase();
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      allUsers.push({
+        _sortKey: canonical,
+        username: u.username || k,
         email: u.email || 'N/A',
         plan: u.plan || 'free',
         habitCount: (u.basic_habit_names || []).length,
         createdAt: u.createdAt || 'Unknown'
       });
     }
-    return users;
+    allUsers.sort((a, b) => a._sortKey.localeCompare(b._sortKey));
+    const totalUsers = allUsers.length;
+    const filtered = startAfterCursor
+      ? allUsers.filter(u => u._sortKey > startAfterCursor)
+      : allUsers;
+    const hasMore = filtered.length > pageSize;
+    const pageSlice = (hasMore ? filtered.slice(0, pageSize) : filtered).map(({ _sortKey, ...rest }) => rest);
+    const nextCursor = hasMore && pageSlice.length > 0
+      ? pageSlice[pageSlice.length - 1].username.toLowerCase()
+      : null;
+
+    return { users: pageSlice, totalUsers, nextCursor, hasMore };
   }
 
   // =============================================

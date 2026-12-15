@@ -1151,8 +1151,8 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
 
   // Seamless migration: if the account matched via legacy trimmed password, re-hash the exact untrimmed password
   if (loginCheck.usedLegacyTrim) {
-    user.password = await hashPassword(password);
-    await dbAdapter.saveUser(matchedUser, user);
+    const newHash = await hashPassword(password);
+    await dbAdapter.saveUser(matchedUser, { password: newHash });
   }
 
   const token = await createSession(matchedUser);
@@ -1566,6 +1566,9 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
       }
     }
 
+    // Collect ONLY modified fields so partial saveUser never clobbers concurrent updates (e.g. friends/password)
+    const profileUpdates = {};
+
     // 2. Handle Email update (store as pendingEmail; never reveal whether another account uses it)
     let emailPendingVerification = false;
     if (newEmailRaw !== undefined) {
@@ -1581,8 +1584,10 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
           const ownedByOther = existingVerifiedUser && existingVerifiedUser.username.toLowerCase() !== effectiveUsername.toLowerCase();
           if (!ownedByOther) {
             user.pendingEmail = emailTrim;
+            profileUpdates.pendingEmail = emailTrim;
             if (!user.emailVerified) {
               user.emailVerified = false;
+              profileUpdates.emailVerified = false;
             }
           }
           // Return generic non-enumerating state regardless of whether ownedByOther is true
@@ -1592,6 +1597,9 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
         user.email = null;
         user.pendingEmail = null;
         user.emailVerified = false;
+        profileUpdates.email = null;
+        profileUpdates.pendingEmail = null;
+        profileUpdates.emailVerified = false;
       }
     }
 
@@ -1599,6 +1607,8 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
     if (fullName !== undefined) {
       user.fullName = (fullName || '').trim();
       user.fullNameLower = user.fullName.toLowerCase();
+      profileUpdates.fullName = user.fullName;
+      profileUpdates.fullNameLower = user.fullNameLower;
       const uData = (await dbAdapter.getUserData(effectiveUsername)) || {};
       if (!uData.weeklyMeta) uData.weeklyMeta = {};
       uData.weeklyMeta.profileName = user.fullName || effectiveUsername;
@@ -1606,16 +1616,21 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
     }
 
     // 4. Handle Class
-    if (className !== undefined) user.className = className.trim();
+    if (className !== undefined) {
+      user.className = className.trim();
+      profileUpdates.className = user.className;
+    }
 
     // 5. Handle Blood Group
     if (bloodGroup !== undefined) {
       user.bloodGroup = (bloodGroup || '').trim();
+      profileUpdates.bloodGroup = user.bloodGroup;
     }
 
     // 6. Handle Photo
     if (photo !== undefined) {
       user.photo = (photo || '').trim();
+      profileUpdates.photo = user.photo;
     }
 
     let passwordChanged = false;
@@ -1628,10 +1643,13 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
         }
       }
       user.password = await hashPassword(newPassword);
+      profileUpdates.password = user.password;
       passwordChanged = true;
     }
 
-    await dbAdapter.saveUser(effectiveUsername, user);
+    if (Object.keys(profileUpdates).length > 0) {
+      await dbAdapter.saveUser(effectiveUsername, profileUpdates);
+    }
     await invalidateLeaderboardCacheForUserAndFriends(effectiveUsername);
 
     let newToken = null;
@@ -1712,8 +1730,8 @@ app.post('/api/user/restore', authRateLimiter, validateBody(RestoreInputSchema),
       return res.status(401).json({ error: 'Incorrect password.' });
     }
     if (restoreCheck.usedLegacyTrim) {
-      user.password = await hashPassword(password);
-      await dbAdapter.saveUser(cleanUser, user);
+      const newHash = await hashPassword(password);
+      await dbAdapter.saveUser(cleanUser, { password: newHash });
     }
 
     // Capture friends list BEFORE calling restoreUser for guaranteed cache invalidation
@@ -1784,10 +1802,10 @@ app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, re
     return res.status(planCheck.status).json(planCheck.body);
   }
 
-  user.basic_habit_names = habitNames;
+  const syncUpdates = { basic_habit_names: habitNames };
 
   if (data.activity && typeof data.activity === 'object') {
-    user.activity = {
+    syncUpdates.activity = {
       highestStreak: Math.max(0, parseInt(data.activity.highestStreak, 10) || 0),
       todayCompleted: Math.max(0, parseInt(data.activity.todayCompleted, 10) || 0),
       todayTotal: Math.max(0, parseInt(data.activity.todayTotal, 10) || 0),
@@ -1795,12 +1813,12 @@ app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, re
     };
   }
 
-  await dbAdapter.saveUser(username, user);
+  await dbAdapter.saveUser(username, syncUpdates);
   await invalidateLeaderboardCacheForUserAndFriends(username);
   res.json({
     success: true,
     message: 'Basic habit registry updated.',
-    basic_habit_names: user.basic_habit_names,
+    basic_habit_names: habitNames,
     plan: user.plan || 'free'
   });
 });
@@ -1855,9 +1873,9 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
     }
 
     // Note: cloudBackup is never attached directly to user document to prevent hitting Firestore's 1MB limit
-    user.basic_habit_names = habitNames;
+    const backupUserUpdates = { basic_habit_names: habitNames };
     if (backupPayload.activity && typeof backupPayload.activity === 'object') {
-      user.activity = {
+      backupUserUpdates.activity = {
         highestStreak: Math.max(0, parseInt(backupPayload.activity.highestStreak, 10) || 0),
         todayCompleted: Math.max(0, parseInt(backupPayload.activity.todayCompleted, 10) || 0),
         todayTotal: Math.max(0, parseInt(backupPayload.activity.todayTotal, 10) || 0),
@@ -1865,7 +1883,7 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
       };
     }
 
-    await dbAdapter.saveUser(username, user);
+    await dbAdapter.saveUser(username, backupUserUpdates);
     await dbAdapter.saveBackup(username, cloudBackup);
     await invalidateLeaderboardCacheForUserAndFriends(username);
 
@@ -1955,11 +1973,14 @@ async function handleUserSearch(req, res) {
     const nonSystem = matched.filter(u => !isSystemAccount(u.username));
     const capped = nonSystem.slice(0, 20);
 
-    const users = await Promise.all(capped.map(async u => {
+    // Single batched lookup of `_private` docs (eliminates N+1 getUser calls and avoids re-reading public docs)
+    const privateDocsMap = await dbAdapter.getUsersPrivateBatch(capped.map(u => u.username));
+
+    const users = capped.map(u => {
       const targetKey = (u.username || '').toLowerCase();
-      const uObj = await dbAdapter.getUser(u.username);
-      const targetFriendRequests = Array.isArray(uObj?.friendRequests)
-        ? uObj.friendRequests.map(f => (typeof f === 'string' ? f : f.username || '').toLowerCase())
+      const privDoc = privateDocsMap.get(targetKey) || {};
+      const targetFriendRequests = Array.isArray(privDoc.friendRequests)
+        ? privDoc.friendRequests.map(f => (typeof f === 'string' ? f : f.username || '').toLowerCase())
         : [];
 
       let status = 'none';
@@ -1971,7 +1992,7 @@ async function handleUserSearch(req, res) {
         status = 'request_sent';
       }
 
-      const rawUid = u.uid || uObj?.firebase_uid || uObj?.firebaseUid || uObj?.uid || null;
+      const rawUid = u.uid || null;
       const uid = (rawUid && String(rawUid).toLowerCase() !== targetKey && String(rawUid) !== 'null' && String(rawUid) !== 'undefined') ? String(rawUid) : null;
 
       return {
@@ -1984,7 +2005,7 @@ async function handleUserSearch(req, res) {
         isRequestSent: status === 'request_sent',
         isRequestReceived: status === 'request_received'
       };
-    }));
+    });
 
     res.json({ success: true, users });
   } catch (err) {
@@ -2115,21 +2136,19 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
       };
       await dbAdapter.saveUser(normUser, newUser);
     } else {
-      let needsSave = false;
+      const syncUpdates = {};
       if (proof.decoded && proof.decoded.uid && !existingUser.firebaseUid) {
         // Safely link verified Firebase UID to existing user
-        existingUser.firebaseUid = proof.decoded.uid;
-        needsSave = true;
+        syncUpdates.firebaseUid = proof.decoded.uid;
       }
       const currentFullName = existingUser.fullName || fullName || (proof.decoded && proof.decoded.name) || normUser;
       const expectedLower = (currentFullName || '').trim().toLowerCase();
       if (!existingUser.fullNameLower || existingUser.fullNameLower !== expectedLower) {
-        existingUser.fullName = currentFullName;
-        existingUser.fullNameLower = expectedLower;
-        needsSave = true;
+        syncUpdates.fullName = currentFullName;
+        syncUpdates.fullNameLower = expectedLower;
       }
-      if (needsSave) {
-        await dbAdapter.saveUser(normUser, existingUser);
+      if (Object.keys(syncUpdates).length > 0) {
+        await dbAdapter.saveUser(normUser, syncUpdates);
       }
     }
 
@@ -2398,19 +2417,12 @@ async function handleNudge(req, res) {
         });
       }
 
-      // Recipient has not opened the app with Firebase yet - queue safely
-      if (!Array.isArray(targetUser.pendingNudges)) {
-        targetUser.pendingNudges = [];
-      }
-      targetUser.pendingNudges.push({
+      // Recipient has not opened the app with Firebase yet - queue atomically without touching other user fields
+      await dbAdapter.queuePendingNudge(trimmedFriend, {
         from: currentUsername,
         emoji: reactionEmoji,
         timestamp: new Date().toISOString()
       });
-      if (targetUser.pendingNudges.length > 50) {
-        targetUser.pendingNudges = targetUser.pendingNudges.slice(-50);
-      }
-      await dbAdapter.saveUser(trimmedFriend, targetUser);
 
       return res.json({
         success: true,
@@ -2539,9 +2551,10 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
           });
         }
 
-        user.firebaseUid = decodedUid;
-        user.uid = decodedUid;
-        await dbAdapter.saveUser(currentUsername, user);
+        await dbAdapter.saveUser(currentUsername, {
+          firebaseUid: decodedUid,
+          uid: decodedUid
+        });
       }
 
       targetUid = decodedUid;
@@ -2993,15 +3006,17 @@ app.post('/api/payments/webhook', async (req, res) => {
       return res.status(404).json({ error: 'User does not exist.' });
     }
 
+    const webhookUpdates = {};
     if (planId && PLAN_CATALOG[planId]) {
-      user.plan = planId;
+      webhookUpdates.plan = planId;
     }
 
     if (challengeId) {
-      if (!user.activeChallenges) user.activeChallenges = [];
-      if (!user.activeChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
-        user.activeChallenges.push({ id: challengeId, startedAt: Date.now() });
+      const nextChallenges = Array.isArray(user.activeChallenges) ? [...user.activeChallenges] : [];
+      if (!nextChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
+        nextChallenges.push({ id: challengeId, startedAt: Date.now() });
       }
+      webhookUpdates.activeChallenges = nextChallenges;
 
       // Authoritatively persist active challenge in userData for client synchronization
       const userData = (await dbAdapter.getUserData(username)) || {};
@@ -3012,7 +3027,9 @@ app.post('/api/payments/webhook', async (req, res) => {
       await dbAdapter.saveUserData(username, userData);
     }
 
-    await dbAdapter.saveUser(username, user);
+    if (Object.keys(webhookUpdates).length > 0) {
+      await dbAdapter.saveUser(username, webhookUpdates);
+    }
     await dbAdapter.markWebhookEventProcessed(deduplicationId);
 
     return res.json({
@@ -3202,14 +3219,18 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
   res.json({ success: true, message: 'Admin logged out successfully.' });
 });
 
-// Admin stats: Protected with requireAdmin middleware
+// Admin stats: Protected with requireAdmin middleware (paginated with limit & startAfter cursor)
 app.get('/api/admin/stats', requireAdmin, async (req, res) => {
-  const users = await dbAdapter.getAllUsersForAdmin();
+  const limit = req.query.limit ? parseInt(req.query.limit, 10) : 50;
+  const startAfter = req.query.startAfter ? String(req.query.startAfter).trim() : null;
+  const page = await dbAdapter.getAllUsersForAdmin({ limit, startAfter });
 
   res.json({
     success: true,
-    totalUsers: users.length,
-    users: users
+    totalUsers: page.totalUsers,
+    users: page.users,
+    nextCursor: page.nextCursor,
+    hasMore: page.hasMore
   });
 });
 
