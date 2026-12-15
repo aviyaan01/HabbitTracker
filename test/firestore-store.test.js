@@ -1064,4 +1064,92 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     const unauthDoc = await db.firestore.collection('users').doc(unauthUname).get();
     assert.strictEqual(unauthDoc.data().fullNameLower, undefined);
   });
+
+  // =========================================================================
+  // TEST 10: Firestore Atomic Username Rename, Immortal Session Guard & Race
+  // =========================================================================
+  test('10. Firestore: Atomic username rename migrates friends/messages/sessions, blocks restore, rejects missing expiresAt, and handles concurrent race', async () => {
+    app._resetAllRateLimits();
+    const sfx = Date.now().toString(36).slice(-5);
+    const aliceOld = `fsa1_${sfx}`;
+    const aliceNew = `fsa2_${sfx}`;
+    const bob = `fsbob_${sfx}`;
+    const pass = 'FsRenamePass123!';
+
+    const regA = await makeRequest('POST', '/api/auth/register', {
+      username: aliceOld, fullName: 'FS Alice', className: 'FS', password: pass
+    });
+    assert.strictEqual(regA.statusCode, 200);
+    const aliceToken = regA.data.token;
+    const origSess = await db.getSession(aliceToken);
+    assert.ok(origSess && origSess.expiresAt);
+
+    const regB = await makeRequest('POST', '/api/auth/register', {
+      username: bob, fullName: 'FS Bob', className: 'FS', password: pass
+    });
+    assert.strictEqual(regB.statusCode, 200);
+    const bobToken = regB.data.token;
+
+    // Mutual friends + message
+    await makeRequest('POST', '/api/friends/add', { friendUsername: bob }, { Authorization: `Bearer ${aliceToken}` });
+    await makeRequest('POST', '/api/friends/accept', { friendUsername: aliceOld }, { Authorization: `Bearer ${bobToken}` });
+    const msgRes = await makeRequest('POST', '/api/messages', {
+      friendUsername: bob, text: 'Firestore message before rename'
+    }, { Authorization: `Bearer ${aliceToken}` });
+    assert.strictEqual(msgRes.statusCode, 200);
+
+    // Rename aliceOld -> aliceNew
+    const renameRes = await makeRequest('PUT', '/api/user/profile', {
+      username: aliceNew
+    }, { Authorization: `Bearer ${aliceToken}` });
+    assert.strictEqual(renameRes.statusCode, 200);
+
+    // Caller stays logged in and session retains original expiresAt
+    const profRes = await makeRequest('GET', '/api/user/profile', null, { Authorization: `Bearer ${aliceToken}` });
+    assert.strictEqual(profRes.statusCode, 200);
+    assert.strictEqual(profRes.data.username, aliceNew);
+    const newSess = await db.getSession(aliceToken);
+    assert.strictEqual(newSess.expiresAt, origSess.expiresAt, 'Firestore session expiresAt must be preserved');
+
+    // Old user doc is HARD deleted (does not exist at all)
+    const oldDocSnap = await db.firestore.collection('users').doc(aliceOld).get();
+    assert.strictEqual(oldDocSnap.exists, false, 'Old Firestore user doc must be hard-deleted');
+
+    // Old username cannot log in or restore
+    const oldLogin = await makeRequest('POST', '/api/auth/login', { username: aliceOld, password: pass });
+    assert.strictEqual(oldLogin.statusCode, 401);
+    const oldRestore = await makeRequest('POST', '/api/user/restore', { username: aliceOld, password: pass });
+    assert.notStrictEqual(oldRestore.statusCode, 200);
+
+    // Bob sees aliceNew in friends and can still read migrated messages
+    const bobFriends = await makeRequest('GET', '/api/friends', null, { Authorization: `Bearer ${bobToken}` });
+    assert.ok(bobFriends.data.friends.some(f => f.username === aliceNew));
+    assert.strictEqual(bobFriends.data.friends.some(f => f.username === aliceOld), false);
+
+    const bobMsgs = await makeRequest('GET', `/api/messages/${aliceNew}`, null, { Authorization: `Bearer ${bobToken}` });
+    assert.strictEqual(bobMsgs.statusCode, 200);
+    assert.ok(bobMsgs.data.messages.some(m => m.text === 'Firestore message before rename' && m.from === aliceNew));
+
+    // Malformed Firestore session doc without expiresAt is rejected with 401 SESSION_EXPIRED
+    const badTok = `fs_immortal_${sfx}`;
+    const badHash = db._hashToken(badTok);
+    await db.firestore.collection('sessions').doc(badHash).set({ username: aliceNew });
+    const badSessRes = await makeRequest('GET', '/api/user/profile', null, { Authorization: `Bearer ${badTok}` });
+    assert.strictEqual(badSessRes.statusCode, 401);
+    assert.strictEqual(badSessRes.data.code, 'SESSION_EXPIRED');
+
+    // Concurrent Firestore renames to the same target username: only ONE wins
+    const rc1 = `fsrc1_${sfx}`;
+    const rc2 = `fsrc2_${sfx}`;
+    const rcTarget = `fsrt_${sfx}`;
+    const r1 = await makeRequest('POST', '/api/auth/register', { username: rc1, fullName: 'FS Racer 1', className: 'R', password: pass });
+    const r2 = await makeRequest('POST', '/api/auth/register', { username: rc2, fullName: 'FS Racer 2', className: 'R', password: pass });
+    const [rr1, rr2] = await Promise.all([
+      makeRequest('PUT', '/api/user/profile', { username: rcTarget }, { Authorization: `Bearer ${r1.data.token}` }),
+      makeRequest('PUT', '/api/user/profile', { username: rcTarget }, { Authorization: `Bearer ${r2.data.token}` })
+    ]);
+    const statuses = [rr1.statusCode, rr2.statusCode].sort();
+    assert.strictEqual(statuses[0], 200, 'One concurrent Firestore rename must win');
+    assert.ok(statuses[1] === 400 || statuses[1] === 409, `Second concurrent Firestore rename must fail with 400/409, got ${statuses[1]}`);
+  });
 });

@@ -924,4 +924,101 @@ describe('Full App Flow Integration Tests', () => {
       'User 1 must be permanently removed from User 2\'s friends roster after purge'
     );
   });
+
+  // 13. ATOMIC USERNAME RENAME, SESSION EXPIRY & CONCURRENCY (ADR 0012)
+  test('13. Atomic Username Rename: preserves sessions, friendships, messages; blocks restore; rejects immortal sessions; single winner on race', async () => {
+    app._resetAllRateLimits();
+    const sfx = Date.now().toString(36).slice(-5);
+    const aliceOld = `rn_a1_${sfx}`;
+    const aliceNew = `rn_a2_${sfx}`;
+    const bob = `rn_bob_${sfx}`;
+    const pass = 'RenameTestPass123!';
+
+    // Register Alice and Bob
+    const regA = await makeRequest('POST', '/api/auth/register', {
+      username: aliceOld, fullName: 'Alice Rename', className: 'A', password: pass
+    });
+    assert.strictEqual(regA.statusCode, 200);
+    const aliceToken1 = regA.data.token;
+
+    // Second device login for Alice
+    const loginA2 = await makeRequest('POST', '/api/auth/login', { username: aliceOld, password: pass });
+    assert.strictEqual(loginA2.statusCode, 200);
+    const aliceToken2 = loginA2.data.token;
+    const origSess1 = await db.getSession(aliceToken1);
+    assert.ok(origSess1 && origSess1.expiresAt, 'Original session must have expiresAt');
+
+    const regB = await makeRequest('POST', '/api/auth/register', {
+      username: bob, fullName: 'Bob Friend', className: 'B', password: pass
+    });
+    assert.strictEqual(regB.statusCode, 200);
+    const bobToken = regB.data.token;
+
+    // Make Alice and Bob mutual friends
+    const addRes = await makeRequest('POST', '/api/friends/add', { friendUsername: bob }, { Authorization: `Bearer ${aliceToken1}` });
+    assert.strictEqual(addRes.statusCode, 200);
+    const accRes = await makeRequest('POST', '/api/friends/accept', { friendUsername: aliceOld }, { Authorization: `Bearer ${bobToken}` });
+    assert.strictEqual(accRes.statusCode, 200);
+
+    // Send a direct message from Alice -> Bob before rename
+    const msgRes = await makeRequest('POST', '/api/messages', {
+      friendUsername: bob, text: 'Hello before rename!'
+    }, { Authorization: `Bearer ${aliceToken1}` });
+    assert.strictEqual(msgRes.statusCode, 200);
+
+    // Perform rename: aliceOld -> aliceNew
+    const renameRes = await makeRequest('PUT', '/api/user/profile', {
+      username: aliceNew
+    }, { Authorization: `Bearer ${aliceToken1}` });
+    assert.strictEqual(renameRes.statusCode, 200);
+    assert.strictEqual(renameRes.data.user.username, aliceNew);
+
+    // 1. Both device sessions stay valid and preserve expiresAt
+    const prof1 = await makeRequest('GET', '/api/user/profile', null, { Authorization: `Bearer ${aliceToken1}` });
+    assert.strictEqual(prof1.statusCode, 200);
+    assert.strictEqual(prof1.data.username, aliceNew);
+    const prof2 = await makeRequest('GET', '/api/user/profile', null, { Authorization: `Bearer ${aliceToken2}` });
+    assert.strictEqual(prof2.statusCode, 200);
+    assert.strictEqual(prof2.data.username, aliceNew);
+    const updatedSess1 = await db.getSession(aliceToken1);
+    assert.strictEqual(updatedSess1.expiresAt, origSess1.expiresAt, 'Session expiresAt must be preserved');
+
+    // 2. Bob sees aliceNew in his friends list (not aliceOld)
+    const bobFriends = await makeRequest('GET', '/api/friends', null, { Authorization: `Bearer ${bobToken}` });
+    assert.strictEqual(bobFriends.statusCode, 200);
+    assert.ok(bobFriends.data.friends.some(f => f.username === aliceNew), 'Bob must see renamed friend aliceNew');
+    assert.strictEqual(bobFriends.data.friends.some(f => f.username === aliceOld), false, 'Old username must be removed from Bob friends');
+
+    // 3. Messages are still readable by both Alice and Bob under aliceNew
+    const msgsBob = await makeRequest('GET', `/api/messages/${aliceNew}`, null, { Authorization: `Bearer ${bobToken}` });
+    assert.strictEqual(msgsBob.statusCode, 200);
+    assert.ok(msgsBob.data.messages.some(m => m.text === 'Hello before rename!' && m.from === aliceNew));
+
+    // 4. Old username cannot log in or be restored
+    const oldLogin = await makeRequest('POST', '/api/auth/login', { username: aliceOld, password: pass });
+    assert.strictEqual(oldLogin.statusCode, 401, 'Old username must not be able to log in');
+    const oldRestore = await makeRequest('POST', '/api/user/restore', { username: aliceOld, password: pass });
+    assert.notStrictEqual(oldRestore.statusCode, 200, 'Old username must not be restorable');
+
+    // 5. Session without expiresAt is rejected by requireAuth with 401 SESSION_EXPIRED
+    const immortalToken = `immortal_tok_${sfx}`;
+    db.memoryCache.sessions.set(immortalToken, { username: aliceNew });
+    const immortalRes = await makeRequest('GET', '/api/user/profile', null, { Authorization: `Bearer ${immortalToken}` });
+    assert.strictEqual(immortalRes.statusCode, 401);
+    assert.strictEqual(immortalRes.data.code, 'SESSION_EXPIRED');
+
+    // 6. Two concurrent renames to the same target username: only ONE wins
+    const racer1 = `rc1_${sfx}`;
+    const racer2 = `rc2_${sfx}`;
+    const raceTarget = `rctgt_${sfx}`;
+    const r1 = await makeRequest('POST', '/api/auth/register', { username: racer1, fullName: 'Racer 1', className: 'R', password: pass });
+    const r2 = await makeRequest('POST', '/api/auth/register', { username: racer2, fullName: 'Racer 2', className: 'R', password: pass });
+    const [res1, res2] = await Promise.all([
+      makeRequest('PUT', '/api/user/profile', { username: raceTarget }, { Authorization: `Bearer ${r1.data.token}` }),
+      makeRequest('PUT', '/api/user/profile', { username: raceTarget }, { Authorization: `Bearer ${r2.data.token}` })
+    ]);
+    const statuses = [res1.statusCode, res2.statusCode].sort();
+    assert.strictEqual(statuses[0], 200, 'Exactly one concurrent rename must succeed with 200');
+    assert.ok(statuses[1] === 400 || statuses[1] === 409, `Losing concurrent rename must fail with 400/409, got ${statuses[1]}`);
+  });
 });

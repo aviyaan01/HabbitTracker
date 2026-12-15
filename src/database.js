@@ -448,31 +448,309 @@ class DatabaseAdapter {
   }
 
   async changeUsername(oldUsername, newUsername) {
-    if (!oldUsername || !newUsername) return false;
+    if (!oldUsername || !newUsername) return { ok: false, reason: 'INVALID_INPUT' };
     const oldKey = oldUsername.toLowerCase().trim();
     const newKey = newUsername.toLowerCase().trim();
+    if (!oldKey || !newKey || oldKey === newKey) return { ok: false, reason: 'INVALID_INPUT' };
 
-    const user = await this.getUser(oldKey);
-    if (!user) return false;
+    const replaceInList = (arr) => {
+      if (!Array.isArray(arr)) return { changed: false, list: arr };
+      let changed = false;
+      const seen = new Set();
+      const out = [];
+      for (const item of arr) {
+        const val = typeof item === 'string' ? item : (item && item.username ? item.username : null);
+        if (!val) continue;
+        const lower = val.toLowerCase().trim();
+        const mapped = lower === oldKey ? newKey : val;
+        if (lower === oldKey) changed = true;
+        const mappedLower = mapped.toLowerCase().trim();
+        if (!seen.has(mappedLower)) {
+          seen.add(mappedLower);
+          out.push(mapped);
+        }
+      }
+      return { changed, list: out };
+    };
 
-    user.username = newKey;
-    await this.saveUser(newKey, user);
+    const rewriteNudgesFrom = (nudges) => {
+      if (!Array.isArray(nudges)) return { changed: false, list: nudges };
+      let changed = false;
+      const list = nudges.map((n) => {
+        if (n && typeof n.from === 'string' && n.from.toLowerCase().trim() === oldKey) {
+          changed = true;
+          return { ...n, from: newKey };
+        }
+        return n;
+      });
+      return { changed, list };
+    };
 
-    // Migrate backup if present
-    const backup = await this.getBackup(oldKey);
-    if (backup) {
-      await this.saveBackup(newKey, { ...backup, username: newKey });
+    const rewriteThreadMessages = (thread) => {
+      if (!Array.isArray(thread)) return [];
+      return thread.map((m) => {
+        if (!m || typeof m !== 'object') return m;
+        const next = { ...m };
+        if (typeof next.from === 'string' && next.from.toLowerCase().trim() === oldKey) next.from = newKey;
+        if (typeof next.to === 'string' && next.to.toLowerCase().trim() === oldKey) next.to = newKey;
+        return next;
+      });
+    };
+
+    if (this.mode === 'firestore') {
+      const nowIso = new Date().toISOString();
+      const oldUserRef = this.firestore.collection('users').doc(oldKey);
+      const newUserRef = this.firestore.collection('users').doc(newKey);
+      const oldPrivRef = this.firestore.collection('_private').doc(oldKey);
+      const newPrivRef = this.firestore.collection('_private').doc(newKey);
+      const oldBackupRef = this.firestore.collection('backups').doc(oldKey);
+      const newBackupRef = this.firestore.collection('backups').doc(newKey);
+      const oldDataRef = this.firestore.collection('userData').doc(oldKey);
+      const newDataRef = this.firestore.collection('userData').doc(newKey);
+
+      // 1. Atomic transaction: claim newKey, copy core docs, and HARD-delete old docs (no soft delete)
+      let txResult;
+      try {
+        txResult = await this.firestore.runTransaction(async (tx) => {
+          const [oldUserSnap, newUserSnap, oldPrivSnap, oldBackupSnap, oldDataSnap] = await Promise.all([
+            tx.get(oldUserRef),
+            tx.get(newUserRef),
+            tx.get(oldPrivRef),
+            tx.get(oldBackupRef),
+            tx.get(oldDataRef)
+          ]);
+
+          if (!oldUserSnap.exists) {
+            return { ok: false, reason: 'NOT_FOUND' };
+          }
+          const oldUserData = oldUserSnap.data() || {};
+          if (oldUserData.isDeleted || oldUserData.deleted_at) {
+            return { ok: false, reason: 'NOT_FOUND' };
+          }
+          if (newUserSnap.exists) {
+            return { ok: false, reason: 'TAKEN' };
+          }
+
+          const newUserData = { ...oldUserData, username: newKey, updatedAt: nowIso };
+          delete newUserData.isDeleted;
+          delete newUserData.deleted_at;
+          delete newUserData.deletionScheduledAt;
+
+          tx.create(newUserRef, newUserData);
+          tx.delete(oldUserRef);
+
+          const oldPrivData = oldPrivSnap.exists ? (oldPrivSnap.data() || {}) : null;
+          if (oldPrivData) {
+            tx.set(newPrivRef, oldPrivData);
+            tx.delete(oldPrivRef);
+          }
+
+          if (oldBackupSnap.exists) {
+            const oldBackupData = oldBackupSnap.data() || {};
+            tx.set(newBackupRef, { ...oldBackupData, username: newKey });
+            tx.delete(oldBackupRef);
+          }
+
+          if (oldDataSnap.exists) {
+            tx.set(newDataRef, oldDataSnap.data() || {});
+            tx.delete(oldDataRef);
+          }
+
+          return {
+            ok: true,
+            friends: Array.isArray(oldPrivData?.friends) ? oldPrivData.friends : [],
+            friendRequests: Array.isArray(oldPrivData?.friendRequests) ? oldPrivData.friendRequests : []
+          };
+        });
+      } catch (err) {
+        if (err && (err.code === 6 || /already exists/i.test(err.message || ''))) {
+          return { ok: false, reason: 'TAKEN' };
+        }
+        throw err;
+      }
+
+      if (!txResult || !txResult.ok) {
+        return txResult || { ok: false, reason: 'FAILED' };
+      }
+
+      // 2. Re-point all active sessions of oldKey -> newKey (strictly preserving createdAt & expiresAt)
+      const sessSnap = await this.firestore.collection('sessions')
+        .where('username', '==', oldKey)
+        .get();
+      if (!sessSnap.empty) {
+        const docs = sessSnap.docs;
+        for (let i = 0; i < docs.length; i += 450) {
+          const batch = this.firestore.batch();
+          for (const doc of docs.slice(i, i + 450)) {
+            const d = doc.data() || {};
+            const expMs = d.expiresAt ? Date.parse(d.expiresAt) : NaN;
+            if (Number.isFinite(expMs) && expMs > Date.now()) {
+              batch.update(doc.ref, { username: newKey });
+            } else {
+              batch.delete(doc.ref);
+            }
+          }
+          await batch.commit();
+        }
+      }
+
+      // 3. Update every friend's & request peer's _private doc (friends, friendRequests, pendingNudges)
+      const [friendsContainingOld, reqsContainingOld] = await Promise.all([
+        this.firestore.collection('_private').where('friends', 'array-contains', oldKey).get(),
+        this.firestore.collection('_private').where('friendRequests', 'array-contains', oldKey).get()
+      ]);
+
+      const affectedPeers = new Set();
+      for (const f of txResult.friends) if (f) affectedPeers.add(String(f).toLowerCase().trim());
+      for (const r of txResult.friendRequests) if (r) affectedPeers.add(String(r).toLowerCase().trim());
+      friendsContainingOld.forEach(d => affectedPeers.add(d.id.toLowerCase().trim()));
+      reqsContainingOld.forEach(d => affectedPeers.add(d.id.toLowerCase().trim()));
+      affectedPeers.delete(oldKey);
+      affectedPeers.delete(newKey);
+
+      const peerIds = Array.from(affectedPeers);
+      if (peerIds.length > 0) {
+        const peerRefs = peerIds.map(id => this.firestore.collection('_private').doc(id));
+        const peerSnaps = await this.firestore.getAll(...peerRefs);
+        const updates = [];
+        for (const snap of peerSnaps) {
+          if (!snap.exists) continue;
+          const pData = snap.data() || {};
+          const fRes = replaceInList(pData.friends);
+          const rRes = replaceInList(pData.friendRequests);
+          const nRes = rewriteNudgesFrom(pData.pendingNudges);
+          if (fRes.changed || rRes.changed || nRes.changed) {
+            const patch = {};
+            if (fRes.changed) patch.friends = fRes.list;
+            if (rRes.changed) patch.friendRequests = rRes.list;
+            if (nRes.changed) patch.pendingNudges = nRes.list;
+            updates.push({ ref: snap.ref, patch });
+          }
+        }
+        for (let i = 0; i < updates.length; i += 450) {
+          const batch = this.firestore.batch();
+          for (const u of updates.slice(i, i + 450)) {
+            batch.update(u.ref, u.patch);
+          }
+          await batch.commit();
+        }
+      }
+
+      // 4. Re-key message threads (pairKey) & rewrite from/to inside thread messages
+      const threadPeers = [...new Set([...peerIds, newKey])];
+      const msgOps = [];
+      for (const peer of threadPeers) {
+        const oldPeer = peer === newKey ? oldKey : peer;
+        const oldPairKey = [oldKey, oldPeer].sort().join(':');
+        const newPairKey = [newKey, peer].sort().join(':');
+        const oldMsgRef = this.firestore.collection('messages').doc(oldPairKey);
+        const oldMsgSnap = await oldMsgRef.get();
+        if (oldMsgSnap.exists) {
+          const oldMsgData = oldMsgSnap.data() || {};
+          const rewrittenThread = rewriteThreadMessages(oldMsgData.thread);
+          msgOps.push({
+            oldRef: oldMsgRef,
+            newRef: this.firestore.collection('messages').doc(newPairKey),
+            sameKey: oldPairKey === newPairKey,
+            data: { ...oldMsgData, thread: rewrittenThread }
+          });
+        }
+      }
+      for (let i = 0; i < msgOps.length; i += 200) {
+        const batch = this.firestore.batch();
+        for (const op of msgOps.slice(i, i + 200)) {
+          batch.set(op.newRef, op.data);
+          if (!op.sameKey) {
+            batch.delete(op.oldRef);
+          }
+        }
+        await batch.commit();
+      }
+
+      return { ok: true, affectedFriends: peerIds };
     }
 
-    // Migrate user data
-    const userData = await this.getUserData(oldKey);
-    if (userData) {
-      await this.saveUserData(newKey, userData);
+    // Async-local mode (synchronous atomic check-and-move — zero await before commit)
+    const oldUser = this.memoryCache.users.get(oldKey);
+    if (!oldUser || oldUser.isDeleted || oldUser.deleted_at) {
+      return { ok: false, reason: 'NOT_FOUND' };
+    }
+    if (this.memoryCache.users.has(newKey)) {
+      return { ok: false, reason: 'TAKEN' };
     }
 
-    // Delete old user documents
-    await this.deleteUser(oldKey);
-    return true;
+    const nowIso = new Date().toISOString();
+    const movedUser = { ...oldUser, username: newKey, updatedAt: nowIso };
+    delete movedUser.isDeleted;
+    delete movedUser.deleted_at;
+    delete movedUser.deletionScheduledAt;
+
+    // Hard-move user record (no soft-delete, no restore path)
+    this.memoryCache.users.set(newKey, movedUser);
+    this.memoryCache.users.delete(oldKey);
+
+    // Move backup
+    const oldBackup = this.memoryCache.backups.get(oldKey);
+    if (oldBackup) {
+      this.memoryCache.backups.set(newKey, { ...oldBackup, username: newKey });
+      this.memoryCache.backups.delete(oldKey);
+    }
+
+    // Move userData
+    const oldData = this.memoryCache.data.get(oldKey);
+    if (oldData) {
+      this.memoryCache.data.set(newKey, oldData);
+      this.memoryCache.data.delete(oldKey);
+    }
+
+    // Re-point active sessions (preserving createdAt & expiresAt)
+    for (const [tok, sess] of this.memoryCache.sessions.entries()) {
+      if (sess && sess.username && sess.username.toLowerCase().trim() === oldKey) {
+        const expMs = sess.expiresAt ? Date.parse(sess.expiresAt) : NaN;
+        if (Number.isFinite(expMs) && expMs > Date.now()) {
+          sess.username = newKey;
+        } else {
+          this.memoryCache.sessions.delete(tok);
+        }
+      }
+    }
+
+    // Update friends, friendRequests, and pendingNudges across all users
+    const affectedFriends = new Set();
+    if (Array.isArray(movedUser.friends)) {
+      movedUser.friends.forEach(f => f && affectedFriends.add(String(f).toLowerCase().trim()));
+    }
+    for (const [uKey, uObj] of this.memoryCache.users.entries()) {
+      if (!uObj || uKey === newKey) continue;
+      const fRes = replaceInList(uObj.friends);
+      const rRes = replaceInList(uObj.friendRequests);
+      const nRes = rewriteNudgesFrom(uObj.pendingNudges);
+      if (fRes.changed) {
+        uObj.friends = fRes.list;
+        affectedFriends.add(uKey);
+      }
+      if (rRes.changed) {
+        uObj.friendRequests = rRes.list;
+        affectedFriends.add(uKey);
+      }
+      if (nRes.changed) {
+        uObj.pendingNudges = nRes.list;
+      }
+    }
+
+    // Re-key message threads & rewrite from/to
+    const msgEntries = Array.from(this.memoryCache.messages.entries());
+    for (const [pairKey, thread] of msgEntries) {
+      const parts = pairKey.split(':');
+      if (!parts.includes(oldKey)) continue;
+      const newPairKey = parts.map(p => (p === oldKey ? newKey : p)).sort().join(':');
+      const rewritten = rewriteThreadMessages(thread);
+      this.memoryCache.messages.delete(pairKey);
+      this.memoryCache.messages.set(newPairKey, rewritten);
+    }
+
+    this.persistAsync();
+    return { ok: true, affectedFriends: Array.from(affectedFriends) };
   }
 
   async deleteUser(username) {
@@ -824,21 +1102,78 @@ class DatabaseAdapter {
   }
 
   async updateSessionUsername(token, newUsername) {
-    if (!token || !newUsername) return;
+    if (!token || !newUsername) return false;
     const cleanUser = newUsername.toLowerCase().trim();
 
     if (this.mode === 'firestore') {
       const tokenHash = this._hashToken(token);
-      await this.firestore.collection('sessions').doc(tokenHash).set({ username: cleanUser }, { merge: true });
-      return;
+      const docRef = this.firestore.collection('sessions').doc(tokenHash);
+      const snap = await docRef.get();
+      if (!snap.exists) return false;
+      const data = snap.data() || {};
+      const expMs = data.expiresAt ? Date.parse(data.expiresAt) : NaN;
+      if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+        await docRef.delete();
+        return false;
+      }
+      await docRef.update({ username: cleanUser });
+      return true;
     }
 
     const sess = this.memoryCache.sessions.get(token);
-    if (sess) {
-      sess.username = cleanUser;
-      this.memoryCache.sessions.set(token, sess);
+    if (!sess) return false;
+    const expMs = sess.expiresAt ? Date.parse(sess.expiresAt) : NaN;
+    if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+      this.memoryCache.sessions.delete(token);
+      this.persistAsync();
+      return false;
+    }
+    sess.username = cleanUser;
+    this.memoryCache.sessions.set(token, sess);
+    this.persistAsync();
+    return true;
+  }
+
+  async purgeExpiredSessions({ dryRun = false, now = new Date() } = {}) {
+    const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+    let expiredCount = 0;
+
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('sessions').get();
+      const expiredRefs = [];
+      for (const doc of snap.docs) {
+        const d = doc.data() || {};
+        const expMs = d.expiresAt ? Date.parse(d.expiresAt) : NaN;
+        if (!Number.isFinite(expMs) || expMs <= nowMs) {
+          expiredRefs.push(doc.ref);
+        }
+      }
+      expiredCount = expiredRefs.length;
+      if (!dryRun && expiredRefs.length > 0) {
+        for (let i = 0; i < expiredRefs.length; i += 450) {
+          const batch = this.firestore.batch();
+          for (const ref of expiredRefs.slice(i, i + 450)) {
+            batch.delete(ref);
+          }
+          await batch.commit();
+        }
+      }
+      return { purgedSessionsCount: expiredCount };
+    }
+
+    for (const [tok, sess] of this.memoryCache.sessions.entries()) {
+      const expMs = sess && sess.expiresAt ? Date.parse(sess.expiresAt) : NaN;
+      if (!Number.isFinite(expMs) || expMs <= nowMs) {
+        expiredCount++;
+        if (!dryRun) {
+          this.memoryCache.sessions.delete(tok);
+        }
+      }
+    }
+    if (!dryRun && expiredCount > 0) {
       this.persistAsync();
     }
+    return { purgedSessionsCount: expiredCount };
   }
 
   // ==========================================

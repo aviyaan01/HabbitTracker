@@ -479,7 +479,8 @@ async function requireAuth(req, res, next) {
       });
     }
 
-    if (new Date(session.expiresAt) < new Date()) {
+    const expiresAtMs = session.expiresAt ? Date.parse(session.expiresAt) : NaN;
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs < Date.now()) {
       await dbAdapter.deleteSession(token);
       return res.status(401).json({
         error: 'Session expired. Please log in again.',
@@ -1416,11 +1417,14 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
           return res.status(400).json({ error: 'This username is already taken. Please choose another.' });
         }
 
-        await dbAdapter.changeUsername(currentUsername, trimmedUser);
-        if (req.token) {
-          await dbAdapter.updateSessionUsername(req.token, trimmedUser);
+        const renameResult = await dbAdapter.changeUsername(currentUsername, trimmedUser);
+        if (!renameResult || !renameResult.ok) {
+          if (renameResult && renameResult.reason === 'TAKEN') {
+            return res.status(409).json({ error: 'This username is already taken. Please choose another.' });
+          }
+          return res.status(500).json({ error: 'Failed to rename username.' });
         }
-        await invalidateLeaderboardCacheForUserAndFriends(currentUsername);
+        invalidateLeaderboardCache([currentUsername, trimmedUser, ...(renameResult.affectedFriends || [])]);
 
         effectiveUsername = trimmedUser;
         user = await dbAdapter.getUser(effectiveUsername);

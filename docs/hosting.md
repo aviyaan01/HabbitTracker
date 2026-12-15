@@ -1,4 +1,4 @@
-﻿# HabitTracker Hosting Architecture & Capacity Analysis
+# HabitTracker Hosting Architecture & Capacity Analysis
 
 ## 1. Current Infrastructure Overview
 
@@ -92,3 +92,16 @@ Ranked by likelihood of failure:
 ### 4. Gemini AI Coach Rate Limit (P3)
 - **Problem:** Free-tier Gemini API keys have a strict **15 requests-per-minute (RPM)** limit. If 20 users ask the AI coach simultaneously, requests fail with HTTP 429.
 - **Fix:** Add a client-side cooldown on the AI coach button (already present) and switch to a pay-as-you-go Gemini key with auto-billing.
+
+---
+
+## Firestore Session Hygiene (TTL Policy + Scheduled Purge)
+
+To prevent unbounded growth of the `sessions` collection in Cloud Firestore:
+
+1. **Enable Native Firestore TTL Policy (Recommended)**:
+   - In Google Cloud Console -> **Firestore -> Time-to-live (TTL)**, create a TTL policy on collection group `sessions` targeting a Firestore `Timestamp` field (e.g., `expiresAt` once migrated from ISO strings to native `Timestamp` values, or a companion `expireAt` Timestamp field).
+   - Firestore automatically deletes expired session documents asynchronously within 24 hours with zero application compute cost.
+2. **Scheduled Purge Job Fallback (Active Today)**:
+   - `npm run purge:deleted` (`scripts/purge-deleted-accounts.js`) now cleans up both expired soft-deleted accounts AND expired/invalid session documents (including any malformed session lacking a valid `expiresAt`).
+   - Run `npm run purge:deleted -- --dry-run` to preview counts before scheduling it daily (e.g. via Render Cron Job or GitHub Actions).
