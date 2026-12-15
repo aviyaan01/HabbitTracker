@@ -294,7 +294,7 @@
           <span class="text-xs font-bold tracking-[0.2em] uppercase text-ink-primary/90">HABBIT<span class="text-ember font-black"> &bull; </span>TRACKER</span>
         </div>
         <div class="hidden lg:block"></div>
-        <button onclick="showHelpModal()" class="text-xs font-medium text-ink-muted hover:text-ink-primary transition-colors px-2 py-1" type="button">
+        <button id="helpBtn" class="text-xs font-medium text-ink-muted hover:text-ink-primary transition-colors px-2 py-1" type="button">
           Help
         </button>
       </header>
@@ -313,12 +313,12 @@
 
         <!-- Glassmorphic Login Card -->
         <section class="glass-panel rounded-2xl p-5 sm:p-6 shadow-glass-card compact-card-body" data-purpose="login-form-container">
-          <form id="authForm" class="space-y-3.5" onsubmit="handleAuthSubmit(event)">
+          <form id="authForm" class="space-y-3.5" method="post">
             
             <div data-purpose="field-username">
               <label id="emailLabel" class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="username">Username</label>
               <div class="relative flex items-center">
-                <input class="glass-input w-full h-11 px-4 pr-10 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text" oninput="handleLoginUsernameInput()" onblur="handleLoginUsernameBlur()">
+                <input class="glass-input w-full h-11 px-4 pr-10 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/70 focus:outline-none focus:ring-1 focus:ring-ember" id="username" name="username" placeholder="Username" required autocomplete="username" type="text">
                 <div id="login-username-icon" class="absolute right-3.5 hidden items-center pointer-events-none"></div>
               </div>
               <div id="login-username-feedback" class="hidden text-xs mt-1.5 font-medium leading-tight"></div>
@@ -359,7 +359,7 @@
                 <input class="w-4 h-4 rounded bg-[#1D1714] border-white/20 text-ember focus:ring-ember focus:ring-offset-0 focus:ring-opacity-40 transition-colors" id="remember" name="remember" type="checkbox" checked>
                 <span class="text-xs text-ink-muted hover:text-ink-primary transition-colors">Remember me</span>
               </label>
-              <a onclick="showForgotPassword()" class="text-xs font-medium text-ember hover:text-ember-light hover:underline transition-colors focus:outline-none cursor-pointer" href="#forgot">
+              <a id="forgotPasswordLink" class="text-xs font-medium text-ember hover:text-ember-light hover:underline transition-colors focus:outline-none cursor-pointer" href="#forgot">
                 Forgot password?
               </a>
             </div>
@@ -383,7 +383,7 @@
 
             <!-- Social Sign-in Buttons: Google & Phone -->
             <div class="grid grid-cols-2 gap-2.5">
-              <button onclick="handleGoogleSignIn()" class="social-auth-btn w-full h-11 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
+              <button id="googleSignInBtn" class="social-auth-btn w-full h-11 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
                 <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                   <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
                   <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
@@ -393,7 +393,7 @@
                 <span>Google</span>
               </button>
 
-              <button onclick="openPhoneAuthModal()" class="social-auth-btn w-full h-11 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
+              <button id="phoneSignInBtn" class="social-auth-btn w-full h-11 bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.02] border border-white/[0.1] rounded-xl text-ink-primary text-xs font-semibold tracking-wide flex items-center justify-center space-x-2 transition-colors active:scale-[0.98]" type="button">
                 <svg class="w-4 h-4 text-tide shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
                 </svg>
@@ -409,7 +409,7 @@
       <footer class="relative z-10 pt-3 pb-2 text-center compact-landscape-footer" data-purpose="screen-footer">
         <p class="text-xs text-ink-muted">
           <span id="footerPrompt">Don't have an account?</span>
-          <button id="toggleAuthBtn" onclick="toggleAuthMode()" class="font-semibold text-ember hover:text-ember-light transition-colors ml-1 inline-flex items-center gap-0.5 cursor-pointer underline decoration-ember/40 hover:decoration-ember">
+          <button id="toggleAuthBtn" type="button" class="font-semibold text-ember hover:text-ember-light transition-colors ml-1 inline-flex items-center gap-0.5 cursor-pointer underline decoration-ember/40 hover:decoration-ember">
             Sign up for free!
           </button>
         </p>
@@ -422,7 +422,7 @@
 <!-- Phone OTP Modal -->
 <div id="phoneAuthModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4">
   <div class="glass-panel w-full max-w-md rounded-2xl p-6 shadow-2xl border border-white/10 relative">
-    <button onclick="closePhoneAuthModal()" class="absolute right-4 top-4 text-ink-muted hover:text-white p-1" type="button">✕</button>
+    <button id="closePhoneModalBtn" class="absolute right-4 top-4 text-ink-muted hover:text-white p-1" type="button">✕</button>
     <div class="text-center mb-5">
       <div class="w-12 h-12 rounded-xl bg-gradient-to-tr from-tide/20 to-ember/20 border border-white/10 flex items-center justify-center mx-auto mb-3">
         <span class="text-2xl">📱</span>
@@ -438,7 +438,7 @@
         <input id="phoneNumberInput" class="glass-input w-full h-12 px-4 rounded-xl text-sm text-ink-primary placeholder:text-ink-muted/60 focus:outline-none focus:ring-1 focus:ring-tide" placeholder="+8801700000000" type="tel">
       </div>
       <div id="recaptcha-container"></div>
-      <button id="sendOtpBtn" onclick="handleSendPhoneOtp()" class="w-full h-12 bg-gradient-to-r from-tide to-[#00b49f] text-[#003731] text-sm font-bold uppercase tracking-wider rounded-xl shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
+      <button id="sendOtpBtn" class="w-full h-12 bg-gradient-to-r from-tide to-[#00b49f] text-[#003731] text-sm font-bold uppercase tracking-wider rounded-xl shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
         Send SMS Code
       </button>
     </div>
@@ -449,10 +449,10 @@
         <label class="block text-xs font-medium uppercase tracking-wider text-ink-primary/90 mb-1.5" for="phoneOtpInput">6-Digit SMS Code</label>
         <input id="phoneOtpInput" class="glass-input w-full h-12 px-4 rounded-xl text-center text-lg font-mono tracking-widest text-ink-primary placeholder:text-ink-muted/60 focus:outline-none focus:ring-1 focus:ring-ember" placeholder="123456" maxlength="6" type="text">
       </div>
-      <button id="verifyOtpBtn" onclick="handleVerifyPhoneOtp()" class="w-full h-12 bg-gradient-to-r from-ember to-ember-light text-white text-sm font-bold uppercase tracking-wider rounded-xl shadow-ember-btn hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
+      <button id="verifyOtpBtn" class="w-full h-12 bg-gradient-to-r from-ember to-ember-light text-white text-sm font-bold uppercase tracking-wider rounded-xl shadow-ember-btn hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2" type="button">
         Verify &amp; Sign In
       </button>
-      <button onclick="resendPhoneOtp()" class="w-full text-center text-xs text-ink-muted hover:text-white py-1" type="button">Change Number / Resend</button>
+      <button id="resendOtpBtn" class="w-full text-center text-xs text-ink-muted hover:text-white py-1" type="button">Change Number / Resend</button>
     </div>
   </div>
 </div>
@@ -830,6 +830,8 @@
       screenSubtitle.textContent = 'Join HabbitTracker. Start building lasting habits.';
       if (emailLabel) emailLabel.textContent = 'USERNAME';
       if (usernameInput) { usernameInput.required = true; usernameInput.autocomplete = 'username'; }
+      const pwdInput = document.getElementById('password');
+      if (pwdInput) pwdInput.autocomplete = 'new-password';
       fullNameGroup.classList.remove('hidden');
       classNameGroup.classList.remove('hidden');
       document.getElementById('fullName').required = true;
@@ -843,6 +845,8 @@
       screenSubtitle.textContent = 'Welcome back! Please enter your details.';
       if (emailLabel) emailLabel.textContent = 'USERNAME';
       if (usernameInput) usernameInput.required = true;
+      const pwdInput = document.getElementById('password');
+      if (pwdInput) pwdInput.autocomplete = 'current-password';
       fullNameGroup.classList.add('hidden');
       classNameGroup.classList.add('hidden');
       document.getElementById('fullName').required = false;
@@ -1168,6 +1172,26 @@
   };
 
   // Phone authentication and Firestore support remain active.
+
+  // CSP-compliant event listeners (no inline on* attributes)
+  document.getElementById('helpBtn')?.addEventListener('click', () => showHelpModal());
+  document.getElementById('authForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleAuthSubmit(e);
+  });
+  document.getElementById('username')?.addEventListener('input', () => handleLoginUsernameInput());
+  document.getElementById('username')?.addEventListener('blur', () => handleLoginUsernameBlur());
+  document.getElementById('forgotPasswordLink')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    showForgotPassword();
+  });
+  document.getElementById('googleSignInBtn')?.addEventListener('click', () => handleGoogleSignIn());
+  document.getElementById('phoneSignInBtn')?.addEventListener('click', () => openPhoneAuthModal());
+  document.getElementById('toggleAuthBtn')?.addEventListener('click', () => toggleAuthMode());
+  document.getElementById('closePhoneModalBtn')?.addEventListener('click', () => closePhoneAuthModal());
+  document.getElementById('sendOtpBtn')?.addEventListener('click', () => handleSendPhoneOtp());
+  document.getElementById('verifyOtpBtn')?.addEventListener('click', () => handleVerifyPhoneOtp());
+  document.getElementById('resendOtpBtn')?.addEventListener('click', () => resendPhoneOtp());
 </script>
 
 </body>

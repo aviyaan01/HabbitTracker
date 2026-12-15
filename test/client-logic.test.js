@@ -266,3 +266,41 @@ describe('Client Logic Verification: Toggle, Streak, Backup & Restore', () => {
     assert.strictEqual(restored.habits[1].name, 'Untitled Habit');
   });
 });
+
+describe('CSP Compliance: Zero Inline Event Handlers (ADR 0009)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rootDir = path.resolve(__dirname, '..');
+  const inlineHandlerRe = /\son(click|submit|change|input|keyup|keydown|load|error|focus|blur|mousedown|mouseup|mouseenter|mouseleave|dblclick)\s*=\s*["']/gi;
+
+  const filesToCheck = [
+    'index.html',
+    'login.html',
+    'app/src/main/assets/index.html',
+    'app/src/main/assets/login.html'
+  ];
+
+  for (const relPath of filesToCheck) {
+    test(`${relPath} must contain zero inline on*= event handler attributes`, () => {
+      const fullPath = path.join(rootDir, relPath);
+      const content = fs.readFileSync(fullPath, 'utf8');
+      const matches = [];
+      content.split(/\r?\n/).forEach((line, idx) => {
+        const found = line.match(inlineHandlerRe);
+        if (found) {
+          matches.push(`L${idx + 1}: ${found.join(', ')}`);
+        }
+      });
+      assert.strictEqual(
+        matches.length,
+        0,
+        `Found forbidden inline event handlers in ${relPath} (blocked by CSP script-src-attr 'none'):\n${matches.slice(0, 10).join('\n')}`
+      );
+    });
+  }
+
+  test('login.html authForm uses method="post" so credentials never leak in GET query string', () => {
+    const loginHtml = fs.readFileSync(path.join(rootDir, 'login.html'), 'utf8');
+    assert.match(loginHtml, /<form[^>]*id="authForm"[^>]*method="post"/i, 'authForm must declare method="post"');
+  });
+});

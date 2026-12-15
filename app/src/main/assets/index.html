@@ -6605,7 +6605,7 @@
             style="font-size:12px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:var(--ink);">HABBIT<span
               style="color:var(--ember);font-weight:900;">·</span>TRACKER</span>
         </div>
-        <button onclick="hideLoginModal()"
+        <button data-action="hide-login-modal"
           style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;"
           aria-label="Close">✕</button>
       </div>
@@ -6618,7 +6618,7 @@
 
       <div class="modal-field">
         <label id="auth-email-label" for="auth-username" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ink);">Username</label>
-        <input type="text" id="auth-username" autocomplete="username" placeholder="Username" class="login-glass-input" style="padding-left:14px;padding-right:14px;" oninput="handleAuthUsernameInput()" onblur="handleAuthUsernameBlur()" />
+        <input type="text" id="auth-username" autocomplete="username" placeholder="Username" class="login-glass-input" style="padding-left:14px;padding-right:14px;" data-input-action="auth-username" data-blur-action="auth-username" />
         <div id="auth-username-feedback" style="display:none;font-size:11.5px;margin-top:6px;font-weight:600;line-height:1.4;"></div>
       </div>
       <div id="auth-fullname-field" class="modal-field" style="margin-top:12px;display:none;">
@@ -6635,7 +6635,7 @@
         <div style="position:relative;display:flex;align-items:center;">
           <input type="password" id="auth-password" minlength="6" autocomplete="current-password" placeholder="••••••••"
             class="login-glass-input" style="padding-left:14px;padding-right:42px;width:100%;" />
-          <button type="button" onclick="togglePasswordVisibility('auth-password', this)"
+          <button type="button" data-action="toggle-password" data-target-id="auth-password"
             style="position:absolute;right:10px;background:none;border:none;color:var(--muted);cursor:pointer;padding:4px;display:flex;align-items:center;justify-content:center;transition:color 0.2s;"
             title="Show Password">
             <svg style="width:18px;height:18px;" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -6650,13 +6650,13 @@
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0 16px;font-size:12px;">
         <a href="#" id="auth-toggle-link" style="color:var(--ember);font-weight:700;text-decoration:none;"
-          onclick="toggleAuthMode(); return false;">Create new account</a>
+          data-action="toggle-auth-mode">Create new account</a>
         <a href="login.html" style="color:var(--muted);text-decoration:none;">Open Full Page →</a>
       </div>
       <div class="modal-actions" style="display:flex;gap:10px;">
-        <button class="modal-btn secondary" onclick="hideLoginModal()"
+        <button class="modal-btn secondary" data-action="hide-login-modal"
           style="border-radius:12px;padding:12px;">Cancel</button>
-        <button class="modal-btn primary" id="auth-submit-btn" onclick="submitAuth()"
+        <button class="modal-btn primary" id="auth-submit-btn" data-action="submit-auth"
           style="border-radius:12px;padding:12px;background:linear-gradient(90deg,var(--ember),#FF7252);color:var(--ink);font-weight:800;letter-spacing:0.04em;text-transform:uppercase;box-shadow:0 8px 24px -4px rgba(255,90,54,0.45);">Sign
           In</button>
       </div>
@@ -6666,7 +6666,7 @@
         <span style="padding:0 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:var(--muted);opacity:0.7;">or</span>
         <div style="flex:1;height:1px;background:rgba(255,255,255,0.08);"></div>
       </div>
-      <button type="button" class="social-google-btn" onclick="handleGoogleSignIn()">
+      <button type="button" class="social-google-btn" data-action="google-sign-in">
         <svg style="width:18px;height:18px;flex-shrink:0;" viewBox="0 0 24 24">
           <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"></path>
           <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"></path>
@@ -6689,7 +6689,7 @@
               <span>🚀 UPCOMING &amp; PRO HUB</span>
             </div>
           </div>
-          <button onclick="hidePricingModal()"
+          <button data-action="hide-pricing-modal"
             style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all .15s ease;"
             aria-label="Close">✕</button>
         </div>
@@ -6697,18 +6697,18 @@
         <!-- Segmented Tab Navigation -->
         <div class="upcoming-hub-tabs" id="modal-hub-tabs" role="tablist">
           <div class="upcoming-indicator-glide" id="modal-tab-indicator"></div>
-          <button type="button" class="upcoming-hub-tab active" id="modal-tab-btn-roadmap" onclick="switchUpcomingTab('roadmap')">
+          <button type="button" class="upcoming-hub-tab active" id="modal-tab-btn-roadmap" data-action="switch-upcoming-tab" data-tab="roadmap">
             <span>🚀 Roadmap</span>
           </button>
-          <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-challenges" onclick="switchUpcomingTab('challenges')">
+          <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-challenges" data-action="switch-upcoming-tab" data-tab="challenges">
             <span>🏆 Challenges</span>
             <span class="upcoming-chip-tag" style="background:rgba(250,188,65,0.18);color:var(--gold);border-color:rgba(250,188,65,0.35);">Bootcamps</span>
           </button>
-          <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-coach" onclick="switchUpcomingTab('coach')">
+          <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-coach" data-action="switch-upcoming-tab" data-tab="coach">
             <span>🤖 Gemini AI Coach</span>
             <span class="upcoming-chip-tag">Demo</span>
           </button>
-          <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-pro" onclick="switchUpcomingTab('pro')">
+          <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-pro" data-action="switch-upcoming-tab" data-tab="pro">
             <span>💎 Pro Edition</span>
           </button>
         </div>
@@ -6737,7 +6737,7 @@
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Gemini 2.5 AI Habit Coach</div>
                 <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:12px;">Interactive behavioral psychologist, friction diagnostics &amp; automated habit stacking.</div>
               </div>
-              <button type="button" onclick="switchUpcomingTab('coach')" style="background:rgba(73,220,201,0.14);border:1px solid rgba(73,220,201,0.35);color:var(--tide);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
+              <button type="button" data-action="switch-upcoming-tab" data-tab="coach" style="background:rgba(73,220,201,0.14);border:1px solid rgba(73,220,201,0.35);color:var(--tide);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
                 Try Interactive Demo →
               </button>
             </div>
@@ -6752,7 +6752,7 @@
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Pro Edition &amp; Streaks</div>
                 <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:12px;">Unlimited habits, viral streak cards, WhatsApp sharing &amp; referral rewards.</div>
               </div>
-              <button type="button" onclick="switchUpcomingTab('pro')" style="background:rgba(255,90,54,0.14);border:1px solid rgba(255,90,54,0.35);color:var(--ember);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
+              <button type="button" data-action="switch-upcoming-tab" data-tab="pro" style="background:rgba(255,90,54,0.14);border:1px solid rgba(255,90,54,0.35);color:var(--ember);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
                 Explore Pro Tier →
               </button>
             </div>
@@ -6767,7 +6767,7 @@
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">52-Week Activity Heatmaps</div>
                 <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:12px;">GitHub-style annual consistency heatmaps, completion rates &amp; habit correlations.</div>
               </div>
-              <button type="button" onclick="hidePricingModal();document.getElementById('profile-progress-section')?.scrollIntoView({behavior:'smooth'});" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);color:var(--ink);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
+              <button type="button" data-action="pricing-scroll" data-scroll-target="profile-progress-section" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);color:var(--ink);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
                 View Heatmap on Profile ↓
               </button>
             </div>
@@ -6782,7 +6782,7 @@
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Cohort Challenges</div>
                 <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:12px;">21 &amp; 30-day bootcamps, group leaderboards, and streak trophies.</div>
               </div>
-              <button type="button" onclick="switchUpcomingTab('challenges')" style="background:rgba(250,188,65,0.14);border:1px solid rgba(250,188,65,0.35);color:var(--gold);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
+              <button type="button" data-action="switch-upcoming-tab" data-tab="challenges" style="background:rgba(250,188,65,0.14);border:1px solid rgba(250,188,65,0.35);color:var(--gold);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
                 Explore Challenges →
               </button>
             </div>
@@ -6810,7 +6810,7 @@
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Social Accountability</div>
                 <div style="font-size:11.5px;color:var(--muted);line-height:1.4;margin-bottom:12px;">Real-time habit check-in pings, accountability partner streak nudges &amp; shared goals.</div>
               </div>
-              <button type="button" onclick="hidePricingModal();document.getElementById('profile-friends-section')?.scrollIntoView({behavior:'smooth'});" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);color:var(--ink);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
+              <button type="button" data-action="pricing-scroll" data-scroll-target="profile-friends-section" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);color:var(--ink);padding:8px 10px;border-radius:10px;font-size:11.5px;font-weight:700;cursor:pointer;width:100%;transition:all .15s ease;">
                 Open Friends Hub ↓
               </button>
             </div>
@@ -6831,7 +6831,7 @@
 
       <!-- Modal Footer (Sticky) -->
       <div style="display:flex;align-items:center;justify-content:flex-end;padding:12px 20px;border-top:1px solid rgba(255,255,255,0.08);background:rgba(20,15,13,0.92);">
-        <button type="button" class="modal-btn primary" onclick="hidePricingModal()"
+        <button type="button" class="modal-btn primary" data-action="hide-pricing-modal"
           style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;border-radius:12px;padding:10px 22px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 16px rgba(255,90,54,0.35);transition:all .15s ease;">
           Close Hub
         </button>
@@ -6855,13 +6855,13 @@
           <div style="font-size:12px;color:var(--muted);margin-top:2px;">Update your personal details and account
             credentials</div>
         </div>
-        <button type="button" onclick="closeEditProfileModal()"
+        <button type="button" data-action="close-edit-profile"
           style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:background .15s ease;"
           aria-label="Close modal">✕</button>
       </div>
 
       <!-- Modal Form with Scrollable Body and Pinned Sticky Footer -->
-      <form id="edit-profile-form" onsubmit="handleEditProfileSubmit(event)"
+      <form id="edit-profile-form" data-submit-action="edit-profile"
         style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;margin:0;padding:0;">
 
         <!-- Modal Body (Scrollable) -->
@@ -6887,16 +6887,16 @@
               </svg>
             </label>
             <input type="file" id="edit-profile-photo-input" accept="image/*" style="display:none;"
-              onchange="handleProfilePhotoSelect(event)" />
+              data-change-action="profile-photo-select" />
           </div>
           <div>
             <div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:4px;">Profile Photo</div>
             <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">JPG, PNG or GIF. Max size 2MB.</div>
             <div style="display:flex;gap:8px;">
-              <button type="button" onclick="document.getElementById('edit-profile-photo-input').click()"
+              <button type="button" data-action="trigger-click" data-target-id="edit-profile-photo-input"
                 style="background:rgba(255,255,255,0.08);border:1px solid var(--line);color:var(--ink);padding:5px 12px;border-radius:8px;font-size:11.5px;font-weight:600;cursor:pointer;">Change
                 Photo</button>
-              <button type="button" onclick="removeProfilePhoto()"
+              <button type="button" data-action="remove-profile-photo"
                 style="background:transparent;border:none;color:#ff8a80;padding:5px 8px;font-size:11.5px;cursor:pointer;">Remove</button>
             </div>
           </div>
@@ -7000,7 +7000,7 @@
               <div style="position:relative;display:flex;align-items:center;">
                 <input type="password" id="edit-profile-current-pass" class="login-glass-input" placeholder="••••••••"
                   style="padding:8px 38px 8px 12px;font-size:13px;width:100%;" />
-                <button type="button" onclick="togglePasswordVisibility('edit-profile-current-pass', this)"
+                <button type="button" data-action="toggle-password" data-target-id="edit-profile-current-pass"
                   style="position:absolute;right:8px;background:none;border:none;color:var(--muted);cursor:pointer;padding:4px;display:flex;align-items:center;justify-content:center;"
                   title="Show Password">
                   <svg style="width:16px;height:16px;" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -7020,7 +7020,7 @@
               <div style="position:relative;display:flex;align-items:center;">
                 <input type="password" id="edit-profile-new-pass" class="login-glass-input"
                   placeholder="At least 6 characters" style="padding:8px 38px 8px 12px;font-size:13px;width:100%;" />
-                <button type="button" onclick="togglePasswordVisibility('edit-profile-new-pass', this)"
+                <button type="button" data-action="toggle-password" data-target-id="edit-profile-new-pass"
                   style="position:absolute;right:8px;background:none;border:none;color:var(--muted);cursor:pointer;padding:4px;display:flex;align-items:center;justify-content:center;"
                   title="Show Password">
                   <svg style="width:16px;height:16px;" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -7040,7 +7040,7 @@
       <!-- Pinned Modal Footer (Always Visible Without Scrolling) -->
       <div
         style="display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:14px 24px;border-top:1px solid rgba(255,255,255,0.08);background:rgba(22,17,14,0.95);backdrop-filter:blur(12px);flex-shrink:0;">
-        <button type="button" onclick="closeEditProfileModal()" class="modal-btn secondary"
+        <button type="button" data-action="close-edit-profile" class="modal-btn secondary"
           style="background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:12px;padding:10px 20px;font-size:13px;font-weight:600;cursor:pointer;">
           Cancel
         </button>
@@ -7065,10 +7065,10 @@
       </p>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button type="button" class="btn btn-secondary" onclick="closeLogoutModal()" style="padding:11px 16px;font-size:13px;font-weight:700;">
+        <button type="button" class="btn btn-secondary" data-action="close-logout-modal" style="padding:11px 16px;font-size:13px;font-weight:700;">
           Cancel
         </button>
-        <button type="button" class="btn btn-primary" onclick="executeLogout()" style="padding:11px 16px;font-size:13px;font-weight:800;background:linear-gradient(135deg,var(--ember),#FF7252);border:none;box-shadow:0 4px 14px rgba(255,90,54,0.35);">
+        <button type="button" class="btn btn-primary" data-action="execute-logout" style="padding:11px 16px;font-size:13px;font-weight:800;background:linear-gradient(135deg,var(--ember),#FF7252);border:none;box-shadow:0 4px 14px rgba(255,90,54,0.35);">
           Log Out
         </button>
       </div>
@@ -7076,7 +7076,7 @@
   </div>
 
   <!-- Alarm & Reminder Settings Modal -->
-  <div class="modal-overlay" id="alarm-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;" onclick="if(event.target===this)closeAlarmModal()">
+  <div class="modal-overlay" id="alarm-modal" aria-hidden="true" role="dialog" style="display:none;z-index:9999;" data-backdrop-close="alarm">
     <div class="modal-card login-glass-panel"
       style="max-width:420px;border-radius:24px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 24px 60px rgba(0,0,0,0.75);padding:24px;text-align:left;">
       <!-- Header -->
@@ -7091,7 +7091,7 @@
             <div id="alarm-modal-target-title" style="font-size:12px;color:var(--ember);font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Habit Name</div>
           </div>
         </div>
-        <button type="button" onclick="closeAlarmModal()"
+        <button type="button" data-action="close-alarm-modal"
           style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all .15s ease;"
           aria-label="Close">✕</button>
       </div>
@@ -7117,25 +7117,25 @@
       <div style="margin-bottom:20px;">
         <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:8px;">Quick Suggestions:</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;">
-          <button type="button" class="alarm-chip-btn" onclick="setAlarmTimeInput('07:00')">🌅 07:00 AM</button>
-          <button type="button" class="alarm-chip-btn" onclick="setAlarmTimeInput('09:00')">☀️ 09:00 AM</button>
-          <button type="button" class="alarm-chip-btn" onclick="setAlarmTimeInput('13:00')">🍱 01:00 PM</button>
-          <button type="button" class="alarm-chip-btn" onclick="setAlarmTimeInput('18:00')">🏃 06:00 PM</button>
-          <button type="button" class="alarm-chip-btn" onclick="setAlarmTimeInput('21:00')">🌆 09:00 PM</button>
-          <button type="button" class="alarm-chip-btn" onclick="setAlarmTimeInput('22:30')">🌙 10:30 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="07:00">🌅 07:00 AM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="09:00">☀️ 09:00 AM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="13:00">🍱 01:00 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="18:00">🏃 06:00 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="21:00">🌆 09:00 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="22:30">🌙 10:30 PM</button>
         </div>
       </div>
 
       <!-- Actions -->
       <div style="display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--line);padding-top:16px;">
-        <button type="button" id="alarm-modal-clear-btn" class="modal-btn secondary" onclick="clearAlarmFromModal()"
+        <button type="button" id="alarm-modal-clear-btn" class="modal-btn secondary" data-action="clear-alarm"
           style="color:var(--danger);border-color:rgba(230,57,96,0.3);background:rgba(230,57,96,0.06);display:none;">
           🗑️ Clear Alarm
         </button>
-        <button type="button" class="modal-btn secondary" onclick="closeAlarmModal()">
+        <button type="button" class="modal-btn secondary" data-action="close-alarm-modal">
           Cancel
         </button>
-        <button type="button" class="modal-btn primary" onclick="saveAlarmFromModal()"
+        <button type="button" class="modal-btn primary" data-action="save-alarm"
           style="background:var(--ember);box-shadow:var(--glow-ember);font-weight:800;">
           💾 Save Alarm
         </button>
@@ -7157,7 +7157,7 @@
             <div style="font-size:11.5px;color:var(--muted);" id="gdrive-modal-subtitle">Cloud &amp; Offline Backup Assistant</div>
           </div>
         </div>
-        <button type="button" onclick="closeGoogleDriveGuideModal()"
+        <button type="button" data-action="close-gdrive-guide"
           style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;"
           aria-label="Close">✕</button>
       </div>
@@ -7166,11 +7166,11 @@
       </div>
 
       <div style="display:flex;flex-direction:column;gap:10px;">
-        <button type="button" class="cloud-action-btn primary" onclick="exportData(); closeGoogleDriveGuideModal();"
+        <button type="button" class="cloud-action-btn primary" data-action="export-and-close-gdrive"
           style="width:100%;justify-content:center;padding:12px 16px;font-weight:800;font-size:13px;background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;border-radius:12px;cursor:pointer;box-shadow:0 4px 14px rgba(255,90,54,0.35);">
           💾 Download Backup JSON (100% Safe Offline)
         </button>
-        <button type="button" onclick="closeGoogleDriveGuideModal()"
+        <button type="button" data-action="close-gdrive-guide"
           style="width:100%;justify-content:center;padding:10px 16px;font-size:12.5px;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:12px;cursor:pointer;">
           Close
         </button>
@@ -7186,7 +7186,7 @@
           <span style="font-size:22px;">🛡️</span>
           <div style="font-size:16px;font-weight:800;color:var(--ink);">Strict Privacy Model</div>
         </div>
-        <button type="button" onclick="closePrivacyInfoModal()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">✕</button>
+        <button type="button" data-action="close-privacy-info" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">✕</button>
       </div>
       <p style="font-size:14px;line-height:1.6;color:var(--muted);margin:0;">
         Your habits and routines are private by default.<br><br>
@@ -7194,7 +7194,7 @@
         Only your <b>confirmed friends</b> can see your current streak, today's completion count, and blood group.
       </p>
       <div style="margin-top:20px;display:flex;justify-content:flex-end;">
-        <button type="button" class="btn btn-primary" onclick="closePrivacyInfoModal()" style="padding:8px 24px;border-radius:12px;">Got it</button>
+        <button type="button" class="btn btn-primary" data-action="close-privacy-info" style="padding:8px 24px;border-radius:12px;">Got it</button>
       </div>
     </div>
   </div>
@@ -7206,17 +7206,17 @@
         <div style="font-size:16px;font-weight:800;color:var(--ink);display:flex;align-items:center;gap:8px;">
           <span>🔍 Find Friends by Username</span>
         </div>
-        <button type="button" onclick="closeFindFriendsModal()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">✕</button>
+        <button type="button" data-action="close-find-friends" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">✕</button>
       </div>
       <div style="padding:16px 20px 10px 20px;">
-        <form onsubmit="event.preventDefault(); executeFriendSearchFromInput();" style="margin:0;display:flex;gap:10px;">
+        <form data-submit-action="friend-search" style="margin:0;display:flex;gap:10px;">
           <div class="friends-search-bar" style="margin-top:0;flex:1;position:relative;">
             <svg class="friends-search-icon" style="width:16px;height:16px;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Search by username (starts with) or exact email..." oninput="handleFriendSearchInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();executeFriendSearchFromInput();}" enterkeyhint="search" autocomplete="off" autocapitalize="none">
-            <button type="button" id="friend-search-clear-btn" onclick="clearFriendSearchModalInput();" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;width:24px;height:24px;align-items:center;justify-content:center;">✕</button>
+            <input type="search" id="friend-search-input" class="friends-search-input" placeholder="Search by username (starts with) or exact email..." data-input-action="friend-search" data-keydown-action="friend-search-enter" enterkeyhint="search" autocomplete="off" autocapitalize="none">
+            <button type="button" id="friend-search-clear-btn" data-action="clear-friend-search-modal" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;width:24px;height:24px;align-items:center;justify-content:center;">✕</button>
           </div>
           <button type="submit" class="btn btn-primary" style="padding:0 18px;border-radius:var(--radius-xl);font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap;height:46px;">
             <span>Search</span>
@@ -7244,7 +7244,7 @@
                 </div>
               </div>
             </div>
-            <button type="button" onclick="closeDirectChatModal()"
+            <button type="button" data-action="close-direct-chat"
               style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:background .15s ease;"
               aria-label="Close Chat">✕</button>
           </div>
@@ -7258,14 +7258,14 @@
 
           <!-- Chat Footer & Controls -->
           <div class="chat-footer-controls">
-            <button type="button" class="chat-snapshot-share-btn" onclick="shareTodayHabitSnapshot()">
+            <button type="button" class="chat-snapshot-share-btn" data-action="share-today-snapshot">
               <span>🔥 Share Today's Progress Snapshot</span>
             </button>
             <div class="chat-input-row">
               <input type="text" id="direct-chat-input" class="chat-input"
                 placeholder="Type an encouraging message to your habit partner..."
-                onkeydown="if(event.key==='Enter')handleSendDirectMessage()" autocomplete="off" maxlength="500" />
-              <button type="button" class="chat-send-btn" onclick="handleSendDirectMessage()">
+                data-keydown-action="send-direct-message-enter" autocomplete="off" maxlength="500" />
+              <button type="button" class="chat-send-btn" data-action="send-direct-message">
                 <span>Send</span>
                 <svg style="width:14px;height:14px;" fill="none" stroke="currentColor" stroke-width="2.2"
                   viewBox="0 0 24 24">
@@ -7294,7 +7294,7 @@
               </div>
             </div>
           </div>
-          <button type="button" onclick="stopActiveAlarm()" style="background:linear-gradient(135deg,#ff3b30,#ff5a36);color:#fff;border:none;padding:10px 18px;border-radius:12px;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 4px 16px rgba(255,59,48,0.5);display:flex;align-items:center;gap:6px;flex-shrink:0;transition:transform .15s ease;" onmousedown="this.style.transform='scale(0.95)'" onmouseup="this.style.transform='none'">
+          <button type="button" data-action="stop-active-alarm" style="background:linear-gradient(135deg,#ff3b30,#ff5a36);color:#fff;border:none;padding:10px 18px;border-radius:12px;font-weight:800;font-size:13.5px;cursor:pointer;box-shadow:0 4px 16px rgba(255,59,48,0.5);display:flex;align-items:center;gap:6px;flex-shrink:0;transition:transform .15s ease;" data-press-scale="0.95" >
             <span>🛑 Stop Alarm</span>
           </button>
         </div>
@@ -7304,7 +7304,7 @@
       </div>
 
       <!-- Alarm & Ringtone Settings Modal -->
-      <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog" onclick="if(event.target===this)closeRingtoneSettingsModal()">
+      <div class="modal-overlay" id="ringtone-settings-modal" aria-hidden="true" role="dialog" data-backdrop-close="ringtone">
         <div class="modal-card login-glass-panel" style="max-width:540px;border-radius:24px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 24px 60px rgba(0,0,0,0.75);max-height:88vh;display:flex;flex-direction:column;padding:0;overflow:hidden;">
           
           <!-- Modal Header (Fixed) -->
@@ -7318,7 +7318,7 @@
                 <div style="font-size:11px;color:var(--muted);">30-Second Alarm, Custom Music Trimmer & Vibration</div>
               </div>
             </div>
-            <button type="button" onclick="closeRingtoneSettingsModal()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;" aria-label="Close">✕</button>
+            <button type="button" data-action="close-ringtone-modal" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;" aria-label="Close">✕</button>
           </div>
 
           <!-- Modal Scrollable Content -->
@@ -7330,7 +7330,7 @@
                 <div style="font-size:12px;font-weight:800;color:var(--ink);" id="modal-notif-status-title">🔔 Today's Active Alarms</div>
                 <div style="font-size:11px;color:var(--muted);margin-top:2px;" id="modal-notif-status-desc">Loading active schedule...</div>
               </div>
-              <button type="button" id="modal-req-notif-btn" onclick="requestModalNotificationPerm()" style="font-size:11px;font-weight:700;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:var(--ink);cursor:pointer;display:none;white-space:nowrap;">
+              <button type="button" id="modal-req-notif-btn" data-action="request-modal-notif-perm" style="font-size:11px;font-weight:700;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:var(--ink);cursor:pointer;display:none;white-space:nowrap;">
                 Enable Push
               </button>
             </div>
@@ -7349,51 +7349,51 @@
 
               <!-- Built-in Presets -->
               <div class="ringtone-preset-grid">
-                <div class="ringtone-preset-card selected" id="preset-card-ember" onclick="selectRingtonePreset('ember')">
+                <div class="ringtone-preset-card selected" id="preset-card-ember" data-action="select-ringtone-preset" data-preset="ember">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
                     <span class="preset-icon">🌅</span>
-                    <button type="button" onclick="event.stopPropagation();previewPresetInline('ember')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                    <button type="button" data-action="preview-ringtone-preset" data-preset="ember" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Ember Dawn</div>
                   <div class="preset-desc">Warm harmonic chime, uplifting tone</div>
                 </div>
 
-                <div class="ringtone-preset-card" id="preset-card-zen" onclick="selectRingtonePreset('zen')">
+                <div class="ringtone-preset-card" id="preset-card-zen" data-action="select-ringtone-preset" data-preset="zen">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
                     <span class="preset-icon">🧘</span>
-                    <button type="button" onclick="event.stopPropagation();previewPresetInline('zen')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                    <button type="button" data-action="preview-ringtone-preset" data-preset="zen" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Zen Bell</div>
                   <div class="preset-desc">Peaceful acoustic bowl resonance</div>
                 </div>
 
-                <div class="ringtone-preset-card" id="preset-card-cyber" onclick="selectRingtonePreset('cyber')">
+                <div class="ringtone-preset-card" id="preset-card-cyber" data-action="select-ringtone-preset" data-preset="cyber">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
                     <span class="preset-icon">⚡</span>
-                    <button type="button" onclick="event.stopPropagation();previewPresetInline('cyber')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                    <button type="button" data-action="preview-ringtone-preset" data-preset="cyber" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Cyber Pulse</div>
                   <div class="preset-desc">Crisp digital arpeggio rhythm</div>
                 </div>
 
-                <div class="ringtone-preset-card" id="preset-card-energize" onclick="selectRingtonePreset('energize')">
+                <div class="ringtone-preset-card" id="preset-card-energize" data-action="select-ringtone-preset" data-preset="energize">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
                     <span class="preset-icon">🚀</span>
-                    <button type="button" onclick="event.stopPropagation();previewPresetInline('energize')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                    <button type="button" data-action="preview-ringtone-preset" data-preset="energize" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Energize</div>
                   <div class="preset-desc">Upbeat morning groove, motivating</div>
                 </div>
 
-                <div class="ringtone-preset-card" id="preset-card-cascade" onclick="selectRingtonePreset('cascade')">
+                <div class="ringtone-preset-card" id="preset-card-cascade" data-action="select-ringtone-preset" data-preset="cascade">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
                     <span class="preset-icon">🌊</span>
-                    <button type="button" onclick="event.stopPropagation();previewPresetInline('cascade')" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
+                    <button type="button" data-action="preview-ringtone-preset" data-preset="cascade" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Gentle Cascade</div>
                   <div class="preset-desc">Soft marimba droplets, serene</div>
@@ -7402,9 +7402,9 @@
 
               <!-- Custom Song / Ringtone Upload Button -->
               <div style="margin-top:14px;">
-                <input type="file" id="custom-ringtone-file-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" style="display:none;" onchange="handleCustomAudioFileSelected(event)" />
+                <input type="file" id="custom-ringtone-file-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" style="display:none;" data-change-action="custom-audio-file" />
                 
-                <div class="custom-audio-dropzone" id="custom-audio-dropzone" onclick="document.getElementById('custom-ringtone-file-input').click()">
+                <div class="custom-audio-dropzone" id="custom-audio-dropzone" data-action="trigger-click" data-target-id="custom-ringtone-file-input">
                   <div style="font-size:24px;margin-bottom:4px;">🎼</div>
                   <div style="font-weight:800;font-size:13px;color:var(--ink);">Choose Custom Song from Phone / Storage</div>
                   <div style="font-size:11px;color:var(--muted);margin-top:2px;">
@@ -7423,7 +7423,7 @@
                       <div style="font-size:10.5px;color:var(--muted);" id="custom-audio-duration-tag">Total: 3m 45s</div>
                     </div>
                   </div>
-                  <button type="button" onclick="removeCustomRingtone()" style="background:rgba(255,59,48,0.15);border:1px solid rgba(255,59,48,0.3);color:#ff7a70;font-size:11px;font-weight:700;padding:4px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;">
+                  <button type="button" data-action="remove-custom-ringtone" style="background:rgba(255,59,48,0.15);border:1px solid rgba(255,59,48,0.3);color:#ff7a70;font-size:11px;font-weight:700;padding:4px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;">
                     ✕ Remove
                   </button>
                 </div>
@@ -7455,7 +7455,7 @@
 
                 <!-- Range Slider Controller -->
                 <div style="margin-top:4px;">
-                  <input type="range" class="insta-range-slider" id="insta-range-slider" min="0" max="100" step="0.5" value="0" oninput="onInstaSliderInput(this.value)" />
+                  <input type="range" class="insta-range-slider" id="insta-range-slider" min="0" max="100" step="0.5" value="0" data-input-action="insta-slider" />
                   <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-top:2px;">
                     <span id="insta-slider-start-label">00:00</span>
                     <span style="color:var(--ember);font-weight:700;">Drag slider to slide 30s selection window</span>
@@ -7477,11 +7477,11 @@
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
-                <button type="button" onclick="testVibration()" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:var(--ink);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;" title="Test device vibration">
+                <button type="button" data-action="test-vibration" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:var(--ink);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;" title="Test device vibration">
                   ⚡ Test Vibe
                 </button>
                 <label class="vibe-switch">
-                  <input type="checkbox" id="alarm-vibration-toggle" checked onchange="handleVibrationToggleChange(this.checked)">
+                  <input type="checkbox" id="alarm-vibration-toggle" checked data-change-action="vibration-toggle">
                   <span class="vibe-slider"></span>
                 </label>
               </div>
@@ -7491,15 +7491,15 @@
 
           <!-- Modal Footer with Preview 30s & Save Button -->
           <div style="padding:14px 22px;border-top:1px solid rgba(255,255,255,0.08);background:rgba(23,18,16,0.85);display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <button type="button" id="modal-preview-btn" onclick="toggleRingtonePreview()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:var(--ink);padding:10px 16px;border-radius:12px;font-weight:800;font-size:12.5px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:all .15s ease;">
+            <button type="button" id="modal-preview-btn" data-action="toggle-ringtone-preview" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);color:var(--ink);padding:10px 16px;border-radius:12px;font-weight:800;font-size:12.5px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:all .15s ease;">
               <span id="modal-preview-icon">▶</span>
               <span id="modal-preview-text">Preview 30s Alarm</span>
             </button>
             <div style="display:flex;align-items:center;gap:10px;">
-              <button type="button" onclick="closeRingtoneSettingsModal()" style="background:transparent;border:none;color:var(--muted);padding:10px 14px;font-size:12.5px;font-weight:700;cursor:pointer;">
+              <button type="button" data-action="close-ringtone-modal" style="background:transparent;border:none;color:var(--muted);padding:10px 14px;font-size:12.5px;font-weight:700;cursor:pointer;">
                 Cancel
               </button>
-              <button type="button" onclick="saveRingtoneSettings()" style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:var(--glow-ember);transition:transform .15s ease;" onmousedown="this.style.transform='scale(0.96)'" onmouseup="this.style.transform='none'">
+              <button type="button" data-action="save-ringtone-settings" style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:var(--glow-ember);transition:transform .15s ease;" data-press-scale="0.96" >
                 💾 Save Settings
               </button>
             </div>
@@ -8425,7 +8425,7 @@
     <div class="success-circle">🎉</div>
     <div class="success-title">${title}</div>
     <div class="success-sub">${sub}</div>
-    <button class="success-close" onclick="this.closest('.success-overlay').remove(); render();">Start Exploring!</button>
+    <button class="success-close" data-action="dismiss-success-overlay">Start Exploring!</button>
   `;
           document.body.appendChild(el);
         }
@@ -9098,7 +9098,7 @@
           const active = (h.days && h.days.length) ? h.days : DAY_NAMES.slice();
           return DAY_NAMES.map(d => {
             const on = active.includes(d);
-            return `<div class="day-chip ${on ? 'active' : ''}" role="checkbox" aria-checked="${on}" aria-label="${d}" onclick="toggleHabitDay('${h.id}','${d}')">${d}</div>`;
+            return `<div class="day-chip ${on ? 'active' : ''}" role="checkbox" aria-checked="${on}" aria-label="${d}" data-action="toggle-habit-day" data-habit-id="${h.id}" data-date="${d}">${d}</div>`;
           }).join('');
         }
 
@@ -10602,10 +10602,10 @@
         function renderTabs() {
           return `<div class="tabs" id="main-tabs" role="tablist" aria-label="Navigation">
     <div class="tab-indicator-glide" id="main-tab-indicator"></div>
-    <div class="tab ${activeTab === 'daily' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'daily'}" id="tab-daily" onclick="setTab('daily')">Daily</div>
-    <div class="tab ${activeTab === 'weekly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'weekly'}" id="tab-weekly" onclick="setTab('weekly')">Weekly</div>
-    <div class="tab ${activeTab === 'monthly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'monthly'}" id="tab-monthly" onclick="setTab('monthly')">Monthly</div>
-    <div class="tab ${activeTab === 'account' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'account'}" id="tab-account" onclick="setTab('account')" title="Account & Profile">${currentUser ? '👤 Profile' : '🔐 Login'}</div>
+    <div class="tab ${activeTab === 'daily' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'daily'}" id="tab-daily" data-action="set-tab" data-tab="daily">Daily</div>
+    <div class="tab ${activeTab === 'weekly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'weekly'}" id="tab-weekly" data-action="set-tab" data-tab="weekly">Weekly</div>
+    <div class="tab ${activeTab === 'monthly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'monthly'}" id="tab-monthly" data-action="set-tab" data-tab="monthly">Monthly</div>
+    <div class="tab ${activeTab === 'account' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'account'}" id="tab-account" data-action="set-tab" data-tab="account" title="Account & Profile">${currentUser ? '👤 Profile' : '🔐 Login'}</div>
   </div>`;
         }
 
@@ -10618,21 +10618,21 @@
 
           const themeSwitcherHtml = `
       <div class="topbar-theme-wrap ${isThemeMenuOpen ? 'open' : ''}" id="topbar-theme-wrap">
-        <button class="topbar-theme-btn" onclick="toggleThemeMenu(event)" title="Theme: ${esc(activeThemeObj.name)} (Click to switch)" aria-label="Visual Theme Switcher" aria-haspopup="true">
+        <button class="topbar-theme-btn" data-action="toggle-theme-menu" title="Theme: ${esc(activeThemeObj.name)} (Click to switch)" aria-label="Visual Theme Switcher" aria-haspopup="true">
           <span class="topbar-theme-icon">${activeThemeObj.icon}</span>
           <span class="topbar-theme-dot" style="background:${activeThemeObj.accent};box-shadow:0 0 8px ${activeThemeObj.accent};"></span>
           <span class="topbar-theme-name">${esc(activeThemeObj.name)}</span>
           <svg class="topbar-theme-arrow" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
-        <div class="topbar-theme-menu" id="topbar-theme-menu" style="display:${isThemeMenuOpen ? 'flex' : 'none'};" onclick="event.stopPropagation()">
+        <div class="topbar-theme-menu" id="topbar-theme-menu" style="display:${isThemeMenuOpen ? 'flex' : 'none'};" >
           <div class="theme-menu-header">
             <span class="theme-menu-title">🎨 Visual Theme</span>
-            <button class="theme-menu-cycle-btn" onclick="cycleNextTheme(event)" title="Cycle to next palette">↻ Next</button>
+            <button class="theme-menu-cycle-btn" data-action="cycle-next-theme" title="Cycle to next palette">↻ Next</button>
           </div>
           ${VISUAL_THEMES.map(t => {
             const isActive = currentTheme === t.id;
             return `
-              <button class="theme-menu-item ${isActive ? 'active' : ''}" onclick="setTheme('${t.id}')" style="--item-accent:${t.accent};">
+              <button class="theme-menu-item ${isActive ? 'active' : ''}" data-action="set-theme" data-theme-id="${t.id}" style="--item-accent:${t.accent};">
                 <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : (t.id === 'daylight' ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.12)')};">
                   ${t.icon}
                 </div>
@@ -10657,7 +10657,7 @@
             return `
       ${proBadge}
       ${themeSwitcherHtml}
-      <button class="topbar-user-pill" onclick="setTab('account')" title="Open Account Dashboard: ${esc(currentUser)}">
+      <button class="topbar-user-pill" data-action="set-tab" data-tab="account" title="Open Account Dashboard: ${esc(currentUser)}">
         <span class="topbar-avatar">${avatarContent}</span>
         <span class="topbar-username">${esc(currentUser)}</span>
       </button>
@@ -10666,7 +10666,7 @@
           return `
       ${proBadge}
       ${themeSwitcherHtml}
-      <button class="topbar-user-pill" onclick="setTab('account')" style="padding:4px 14px 4px 6px;" aria-label="Login or Sign-up">
+      <button class="topbar-user-pill" data-action="set-tab" data-tab="account" style="padding:4px 14px 4px 6px;" aria-label="Login or Sign-up">
         <span class="topbar-avatar" style="background:rgba(255,255,255,0.08);box-shadow:none;">🔐</span>
         <span class="topbar-username" style="font-size:12px;">Login</span>
       </button>
@@ -10759,7 +10759,7 @@
           // Add habit input row
           const addHabitSection = `<div class="add-row">
       <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
-        onkeydown="if(event.key==='Enter')addHabit()" />
+        data-keydown-action="add-habit-enter" />
       <button class="add-btn" data-action="add-habit" aria-label="Add Habit">+ Add</button>
     </div>`;
 
@@ -10805,8 +10805,8 @@
     <div class="notif-banner" id="reminder-notif-banner" role="alert">
       <span>🔔 Please allow reminder notifications!</span>
       <div style="display:flex;align-items:center;gap:8px;">
-        <button class="notif-banner-btn" onclick="requestNotifPermission()" aria-label="Enable notifications">Enable</button>
-        <button onclick="dismissNotifBanner()" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:15px;padding:3px 6px;line-height:1;" aria-label="Dismiss banner" title="Dismiss">✕</button>
+        <button class="notif-banner-btn" data-action="request-notif-perm" aria-label="Enable notifications">Enable</button>
+        <button data-action="dismiss-notif-banner" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:15px;padding:3px 6px;line-height:1;" aria-label="Dismiss banner" title="Dismiss">✕</button>
       </div>
     </div>` : '';
 
@@ -10828,13 +10828,13 @@
   <div class="card section date-nav-card">
     <div class="nav-row">
       <div class="nav-btn" role="button" aria-label="Previous day" tabindex="0"
-        onclick="shiftDay(-1)" onkeydown="if(event.key==='Enter'||event.key===' ')shiftDay(-1)">${chevLeft()}</div>
+        data-action="shift-day" data-delta="-1" data-keydown-action="shift-day" data-delta="-1">${chevLeft()}</div>
       <div class="nav-title">
         <span style="font-size:10px;font-weight:800;letter-spacing:0.1em;color:var(--muted);display:block;margin-bottom:2px;">${isToday ? 'TODAY' : DAY_NAMES[(dailyDate.getDay() + 6) % 7].toUpperCase()}</span>
         <b>${dailyDate.getDate()} ${MONTH_NAMES[dailyDate.getMonth()]} ${dailyDate.getFullYear()}</b>
       </div>
       <div class="nav-btn" role="button" aria-label="Next day" tabindex="0"
-        onclick="shiftDay(1)" onkeydown="if(event.key==='Enter'||event.key===' ')shiftDay(1)">${chevRight()}</div>
+        data-action="shift-day" data-delta="1" data-keydown-action="shift-day" data-delta="1">${chevRight()}</div>
     </div>
   </div>
   <div class="card section">
@@ -10859,8 +10859,8 @@
     <div role="list">${taskRows}</div>
     <div class="add-row">
       <input id="new-task-input-daily" placeholder="Add extra task for today..." aria-label="New task name"
-        onkeydown="if(event.key==='Enter')addTaskFor('${dateStr}','new-task-input-daily')" />
-      <button class="add-btn" onclick="addTaskFor('${dateStr}','new-task-input-daily')" aria-label="Add Task">+ Add</button>
+        data-keydown-action="add-task-enter" data-date="${dateStr}" data-input-id="new-task-input-daily" />
+      <button class="add-btn" data-action="add-task" data-date="${dateStr}" data-input-id="new-task-input-daily" aria-label="Add Task">+ Add</button>
     </div>
   </div>`;
         }
@@ -10937,7 +10937,7 @@
         <div class="ai-suggestion-action">
           <button 
             class="ai-add-btn ${isAlreadyAdded ? 'added' : ''}" 
-            onclick="${isAlreadyAdded ? `showToast('✅ &quot;${esc(s.title)}&quot; is already in your habits!', 2500)` : `addHabitFromAI('${esc(s.habit)}')`}"
+            data-action="${isAlreadyAdded ? 'ai-already-added' : 'ai-add-habit'}" data-title="${esc(s.title)}" data-habit="${esc(s.habit)}"
             aria-label="${isAlreadyAdded ? 'Already added' : 'Add ' + esc(s.title)}"
           >
             ${isAlreadyAdded ? `
@@ -11062,7 +11062,7 @@
                 <div style="font-weight:800;color:var(--ink);font-size:14px;">Be the first to try Gemini AI Coach</div>
                 <div style="font-size:12px;color:var(--muted);margin-top:2px;">Get VIP early beta access and personalized habit formation blueprints.</div>
               </div>
-              <button class="ai-waitlist-btn" onclick="joinGeminiWaitlist()">
+              <button class="ai-waitlist-btn" data-action="join-gemini-waitlist">
                 <span>🔔 Join VIP Waitlist</span>
                 <span>✨</span>
               </button>
@@ -11087,7 +11087,7 @@
           <span style="font-family:var(--mono);font-size:10px;color:var(--muted);">Evidence-based suggestions</span>
         </div>
         <div class="ai-coach-panel">${suggHtml}</div>
-        <button class="ai-refresh-btn" onclick="refreshAISuggestions()">
+        <button class="ai-refresh-btn" data-action="refresh-ai-suggestions">
           🔄 Get New Suggestions
         </button>
       </div>`;
@@ -11131,9 +11131,9 @@
               const daysLeft = ac ? Math.max(0, pack.days - Math.floor((Date.now() - ac.startedAt) / (1000 * 60 * 60 * 24))) : 0;
               btnHtml = `<button class="challenge-start-btn" style="background:rgba(245,158,11,0.15);color:var(--gold);border:1px solid rgba(245,158,11,0.3);">🔥 ${daysLeft} days left</button>`;
             } else if (needsPro) {
-              btnHtml = `<button class="challenge-start-btn locked" onclick="switchUpcomingTab('pro')" style="background:rgba(255,255,255,0.06);color:var(--muted);border:1px solid var(--line);">💎 Pro Required</button>`;
+              btnHtml = `<button class="challenge-start-btn locked" data-action="switch-upcoming-tab" data-tab="pro" style="background:rgba(255,255,255,0.06);color:var(--muted);border:1px solid var(--line);">💎 Pro Required</button>`;
             } else {
-              btnHtml = `<button class="challenge-start-btn" onclick="startChallenge('${pack.id}')">▶ Start Challenge</button>`;
+              btnHtml = `<button class="challenge-start-btn" data-action="start-challenge" data-challenge-id="${pack.id}">▶ Start Challenge</button>`;
             }
 
             return `<div class="challenge-card ${pack.category}">
@@ -11161,7 +11161,7 @@
             <div class="active-challenge-progress"><b style="width:${progress}%"></b></div>
           </div>
           <span style="font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700;">${progress}%</span>
-          <button class="icon-btn" onclick="stopChallenge('${ac.id}')" title="Stop challenge">${trashIcon()}</button>
+          <button class="icon-btn" data-action="stop-challenge" data-challenge-id="${ac.id}" title="Stop challenge">${trashIcon()}</button>
         </div>`;
           }).join('')}
     </div>` : '';
@@ -11171,7 +11171,7 @@
     <div class="card section">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
         <h2 class="stitle" style="margin:0;">Challenge Packs</h2>
-        ${!isPro() ? `<button class="pro-upgrade-btn" onclick="switchUpcomingTab('pro')" style="font-size:12px;padding:7px 14px;">💎 Pro Features</button>` : '<span style="font-family:var(--mono);font-size:10px;color:var(--accent);">✓ All unlocked</span>'}
+        ${!isPro() ? `<button class="pro-upgrade-btn" data-action="switch-upcoming-tab" data-tab="pro" style="font-size:12px;padding:7px 14px;">💎 Pro Features</button>` : '<span style="font-family:var(--mono);font-size:10px;color:var(--accent);">✓ All unlocked</span>'}
       </div>
       <div class="challenge-grid">${challengeCards}</div>
     </div>`;
@@ -11258,7 +11258,7 @@
         <div class="empty-state-icon">📊</div>
         <div class="empty-state-title">No Habit Analytics Yet</div>
         <div class="empty-state-desc">Your 53-week activity calendar, consistency streaks, and peak performance days will appear here once you begin logging habits.</div>
-        <button class="empty-state-btn" onclick="setTab('daily')">⚡ Start Your First Habit</button>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Start Your First Habit</button>
       </div>
     </div>`;
           }
@@ -11386,7 +11386,7 @@
                 return `<div class="heatmap-cell level-${day.level}" 
                   title="${label}" 
                   aria-label="${label}" 
-                  onclick="showHeatmapDetail('${day.friendlyDate}', ${day.doneCount}, ${day.totalCount}, ${day.pct})"></div>`;
+                  data-action="show-heatmap-detail" data-friendly-date="${day.friendlyDate}" data-done-count="${day.doneCount}" data-total-count="${day.totalCount}" data-pct="${day.pct}"></div>`;
               }).join('')}
             </div>
           `).join('');
@@ -11578,9 +11578,9 @@
         <div style="margin-top:12px;font-family:var(--mono);font-size:10px;color:rgba(255,255,255,0.4);">${allDone} habits completed all-time</div>
       </div>
       <div class="share-actions">
-        <button class="share-btn copy" onclick="copyStreakText()">📋 Copy Text</button>
-        <button class="share-btn whatsapp" onclick="shareWhatsApp()">💬 Share</button>
-        ${isPro() ? `<button class="share-btn referral" onclick="document.getElementById('referral-section')?.scrollIntoView({behavior:'smooth'})">🎁 Referral</button>` : ''}
+        <button class="share-btn copy" data-action="copy-streak-text">📋 Copy Text</button>
+        <button class="share-btn whatsapp" data-action="share-whatsapp">💬 Share</button>
+        ${isPro() ? `<button class="share-btn referral" data-action="scroll-to" data-scroll-target="referral-section">🎁 Referral</button>` : ''}
       </div>
     </div>`;
 
@@ -11592,7 +11592,7 @@
         <div style="font-size:40px;margin-bottom:10px;">🎁</div>
         <div style="font-size:16px;font-weight:800;color:var(--ink);margin-bottom:6px;">Invite Friends & Earn Rewards (Upcoming)</div>
         <div style="font-size:13px;color:var(--muted);max-width:340px;margin:0 auto 16px;line-height:1.5;">Our referral system is currently in development. You will soon be able to invite friends and earn free premium features and badges!</div>
-        <button class="pro-upgrade-btn" onclick="showPricingModal()" style="display:inline-flex;align-items:center;gap:6px;margin:0 auto;">🚀 View Upcoming Roadmap</button>
+        <button class="pro-upgrade-btn" data-action="show-pricing-modal" style="display:inline-flex;align-items:center;gap:6px;margin:0 auto;">🚀 View Upcoming Roadmap</button>
       </div>
     </div>`;
 
@@ -11605,7 +11605,7 @@
           <div style="font-size:17px;font-weight:800;color:var(--ink);">HabbitTracker Standard Edition</div>
           <div style="font-size:12.5px;color:var(--muted);margin-top:4px;">Core tracking active • Premium AI & Analytics Tier (Upcoming)</div>
         </div>
-        <button class="pro-upgrade-btn" onclick="showPricingModal()" style="display:inline-flex;align-items:center;gap:6px;">🚀 Upcoming Roadmap</button>
+        <button class="pro-upgrade-btn" data-action="show-pricing-modal" style="display:inline-flex;align-items:center;gap:6px;">🚀 Upcoming Roadmap</button>
       </div>
     </div>`;
 
@@ -12069,7 +12069,7 @@
         <div style="font-size:24px;margin-bottom:6px;">⚠️</div>
         <div style="font-size:14px;font-weight:700;color:var(--ink);">Leaderboard Unavailable</div>
         <div style="font-size:12px;color:var(--muted);margin:4px auto 12px;max-width:320px;">${esc(leaderboardLoadError)}</div>
-        <button onclick="loadLeaderboard()" class="btn btn-secondary" style="padding:6px 16px;font-size:12px;font-weight:700;color:var(--ember);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-md);">
+        <button data-action="load-leaderboard" class="btn btn-secondary" style="padding:6px 16px;font-size:12px;font-weight:700;color:var(--ember);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-md);">
           🔄 Retry
         </button>
       </div>`;
@@ -12083,7 +12083,7 @@
         <div style="font-size:12px;color:var(--muted);max-width:360px;margin:6px auto 14px;line-height:1.5;">
           No consistency rankings yet! Add friends and complete daily habit streaks to compete on the weekly leaderboard.
         </div>
-        <button onclick="focusInlineFriendSearch()" class="btn btn-primary" style="padding:7px 16px;font-size:12px;font-weight:700;background:var(--ember);border-radius:var(--radius-md);">
+        <button data-action="focus-inline-friend-search" class="btn btn-primary" style="padding:7px 16px;font-size:12px;font-weight:700;background:var(--ember);border-radius:var(--radius-md);">
           + Add Friends to Compete
         </button>
       </div>`;
@@ -12150,7 +12150,7 @@
               Weekly leaderboard ranked by habit streaks, completion rate, and consistency.
             </div>
           </div>
-          <button onclick="loadLeaderboard();showToast('🔄 Leaderboard updated!');" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+          <button data-action="refresh-leaderboard" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
             🔄 Refresh
           </button>
         </div>
@@ -12372,8 +12372,8 @@
                     <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">Share with friends so they can find and add you</div>
                   </div>
                   <div style="display:flex;gap:8px;">
-                    <button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:7px 12px;border-radius:10px;" title="Copy Username">📋 Copy</button>
-                    <button type="button" class="btn btn-primary" onclick="shareMyInviteLink()" style="font-size:12px;padding:7px 12px;border-radius:10px;" title="Share Invite">📤 Share</button>
+                    <button type="button" class="btn btn-secondary" data-action="copy-my-username" style="font-size:12px;padding:7px 12px;border-radius:10px;" title="Copy Username">📋 Copy</button>
+                    <button type="button" class="btn btn-primary" data-action="share-invite-link" style="font-size:12px;padding:7px 12px;border-radius:10px;" title="Share Invite">📤 Share</button>
                   </div>
                 </div>
               `;
@@ -12382,7 +12382,7 @@
                 <div style="background:rgba(255,90,54,0.08);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-xl);padding:16px;margin-bottom:16px;text-align:center;">
                   <div style="font-size:14px;font-weight:800;color:var(--ink);margin-bottom:6px;">⚠️ Guest Mode / Not Signed In</div>
                   <div style="font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.4;">Sign in or create an account to search friends, send requests, and sync streaks online.</div>
-                  <button type="button" class="btn btn-primary" onclick="closeFindFriendsModal(); setTab('account');" style="font-size:12.5px;padding:8px 18px;border-radius:12px;">🚀 Sign In / Create Account</button>
+                  <button type="button" class="btn btn-primary" data-action="close-find-friends-and-account" style="font-size:12.5px;padding:8px 18px;border-radius:12px;">🚀 Sign In / Create Account</button>
                 </div>
               `;
             }
@@ -12409,8 +12409,8 @@
                           </div>
                           <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Wants to be your habit partner.</div>
                           <div style="display:flex;gap:8px;justify-content:flex-end;">
-                            <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="handleRejectRequest(this, '${esc(req.username)}')">Reject</button>
-                            <button type="button" class="btn btn-primary" style="padding:6px 14px;font-size:12px;background:var(--ember);" onclick="handleAcceptRequest(this, '${esc(req.username)}')">Accept</button>
+                            <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" data-action="reject-friend-request" data-username="${esc(req.username)}">Reject</button>
+                            <button type="button" class="btn btn-primary" style="padding:6px 14px;font-size:12px;background:var(--ember);" data-action="accept-friend-request" data-username="${esc(req.username)}">Accept</button>
                           </div>
                         </div>
                       `;
@@ -12442,7 +12442,7 @@
                           </div>
                           <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">⏳ Request sent</div>
                           <div style="display:flex;justify-content:flex-end;">
-                            <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="handleCancelRequest(this, '${esc(req.username)}')">Cancel</button>
+                            <button type="button" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;" data-action="cancel-friend-request" data-username="${esc(req.username)}">Cancel</button>
                           </div>
                         </div>
                       `;
@@ -12499,7 +12499,7 @@
                 <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">${isAuthErr ? 'Sign in to search and connect with friends online.' : 'Could not complete search. Please try again.'}</div>
                 ${isAuthErr
                   ? `<a href="login.html" class="btn btn-primary" style="font-size:12px;padding:7px 16px;text-decoration:none;display:inline-block;">🔑 Sign In</a>`
-                  : `<button type="button" class="btn btn-secondary" onclick="executeFriendSearch(friendSearchQuery)" style="font-size:12px;padding:7px 16px;">🔄 Try Again</button>`
+                  : `<button type="button" class="btn btn-secondary" data-action="retry-friend-search" style="font-size:12px;padding:7px 16px;">🔄 Try Again</button>`
                 }
               </div>
             `;
@@ -12509,7 +12509,7 @@
                 <div style="font-size:32px;margin-bottom:8px;">🔍</div>
                 <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;">No users found matching "<b>${esc(friendSearchQuery)}</b>"</div>
                 <div style="font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">Check for spelling, make sure the query starts with their username, or search by exact email.<br>You can also share your username with them:</div>
-                ${currentUser ? `<button type="button" class="btn btn-secondary" onclick="copyMyUsernameToClipboard()" style="font-size:12px;padding:8px 16px;border-radius:10px;">📋 Copy My Username (@${esc(currentUser)})</button>` : ''}
+                ${currentUser ? `<button type="button" class="btn btn-secondary" data-action="copy-my-username" style="font-size:12px;padding:8px 16px;border-radius:10px;">📋 Copy My Username (@${esc(currentUser)})</button>` : ''}
               </div>
             `;
           } else {
@@ -12774,7 +12774,7 @@
               <div style="margin-top:6px;">
                 <div style="font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;">
                   <span>🔎 Online Matches (${friendSearchResults.length})</span>
-                  <button onclick="clearInlineFriendSearch()" style="background:none;border:none;color:var(--muted);font-size:11.5px;cursor:pointer;">Clear</button>
+                  <button data-action="clear-inline-friend-search" style="background:none;border:none;color:var(--muted);font-size:11.5px;cursor:pointer;">Clear</button>
                 </div>
                 <div class="friends-grid">
                   ${friendSearchResults.map(user => renderUserSearchCard(user)).join('')}
@@ -13121,7 +13121,7 @@
             <p style="font-size:13.5px;color:var(--muted);margin:0;line-height:1.5;">
               Sign in to search for friends by username, keep each other accountable with habit streaks, and send motivation nudges with strict privacy protection.
             </p>
-            <button class="friend-add-btn" onclick="setTab('account')" style="padding:10px 24px;font-size:14px;border-radius:var(--radius-xl);">
+            <button class="friend-add-btn" data-action="set-tab" data-tab="account" style="padding:10px 24px;font-size:14px;border-radius:var(--radius-xl);">
               🔐 Sign In to HabbitTracker
             </button>
           </div>
@@ -13140,7 +13140,7 @@
               <span>👥 Friends &amp; Habit Partners</span>
               <span style="font-size:12px;color:var(--muted);font-weight:700;">(${cachedFriends.length})</span>
               <span id="section-friends-incoming-badge" style="${cachedFriendRequests && cachedFriendRequests.length > 0 ? '' : 'display:none;'}background:var(--ember);color:#fff;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:800;">${cachedFriendRequests ? cachedFriendRequests.length : 0} incoming</span>
-              <button onclick="openPrivacyInfoModal()" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;" title="Privacy Info">
+              <button data-action="open-privacy-info" style="background:none;border:none;color:var(--muted);cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;" title="Privacy Info">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
               </button>
             </h2>
@@ -13149,10 +13149,10 @@
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
-            <button onclick="focusInlineFriendSearch()" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border-radius:var(--radius-md);background:rgba(255,90,54,0.12);color:var(--ember);border:1px solid rgba(255,90,54,0.25);">
+            <button data-action="focus-inline-friend-search" class="btn btn-secondary" style="padding:6px 12px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border-radius:var(--radius-md);background:rgba(255,90,54,0.12);color:var(--ember);border:1px solid rgba(255,90,54,0.25);">
               <span>+</span> <span>Find Friends</span>
             </button>
-            <button onclick="loadFriendsList();showToast('🔄 Friends list updated!');" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+            <button data-action="refresh-friends-list" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
               🔄 Refresh
             </button>
           </div>
@@ -13180,17 +13180,17 @@
                 type="text" 
                 value="${esc(friendSearchQuery)}"
                 placeholder="Search by username (starts with) or exact email..." 
-                oninput="handleInlineFriendSearchInput(this.value)"
-                onkeydown="if(event.key==='Enter') executeInlineFriendSearch(this.value)"
+                data-input-action="inline-friend-search"
+                data-keydown-action="inline-friend-search-enter"
                 style="width:100%;padding:10px 36px 10px 14px;background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-lg);color:var(--ink);font-size:13.5px;"
               />
               ${friendSearchQuery ? `
-                <button onclick="clearInlineFriendSearch()" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:4px;" title="Clear search">✕</button>
+                <button data-action="clear-inline-friend-search" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:4px;" title="Clear search">✕</button>
               ` : ''}
             </div>
             <button 
               class="btn btn-primary" 
-              onclick="executeInlineFriendSearch(document.getElementById('inline-friend-search-input')?.value || '')"
+              data-action="execute-inline-friend-search"
               style="padding:10px 18px;font-size:13.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;background:var(--ember);white-space:nowrap;border-radius:var(--radius-lg);box-shadow:0 2px 10px rgba(255,90,54,0.3);"
             >
               <span>🔍</span> <span>Search</span>
@@ -13224,8 +13224,8 @@
                   </div>
                   <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">Wants to be your habit partner.</div>
                   <div style="display:flex;gap:8px;justify-content:flex-end;">
-                    <button class="btn btn-secondary" style="padding:6px 12px;font-size:13px;" onclick="handleRejectRequest(this, '${esc(req.username)}')">Reject</button>
-                    <button class="btn btn-primary" style="padding:6px 12px;font-size:13px;background:var(--ember);" onclick="handleAcceptRequest(this, '${esc(req.username)}')">Accept</button>
+                    <button class="btn btn-secondary" style="padding:6px 12px;font-size:13px;" data-action="reject-friend-request" data-username="${esc(req.username)}">Reject</button>
+                    <button class="btn btn-primary" style="padding:6px 12px;font-size:13px;background:var(--ember);" data-action="accept-friend-request" data-username="${esc(req.username)}">Accept</button>
                   </div>
                 </div>
               `).join('')}
@@ -13240,7 +13240,7 @@
               <span>👥 My Friends</span>
               <span style="font-size:12px;color:var(--muted);font-weight:600;">(${cachedFriends.length})</span>
             </div>
-            <button onclick="loadFriendsList();showToast('🔄 Friends list updated!');" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+            <button data-action="refresh-friends-list" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
               🔄 Refresh
             </button>
           </div>
@@ -13257,7 +13257,7 @@
               <p style="font-size:12.5px;color:var(--muted);max-width:360px;margin:0;line-height:1.4;">
                 ${esc(socialLoadError)}
               </p>
-              <button onclick="loadFriendsList()" class="btn btn-secondary" style="padding:7px 18px;font-size:12.5px;font-weight:700;color:var(--ember);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-md);margin-top:4px;">
+              <button data-action="load-friends-list" class="btn btn-secondary" style="padding:7px 18px;font-size:12.5px;font-weight:700;color:var(--ember);border:1px solid rgba(255,90,54,0.3);border-radius:var(--radius-md);margin-top:4px;">
                 🔄 Try Again
               </button>
             </div>
@@ -13330,13 +13330,13 @@
           } else if (isReqReceived) {
             actionButtonHtml = `
               <div style="display:flex;gap:6px;">
-                <button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;" onclick="handleRejectRequest(this, '${esc(user.username)}')">Reject</button>
-                <button type="button" class="friend-add-btn" style="background:var(--ember);color:#fff;padding:6px 12px;" onclick="handleAcceptRequest(this, '${esc(user.username)}')"><span>✅ Accept</span></button>
+                <button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;" data-action="reject-friend-request" data-username="${esc(user.username)}">Reject</button>
+                <button type="button" class="friend-add-btn" style="background:var(--ember);color:#fff;padding:6px 12px;" data-action="accept-friend-request" data-username="${esc(user.username)}"><span>✅ Accept</span></button>
               </div>`;
           } else if (isReqSent) {
-            actionButtonHtml = `<button type="button" class="friend-add-btn" style="background:var(--secondary);color:var(--muted);border:1px solid var(--border);" onclick="handleCancelRequest(this, '${esc(user.username)}')"><span>❌ Cancel Request</span></button>`;
+            actionButtonHtml = `<button type="button" class="friend-add-btn" style="background:var(--secondary);color:var(--muted);border:1px solid var(--border);" data-action="cancel-friend-request" data-username="${esc(user.username)}"><span>❌ Cancel Request</span></button>`;
           } else {
-            actionButtonHtml = `<button type="button" class="friend-add-btn" onclick="handleAddFriend(this, '${esc(user.username)}')"><span>+ Add Friend</span></button>`;
+            actionButtonHtml = `<button type="button" class="friend-add-btn" data-action="add-friend" data-username="${esc(user.username)}"><span>+ Add Friend</span></button>`;
           }
 
           return `
@@ -13415,16 +13415,16 @@
           </div>
           <div class="friend-nudges-row">
             ${friend.uid && String(friend.uid).toLowerCase() !== (friend.username || '').toLowerCase() && String(friend.uid) !== 'null' ? `
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '🔥', '${esc(friend.uid)}')" title="Send Fire Nudge">
+            <button class="nudge-btn" data-action="send-nudge" data-username="${esc(friend.username)}" data-emoji="🔥" data-uid="${esc(friend.uid)}" title="Send Fire Nudge">
               🔥 Fire
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '👏', '${esc(friend.uid)}')" title="Send Clap">
+            <button class="nudge-btn" data-action="send-nudge" data-username="${esc(friend.username)}" data-emoji="👏" data-uid="${esc(friend.uid)}" title="Send Clap">
               👏 Clap
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '💪', '${esc(friend.uid)}')" title="Send Strength">
+            <button class="nudge-btn" data-action="send-nudge" data-username="${esc(friend.username)}" data-emoji="💪" data-uid="${esc(friend.uid)}" title="Send Strength">
               💪 Flex
             </button>
-            <button class="nudge-btn" onclick="sendNudgeAction('${esc(friend.username)}', '⚡', '${esc(friend.uid)}')" title="Send Boost">
+            <button class="nudge-btn" data-action="send-nudge" data-username="${esc(friend.username)}" data-emoji="⚡" data-uid="${esc(friend.uid)}" title="Send Boost">
               ⚡ Boost
             </button>
             ` : `
@@ -13451,10 +13451,10 @@
 
         <!-- Direct Chat & Snapshot Button -->
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.06); display:flex; gap:8px;">
-          <button class="chat-snapshot-share-btn" onclick="openDirectChatModal('${esc(friend.username)}')" style="flex:1; justify-content:center; padding:8px 14px; border-radius:12px; background:rgba(255,90,54,0.12); border:1px solid rgba(255,90,54,0.28); color:var(--ember); font-size:12.5px; font-weight:800;">
+          <button class="chat-snapshot-share-btn" data-action="open-direct-chat" data-username="${esc(friend.username)}" style="flex:1; justify-content:center; padding:8px 14px; border-radius:12px; background:rgba(255,90,54,0.12); border:1px solid rgba(255,90,54,0.28); color:var(--ember); font-size:12.5px; font-weight:800;">
             💬 Message
           </button>
-          <button class="chat-snapshot-share-btn" onclick="removeFriendAction('${esc(friend.username)}')" style="flex:1; justify-content:center; padding:8px 14px; border-radius:12px; background:rgba(255,59,48,0.1); border:1px solid rgba(255,59,48,0.3); color:var(--danger); font-size:12.5px; font-weight:800;">
+          <button class="chat-snapshot-share-btn" data-action="remove-friend" data-username="${esc(friend.username)}" style="flex:1; justify-content:center; padding:8px 14px; border-radius:12px; background:rgba(255,59,48,0.1); border:1px solid rgba(255,59,48,0.3); color:var(--danger); font-size:12.5px; font-weight:800;">
             ❌ Unfriend
           </button>
         </div>
@@ -13486,9 +13486,9 @@
       <div class="profile-hero">
         <div class="profile-hero-top" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%;">
           <div class="profile-avatar-block" style="display:flex;align-items:center;gap:16px;flex:1;min-width:0;">
-            <div class="profile-avatar-circle" style="position:relative;overflow:hidden;cursor:pointer;" onclick="openEditProfileModal()" title="Click to Change Photo">
+            <div class="profile-avatar-circle" style="position:relative;overflow:hidden;cursor:pointer;" data-action="open-edit-profile" title="Click to Change Photo">
               ${renderAvatarHtml(displayPhoto, 'Avatar', 'width:100%;height:100%;object-fit:cover;', initial)}
-              <div style="position:absolute;inset:0;background:rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s ease;" onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0">
+              <div style="position:absolute;inset:0;background:rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s ease;" data-hover-opacity="1" >
                 <svg style="width:18px;height:18px;color:#fff;" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
@@ -13505,13 +13505,13 @@
               <div class="profile-badge-row">
                 ${displayBlood}
                 ${displayClass}
-                <span class="badge-plan" style="background:rgba(255,114,82,0.12);color:var(--ember);border:1px solid rgba(255,114,82,0.3);cursor:pointer;" onclick="document.getElementById('profile-friends-section').scrollIntoView({behavior:'smooth'})" title="View Friends & Partners">👥 ${cachedFriends.length} ${cachedFriends.length === 1 ? 'Friend' : 'Friends'}</span>
+                <span class="badge-plan" style="background:rgba(255,114,82,0.12);color:var(--ember);border:1px solid rgba(255,114,82,0.3);cursor:pointer;" data-action="scroll-to" data-scroll-target="profile-friends-section" title="View Friends & Partners">👥 ${cachedFriends.length} ${cachedFriends.length === 1 ? 'Friend' : 'Friends'}</span>
               </div>
             </div>
           </div>
 
           <!-- Top-Right Corner Upcoming Button -->
-          <button type="button" class="profile-upcoming-btn" onclick="showPricingModal('roadmap')" title="View All Upcoming Features & Product Roadmap">
+          <button type="button" class="profile-upcoming-btn" data-action="show-pricing-modal" data-tab="roadmap" title="View All Upcoming Features & Product Roadmap">
             <span class="upcoming-pulse-dot"></span>
             <span>Upcoming</span>
             <span style="font-size:10px;opacity:0.85;">✨</span>
@@ -13519,19 +13519,19 @@
         </div>
 
         <div class="profile-actions-bar">
-          <button class="data-btn profile-action-btn" onclick="openEditProfileModal()" title="Edit Profile Details">
+          <button class="data-btn profile-action-btn" data-action="open-edit-profile" title="Edit Profile Details">
             <span style="color:var(--ember);">✏️</span>
             <span>Edit Profile</span>
           </button>
-          <button class="data-btn profile-action-btn" onclick="document.getElementById('profile-progress-section').scrollIntoView({behavior:'smooth'})" title="View Habit Progress & Activity Heatmap">
+          <button class="data-btn profile-action-btn" data-action="scroll-to" data-scroll-target="profile-progress-section" title="View Habit Progress & Activity Heatmap">
             <span style="color:var(--ember);">📊</span>
             <span>Habit Progress</span>
           </button>
-          <button class="data-btn profile-action-btn" onclick="openFindFriendsModal()" title="Find Friends & Partners" id="profile-friends-entry-btn">
+          <button class="data-btn profile-action-btn" data-action="open-find-friends" title="Find Friends & Partners" id="profile-friends-entry-btn">
             <span>👥 Friends (${cachedFriends.length})</span>
             <span id="profile-friends-incoming-badge" style="${cachedFriendRequests && cachedFriendRequests.length > 0 ? '' : 'display:none;'}background:var(--ember);color:#fff;border-radius:10px;padding:1px 6px;font-size:11px;font-weight:800;margin-left:4px;">${cachedFriendRequests ? cachedFriendRequests.length : 0}</span>
           </button>
-          <button class="data-btn profile-action-btn" onclick="setTab('history')" title="View Habit Activity History & Log" id="profile-history-entry-btn">
+          <button class="data-btn profile-action-btn" data-action="set-tab" data-tab="history" title="View Habit Activity History & Log" id="profile-history-entry-btn">
             <span style="color:var(--ember);">📜</span>
             <span>History</span>
           </button>
@@ -13580,16 +13580,16 @@
 
         <!-- Primary Zero-OAuth Cloud Actions -->
         <div class="cloud-btn-group" style="margin-top:12px;">
-          <button class="cloud-action-btn primary" onclick="backupToCloudAccount()" style="background:var(--ember);color:#fff;font-weight:800;border:none;box-shadow:0 3px 12px rgba(255,90,54,0.35);">
+          <button class="cloud-action-btn primary" data-action="backup-cloud" style="background:var(--ember);color:#fff;font-weight:800;border:none;box-shadow:0 3px 12px rgba(255,90,54,0.35);">
             <span id="cloud-account-spin">☁️</span> Backup to Cloud Account
           </button>
-          <button class="cloud-action-btn" onclick="restoreFromCloudAccount()" style="font-weight:700;">
+          <button class="cloud-action-btn" data-action="restore-cloud" style="font-weight:700;">
             <span id="cloud-restore-spin">📥</span> Restore from Cloud Account
           </button>
-          <button class="cloud-action-btn" onclick="exportData()">
+          <button class="cloud-action-btn" data-action="export-backup">
             💾 Download Backup JSON
           </button>
-          <button class="cloud-action-btn" onclick="importData()">
+          <button class="cloud-action-btn" data-action="import-backup">
             📂 Restore from JSON
           </button>
         </div>
@@ -13611,7 +13611,7 @@
             Connected to <code>${API_BASE}</code>. Search friends, sync streaks, and collaborate anywhere.
           </div>
         </div>
-        <button class="btn btn-secondary" onclick="promptCustomServerUrl()" style="padding:6px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+        <button class="btn btn-secondary" data-action="prompt-custom-server" style="padding:6px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
           ⚙️ Change Server
         </button>
       </div>
@@ -13624,7 +13624,7 @@
             Logged in as <b>${esc(currentUser)}</b>. Log out to switch accounts or use guest mode.
           </div>
         </div>
-        <button class="danger-action-btn" onclick="handleLogout()">
+        <button class="danger-action-btn" data-action="handle-logout">
           🚪 Log Out of Account
         </button>
       </div>
@@ -13639,7 +13639,7 @@
             Permanently delete your account, authentication tokens, and all habits, history, streaks, and personal data from this browser and the server.
           </div>
         </div>
-        <button class="danger-action-btn" onclick="handleDeleteAccount()" style="background:linear-gradient(135deg,#DC2626,#991B1B);color:#fff;border:none;box-shadow:0 4px 14px rgba(220,38,38,0.35);cursor:pointer;" title="Permanently delete account and all data">
+        <button class="danger-action-btn" data-action="handle-delete-account" style="background:linear-gradient(135deg,#DC2626,#991B1B);color:#fff;border:none;box-shadow:0 4px 14px rgba(220,38,38,0.35);cursor:pointer;" title="Permanently delete account and all data">
           🗑️ Delete Account &amp; All Data
         </button>
       </div>
@@ -13654,17 +13654,17 @@
           return `<div class="card section">
     <div class="nav-row" style="margin-bottom:12px;">
       <h2 class="stitle" style="margin:0;">Weekly Planning</h2>
-      <button class="clear-btn" onclick="clearWeeklyMeta()" aria-label="Clear planning">${trashIcon()} Clear</button>
+      <button class="clear-btn" data-action="clear-weekly-meta" aria-label="Clear planning">${trashIcon()} Clear</button>
     </div>
     <div class="plan-grid">
       <div class="plan-field"><label for="meta-focus">Weekly Focus</label>
-        <input id="meta-focus" value="${esc(weeklyMeta.focus)}" oninput="updateMeta('focus',this.value)" placeholder="Work on nutrition"/></div>
+        <input id="meta-focus" value="${esc(weeklyMeta.focus)}" data-input-action="update-meta" data-meta-key="focus" placeholder="Work on nutrition"/></div>
       <div class="plan-field"><label for="meta-reward">Reward</label>
-        <input id="meta-reward" value="${esc(weeklyMeta.reward)}" oninput="updateMeta('reward',this.value)" placeholder="Gaming night"/></div>
+        <input id="meta-reward" value="${esc(weeklyMeta.reward)}" data-input-action="update-meta" data-meta-key="reward" placeholder="Gaming night"/></div>
       <div class="plan-field"><label for="meta-affirmation">Affirmation</label>
-        <input id="meta-affirmation" value="${esc(weeklyMeta.affirmation)}" oninput="updateMeta('affirmation',this.value)" placeholder="I show up every day"/></div>
+        <input id="meta-affirmation" value="${esc(weeklyMeta.affirmation)}" data-input-action="update-meta" data-meta-key="affirmation" placeholder="I show up every day"/></div>
       <div class="plan-field"><label for="meta-goal">This week's goal (%)</label>
-        <input type="number" id="meta-goal" min="0" max="100" step="5" value="${weeklyMeta.goalPercent ?? 90}" onchange="updateMeta('goalPercent',parseInt(this.value)||0);render()" /></div>
+        <input type="number" id="meta-goal" min="0" max="100" step="5" value="${weeklyMeta.goalPercent ?? 90}" data-change-action="update-meta-goal" /></div>
     </div>
   </div>`;
         }
@@ -13685,7 +13685,7 @@
         <div class="empty-state-icon">📈</div>
         <div class="empty-state-title">Weekly Progress Tracking</div>
         <div class="empty-state-desc">Add habits on the Daily tab to track your 7-day consistency chart and achieve weekly goals.</div>
-        <button class="empty-state-btn" onclick="setTab('daily')">⚡ Add Habits</button>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Add Habits</button>
       </div>
     </div>`;
           }
@@ -13724,7 +13724,7 @@
         <div class="empty-state-desc">Build your weekly rhythm. Add your first habit below to monitor completion every day of the week.</div>
         <div class="add-row" style="max-width:380px;margin:0 auto;">
           <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
-            onkeydown="if(event.key==='Enter')addHabit()"/>
+            data-keydown-action="add-habit-enter"/>
           <button class="add-btn" data-action="add-habit" aria-label="Add Habit">+ Add</button>
         </div>
       </div>
@@ -13777,7 +13777,7 @@
                      role="status"
                      aria-label="${esc(h.name)} ${ds}: ${done ? 'Completed' : 'Not completed'}"
                      title="${tooltip}"
-                     onclick="showToast('⚡ Weekly matrix auto-updates when you check habits on the Daily tab!', 2200)">
+                     data-action="weekly-matrix-hint">
                   ${dotContent}
                 </div>
               </td>`;
@@ -13814,7 +13814,7 @@
     </div>
     <div class="add-row">
       <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
-        onkeydown="if(event.key==='Enter')addHabit()"/>
+        data-keydown-action="add-habit-enter"/>
       <button class="add-btn" data-action="add-habit" aria-label="Add Habit">+ Add</button>
     </div>
   </div>`;
@@ -13838,7 +13838,7 @@
               return `<div class="day-task">
         <div class="mini-chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
           data-action="toggle-task" data-date="${ds}" data-task-id="${t.id}"></div>
-        <span class="${t.done ? 'done' : ''}" ondblclick="startTaskEdit('${ds}','${t.id}')">${esc(t.name)}</span>${taskAlarmBadge}
+        <span class="${t.done ? 'done' : ''}" data-dblclick-action="edit-task" data-date="${ds}" data-task-id="${t.id}">${esc(t.name)}</span>${taskAlarmBadge}
         <button class="icon-btn" style="width:16px;height:16px;${t.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="task" data-id="${t.id}" data-date="${ds}" title="${t.reminderTime ? 'Alarm: ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>
         <button class="icon-btn" style="width:16px;height:16px;" data-action="delete-task" data-date="${ds}" data-task-id="${t.id}" aria-label="${esc(t.name)} Delete">${trashIcon()}</button>
       </div>`;
@@ -13852,7 +13852,7 @@
       <div>${tasksHtml}</div>
       <div class="add-row" style="margin-top:6px;gap:4px;">
         <input id="${inputId}" placeholder="+ task" aria-label="New task"
-          style="font-size:11px;padding:5px 7px;" onkeydown="if(event.key==='Enter')addTaskFor('${ds}','${inputId}')"/>
+          style="font-size:11px;padding:5px 7px;" data-keydown-action="add-task-enter" data-date="${ds}" data-input-id="${inputId}"/>
       </div>
       <div class="stat-line" style="font-size:9.5px;">
         <span>Done <b style="font-size:11px;">${done}</b></span><span>Left <b style="font-size:11px;">${left}</b></span>
@@ -13867,9 +13867,9 @@
           const range = `${f.getDate()} ${MONTH_NAMES[f.getMonth()].slice(0, 3)} – ${l.getDate()} ${MONTH_NAMES[l.getMonth()].slice(0, 3)}`;
           return `<div class="card section">
     <div class="nav-row">
-      <div class="nav-btn" role="button" aria-label="Previous week" onclick="shiftWeek(-1)">${chevLeft()}</div>
+      <div class="nav-btn" role="button" aria-label="Previous week" data-action="shift-week" data-delta="-1">${chevLeft()}</div>
       <div class="nav-title">WEEK<b>${range}</b></div>
-      <div class="nav-btn" role="button" aria-label="Next week" onclick="shiftWeek(1)">${chevRight()}</div>
+      <div class="nav-btn" role="button" aria-label="Next week" data-action="shift-week" data-delta="1">${chevRight()}</div>
     </div>
   </div>
   ${renderWeeklyPlanning()}
@@ -13915,14 +13915,14 @@
       <div style="font-size:28px;margin-bottom:6px;">🏆</div>
       <div style="font-size:14px;font-weight:700;color:var(--ink);margin-bottom:4px;">No Habit Rankings Yet</div>
       <div style="font-size:12px;color:var(--muted);max-width:280px;margin:0 auto 12px;">Add habits on the Daily tab to see your monthly consistency rankings.</div>
-      <button class="empty-state-btn" onclick="setTab('daily')" style="padding:7px 14px;font-size:11px;">⚡ Add Habits</button>
+      <button class="empty-state-btn" data-action="set-tab" data-tab="daily" style="padding:7px 14px;font-size:11px;">⚡ Add Habits</button>
     </div>`;
 
           return `<div class="card section monthly-overview-card">
     <div class="nav-row" style="margin-bottom:12px;">
-      <div class="nav-btn" role="button" aria-label="Previous month" onclick="shiftMonth(-1)">${chevLeft()}</div>
+      <div class="nav-btn" role="button" aria-label="Previous month" data-action="shift-month" data-delta="-1">${chevLeft()}</div>
       <div class="nav-title">MONTH<b>${monthLabel}</b></div>
-      <div class="nav-btn" role="button" aria-label="Next month" onclick="shiftMonth(1)">${chevRight()}</div>
+      <div class="nav-btn" role="button" aria-label="Next month" data-action="shift-month" data-delta="1">${chevRight()}</div>
     </div>
     <div class="donut-wrap monthly-donut-wrap">
       ${donutSVG(overallPct, 72, 7.5, true)}
@@ -13937,13 +13937,13 @@
   <div class="card section">
     <h2 class="stitle">Data Management</h2>
     <div class="data-actions">
-      <button class="data-btn export-btn" onclick="exportData()" aria-label="Export data">${downloadIcon()} Export JSON</button>
-      <button class="data-btn import-btn" onclick="importData()" aria-label="Import data">${uploadIcon()} Import JSON</button>
+      <button class="data-btn export-btn" data-action="export-backup" aria-label="Export data">${downloadIcon()} Export JSON</button>
+      <button class="data-btn import-btn" data-action="import-backup" aria-label="Import data">${uploadIcon()} Import JSON</button>
     </div>
     <div class="data-hint">Export to keep a backup or use on another device.</div>
   </div>
   <div class="card section">
-    <button class="clear-btn" style="width:100%;justify-content:center;padding:10px;" onclick="clearAllData()" aria-label="Delete all data">${trashIcon()} Clear All Data</button>
+    <button class="clear-btn" style="width:100%;justify-content:center;padding:10px;" data-action="clear-all-data" aria-label="Delete all data">${trashIcon()} Clear All Data</button>
   </div>`;
         }
 
@@ -13957,7 +13957,7 @@
         <div class="empty-state-icon">📜</div>
         <div class="empty-state-title">No Activity History</div>
         <div class="empty-state-desc">Every time you complete a habit, a permanent completion log with timestamps will appear here.</div>
-        <button class="empty-state-btn" onclick="setTab('daily')">⚡ Add Habits</button>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Add Habits</button>
       </div>
     </div>`;
           }
@@ -13965,7 +13965,7 @@
 
           const listHtml = habits.map(h => {
             const stats = allTimeStats(h.id), active = h.id === selectedHistoryHabitId;
-            return `<div class="history-habit-card ${active ? 'active' : ''}" role="button" aria-pressed="${active}" onclick="selectHistoryHabit('${h.id}')">
+            return `<div class="history-habit-card ${active ? 'active' : ''}" role="button" aria-pressed="${active}" data-action="select-history-habit" data-habit-id="${h.id}">
       <div class="history-habit-name">${esc(h.name)}</div>
       <div class="history-habit-pct">${stats.total ? stats.pct + '%' : 'no data'}</div>
     </div>`;
@@ -14027,7 +14027,7 @@
 
           return `<div class="card section" style="padding:10px 14px;margin-bottom:12px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-      <button class="data-btn profile-action-btn" onclick="setTab('account')" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;font-weight:700;">
+      <button class="data-btn profile-action-btn" data-action="set-tab" data-tab="account" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:12px;font-weight:700;">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
         <span>Back to Profile</span>
       </button>
@@ -14114,7 +14114,7 @@
 
               profSec.innerHTML = `
                 ${renderProfileHeader()}
-                <button class="bell-btn ${isBellActive ? 'on' : ''}" onclick="handleBellClick()"
+                <button class="bell-btn ${isBellActive ? 'on' : ''}" data-action="bell-click"
                   style="position:relative;"
                   aria-label="${bellTooltip}"
                   title="${bellTooltip}">
@@ -14140,7 +14140,7 @@
 
           app.innerHTML = `
     <div class="topbar">
-      <div class="brand" onclick="setTab('daily')" style="cursor:pointer;" title="Go to Daily Habits">
+      <div class="brand" data-action="set-tab" data-tab="daily" style="cursor:pointer;" title="Go to Daily Habits">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
         </div>
@@ -14150,7 +14150,7 @@
       </div>
       <div class="profile-section">
         ${renderProfileHeader()}
-        <button class="bell-btn ${isBellActive ? 'on' : ''}" onclick="handleBellClick()"
+        <button class="bell-btn ${isBellActive ? 'on' : ''}" data-action="bell-click"
           style="position:relative;"
           aria-label="${bellTooltip}"
           title="${bellTooltip}">
@@ -14515,10 +14515,17 @@
         });
 
         // ==========================================================================
-        // EVENT DELEGATION DISPATCHER (CSP COMPLIANCE ARCHITECTURE)
-        // Enables migrating from inline onclick attributes to declarative data-action
+        // EVENT DELEGATION DISPATCHER (CSP COMPLIANCE ARCHITECTURE — ADR 0009)
+        // Replaces all inline on* attributes with declarative data-* delegation
         // ==========================================================================
         document.addEventListener('click', (e) => {
+          if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-backdrop-close')) {
+            const modalKind = e.target.getAttribute('data-backdrop-close');
+            if (modalKind === 'alarm') closeAlarmModal();
+            else if (modalKind === 'ringtone') closeRingtoneSettingsModal();
+            return;
+          }
+
           const target = e.target.closest('[data-action]');
           if (!target) return;
           const action = target.getAttribute('data-action');
@@ -14527,6 +14534,12 @@
               const dateStr = target.getAttribute('data-date');
               const habitId = target.getAttribute('data-habit-id');
               if (dateStr && habitId) toggle(dateStr, habitId);
+              break;
+            }
+            case 'toggle-habit-day': {
+              const habitId = target.getAttribute('data-habit-id');
+              const dateStr = target.getAttribute('data-date');
+              if (habitId && dateStr) toggleHabitDay(habitId, dateStr);
               break;
             }
             case 'edit-habit': {
@@ -14589,6 +14602,10 @@
               render();
               break;
             }
+            case 'add-task': {
+              addTaskFor(target.getAttribute('data-date'), target.getAttribute('data-input-id'));
+              break;
+            }
             case 'export-backup': {
               exportData();
               break;
@@ -14605,7 +14622,211 @@
               }
               break;
             }
+            case 'hide-login-modal': hideLoginModal(); break;
+            case 'toggle-password': togglePasswordVisibility(target.getAttribute('data-target-id'), target); break;
+            case 'toggle-auth-mode': e.preventDefault(); toggleAuthMode(); break;
+            case 'submit-auth': submitAuth(); break;
+            case 'google-sign-in': handleGoogleSignIn(); break;
+            case 'hide-pricing-modal': hidePricingModal(); break;
+            case 'switch-upcoming-tab': switchUpcomingTab(target.getAttribute('data-tab')); break;
+            case 'pricing-scroll': {
+              hidePricingModal();
+              const scrollEl = document.getElementById(target.getAttribute('data-scroll-target'));
+              if (scrollEl) scrollEl.scrollIntoView({ behavior: 'smooth' });
+              break;
+            }
+            case 'close-edit-profile': closeEditProfileModal(); break;
+            case 'trigger-click': {
+              const el = document.getElementById(target.getAttribute('data-target-id'));
+              if (el) el.click();
+              break;
+            }
+            case 'remove-profile-photo': removeProfilePhoto(); break;
+            case 'close-logout-modal': closeLogoutModal(); break;
+            case 'execute-logout': executeLogout(); break;
+            case 'close-alarm-modal': closeAlarmModal(); break;
+            case 'set-alarm-time': setAlarmTimeInput(target.getAttribute('data-time')); break;
+            case 'clear-alarm': clearAlarmFromModal(); break;
+            case 'save-alarm': saveAlarmFromModal(); break;
+            case 'close-gdrive-guide': closeGoogleDriveGuideModal(); break;
+            case 'export-and-close-gdrive': exportData(); closeGoogleDriveGuideModal(); break;
+            case 'close-privacy-info': closePrivacyInfoModal(); break;
+            case 'close-find-friends': closeFindFriendsModal(); break;
+            case 'clear-friend-search-modal': clearFriendSearchModalInput(); break;
+            case 'close-direct-chat': closeDirectChatModal(); break;
+            case 'share-today-snapshot': shareTodayHabitSnapshot(); break;
+            case 'send-direct-message': handleSendDirectMessage(); break;
+            case 'stop-active-alarm': stopActiveAlarm(); break;
+            case 'close-ringtone-modal': closeRingtoneSettingsModal(); break;
+            case 'request-modal-notif-perm': requestModalNotificationPerm(); break;
+            case 'select-ringtone-preset': selectRingtonePreset(target.getAttribute('data-preset')); break;
+            case 'preview-ringtone-preset': e.stopPropagation(); previewPresetInline(target.getAttribute('data-preset')); break;
+            case 'remove-custom-ringtone': removeCustomRingtone(); break;
+            case 'test-vibration': testVibration(); break;
+            case 'toggle-ringtone-preview': toggleRingtonePreview(); break;
+            case 'save-ringtone-settings': saveRingtoneSettings(); break;
+            case 'dismiss-success-overlay': target.closest('.success-overlay')?.remove(); render(); break;
+            case 'set-tab': setTab(target.getAttribute('data-tab')); break;
+            case 'toggle-theme-menu': toggleThemeMenu(e); break;
+            case 'cycle-next-theme': cycleNextTheme(e); break;
+            case 'set-theme': setTheme(target.getAttribute('data-theme-id')); break;
+            case 'request-notif-perm': requestNotifPermission(); break;
+            case 'dismiss-notif-banner': dismissNotifBanner(); break;
+            case 'shift-day': shiftDay(parseInt(target.getAttribute('data-delta'), 10)); break;
+            case 'shift-week': shiftWeek(parseInt(target.getAttribute('data-delta'), 10)); break;
+            case 'shift-month': shiftMonth(parseInt(target.getAttribute('data-delta'), 10)); break;
+            case 'ai-already-added': showToast(`✅ "${target.getAttribute('data-title') || ''}" is already in your habits!`, 2500); break;
+            case 'ai-add-habit': addHabitFromAI(target.getAttribute('data-habit')); break;
+            case 'join-gemini-waitlist': joinGeminiWaitlist(); break;
+            case 'refresh-ai-suggestions': refreshAISuggestions(); break;
+            case 'start-challenge': startChallenge(target.getAttribute('data-challenge-id')); break;
+            case 'stop-challenge': stopChallenge(target.getAttribute('data-challenge-id')); break;
+            case 'show-heatmap-detail': {
+              showHeatmapDetail(
+                target.getAttribute('data-friendly-date'),
+                Number(target.getAttribute('data-done-count')),
+                Number(target.getAttribute('data-total-count')),
+                Number(target.getAttribute('data-pct'))
+              );
+              break;
+            }
+            case 'copy-streak-text': copyStreakText(); break;
+            case 'share-whatsapp': shareWhatsApp(); break;
+            case 'scroll-to': {
+              const scrollEl = document.getElementById(target.getAttribute('data-scroll-target'));
+              if (scrollEl) scrollEl.scrollIntoView({ behavior: 'smooth' });
+              break;
+            }
+            case 'show-pricing-modal': {
+              const tab = target.getAttribute('data-tab');
+              tab ? showPricingModal(tab) : showPricingModal();
+              break;
+            }
+            case 'load-leaderboard': loadLeaderboard(); break;
+            case 'focus-inline-friend-search': focusInlineFriendSearch(); break;
+            case 'refresh-leaderboard': loadLeaderboard(); showToast('🔄 Leaderboard updated!'); break;
+            case 'copy-my-username': copyMyUsernameToClipboard(); break;
+            case 'share-invite-link': shareMyInviteLink(); break;
+            case 'close-find-friends-and-account': closeFindFriendsModal(); setTab('account'); break;
+            case 'reject-friend-request': handleRejectRequest(target, target.getAttribute('data-username')); break;
+            case 'accept-friend-request': handleAcceptRequest(target, target.getAttribute('data-username')); break;
+            case 'cancel-friend-request': handleCancelRequest(target, target.getAttribute('data-username')); break;
+            case 'retry-friend-search': executeFriendSearch(friendSearchQuery); break;
+            case 'clear-inline-friend-search': clearInlineFriendSearch(); break;
+            case 'open-privacy-info': openPrivacyInfoModal(); break;
+            case 'refresh-friends-list': loadFriendsList(); showToast('🔄 Friends list updated!'); break;
+            case 'execute-inline-friend-search': executeInlineFriendSearch(document.getElementById('inline-friend-search-input')?.value || ''); break;
+            case 'load-friends-list': loadFriendsList(); break;
+            case 'add-friend': handleAddFriend(target, target.getAttribute('data-username')); break;
+            case 'send-nudge': sendNudgeAction(target.getAttribute('data-username'), target.getAttribute('data-emoji'), target.getAttribute('data-uid')); break;
+            case 'open-direct-chat': openDirectChatModal(target.getAttribute('data-username')); break;
+            case 'remove-friend': removeFriendAction(target.getAttribute('data-username')); break;
+            case 'open-edit-profile': openEditProfileModal(); break;
+            case 'open-find-friends': openFindFriendsModal(); break;
+            case 'backup-cloud': backupToCloudAccount(); break;
+            case 'restore-cloud': restoreFromCloudAccount(); break;
+            case 'prompt-custom-server': promptCustomServerUrl(); break;
+            case 'handle-logout': handleLogout(); break;
+            case 'handle-delete-account': handleDeleteAccount(); break;
+            case 'clear-weekly-meta': clearWeeklyMeta(); break;
+            case 'weekly-matrix-hint': showToast('⚡ Weekly matrix auto-updates when you check habits on the Daily tab!', 2200); break;
+            case 'clear-all-data': clearAllData(); break;
+            case 'select-history-habit': selectHistoryHabit(target.getAttribute('data-habit-id')); break;
+            case 'bell-click': handleBellClick(); break;
           }
+        });
+
+        document.addEventListener('submit', (e) => {
+          const form = e.target.closest('[data-submit-action]');
+          if (!form) return;
+          const action = form.getAttribute('data-submit-action');
+          if (action === 'edit-profile') {
+            e.preventDefault();
+            handleEditProfileSubmit(e);
+          } else if (action === 'friend-search') {
+            e.preventDefault();
+            executeFriendSearchFromInput();
+          }
+        });
+
+        document.addEventListener('input', (e) => {
+          const target = e.target.closest('[data-input-action]');
+          if (!target) return;
+          const action = target.getAttribute('data-input-action');
+          if (action === 'auth-username') handleAuthUsernameInput();
+          else if (action === 'friend-search') handleFriendSearchInput(target.value);
+          else if (action === 'insta-slider') onInstaSliderInput(target.value);
+          else if (action === 'inline-friend-search') handleInlineFriendSearchInput(target.value);
+          else if (action === 'update-meta') updateMeta(target.getAttribute('data-meta-key'), target.value);
+        });
+
+        document.addEventListener('change', (e) => {
+          const target = e.target.closest('[data-change-action]');
+          if (!target) return;
+          const action = target.getAttribute('data-change-action');
+          if (action === 'profile-photo-select') handleProfilePhotoSelect(e);
+          else if (action === 'custom-audio-file') handleCustomAudioFileSelected(e);
+          else if (action === 'vibration-toggle') handleVibrationToggleChange(target.checked);
+          else if (action === 'update-meta-goal') {
+            updateMeta('goalPercent', parseInt(target.value, 10) || 0);
+            render();
+          }
+        });
+
+        document.addEventListener('blur', (e) => {
+          const target = e.target && e.target.closest ? e.target.closest('[data-blur-action]') : null;
+          if (!target) return;
+          if (target.getAttribute('data-blur-action') === 'auth-username') {
+            handleAuthUsernameBlur();
+          }
+        }, true);
+
+        document.addEventListener('keydown', (e) => {
+          const target = e.target && e.target.closest ? e.target.closest('[data-keydown-action]') : null;
+          if (!target) return;
+          const action = target.getAttribute('data-keydown-action');
+          if (action === 'friend-search-enter' && e.key === 'Enter') {
+            e.preventDefault();
+            executeFriendSearchFromInput();
+          } else if (action === 'send-direct-message-enter' && e.key === 'Enter') {
+            handleSendDirectMessage();
+          } else if (action === 'add-habit-enter' && e.key === 'Enter') {
+            addHabit();
+          } else if (action === 'shift-day' && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            shiftDay(parseInt(target.getAttribute('data-delta'), 10));
+          } else if (action === 'add-task-enter' && e.key === 'Enter') {
+            addTaskFor(target.getAttribute('data-date'), target.getAttribute('data-input-id'));
+          } else if (action === 'inline-friend-search-enter' && e.key === 'Enter') {
+            executeInlineFriendSearch(target.value);
+          }
+        });
+
+        document.addEventListener('dblclick', (e) => {
+          const target = e.target.closest('[data-dblclick-action]');
+          if (!target) return;
+          if (target.getAttribute('data-dblclick-action') === 'edit-task') {
+            const ds = target.getAttribute('data-date');
+            const taskId = target.getAttribute('data-task-id');
+            if (ds && taskId) startTaskEdit(ds, taskId);
+          }
+        });
+
+        document.addEventListener('mousedown', (e) => {
+          const target = e.target.closest('[data-press-scale]');
+          if (target) target.style.transform = `scale(${target.getAttribute('data-press-scale')})`;
+        });
+        document.addEventListener('mouseup', (e) => {
+          const target = e.target.closest('[data-press-scale]');
+          if (target) target.style.transform = 'none';
+        });
+        document.addEventListener('mouseover', (e) => {
+          const target = e.target.closest('[data-hover-opacity]');
+          if (target) target.style.opacity = target.getAttribute('data-hover-opacity');
+        });
+        document.addEventListener('mouseout', (e) => {
+          const target = e.target.closest('[data-hover-opacity]');
+          if (target) target.style.opacity = '0';
         });
 
         if ("serviceWorker" in navigator) {
