@@ -304,3 +304,212 @@ describe('CSP Compliance: Zero Inline Event Handlers (ADR 0009)', () => {
     assert.match(loginHtml, /<form[^>]*id="authForm"[^>]*method="post"/i, 'authForm must declare method="post"');
   });
 });
+
+describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const rootDir = path.resolve(__dirname, '..');
+
+  function extractFunctionSource(fileContent, fnSignature) {
+    const startIdx = fileContent.indexOf(fnSignature);
+    assert.notStrictEqual(startIdx, -1, `Expected to find "${fnSignature}"`);
+    const parenStart = fileContent.indexOf('(', startIdx);
+    let pDepth = 0;
+    let parenEnd = -1;
+    for (let i = parenStart; i < fileContent.length; i++) {
+      if (fileContent[i] === '(') pDepth++;
+      else if (fileContent[i] === ')') {
+        pDepth--;
+        if (pDepth === 0) {
+          parenEnd = i;
+          break;
+        }
+      }
+    }
+    const braceStart = fileContent.indexOf('{', parenEnd);
+    let depth = 0;
+    for (let i = braceStart; i < fileContent.length; i++) {
+      if (fileContent[i] === '{') depth++;
+      else if (fileContent[i] === '}') {
+        depth--;
+        if (depth === 0) {
+          return fileContent.slice(startIdx, i + 1);
+        }
+      }
+    }
+    throw new Error(`Could not find matching closing brace for "${fnSignature}"`);
+  }
+
+  const loginHtml = fs.readFileSync(path.join(rootDir, 'login.html'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+
+  test('login.html and index.html contain zero offline_token_, android_offline_, or habbittracker_api_base references', () => {
+    for (const [name, content] of [['login.html', loginHtml], ['index.html', indexHtml]]) {
+      assert.strictEqual(/offline_token_/i.test(content), false, `${name} must not fabricate offline_token_ sessions`);
+      assert.strictEqual(/android_offline_/i.test(content), false, `${name} must not fabricate android_offline_ sessions`);
+      assert.strictEqual(/habbittracker_api_base/i.test(content), false, `${name} must not read/write habbittracker_api_base in localStorage`);
+    }
+  });
+
+  test('getApiBase ignores localStorage override and honors window.__ENV__.API_BASE in both login.html and index.html', () => {
+    for (const [name, content] of [['login.html', loginHtml], ['index.html', indexHtml]]) {
+      const fnSrc = extractFunctionSource(content, 'function getApiBase()');
+
+      // Case 1: localStorage has attacker-injected habbittracker_api_base, no __ENV__
+      const ctx1 = {
+        window: { location: { protocol: 'https:', hostname: 'appassets.androidplatform.net' } },
+        localStorage: { getItem: (k) => (k === 'habbittracker_api_base' ? 'https://evil.example' : null) }
+      };
+      vm.runInNewContext(`${fnSrc}; this.result = getApiBase();`, ctx1);
+      assert.strictEqual(ctx1.result, 'https://habbittracker-1.onrender.com', `${name}: must ignore localStorage API_BASE override`);
+
+      // Case 2: window.__ENV__.API_BASE is explicitly set
+      const ctx2 = {
+        window: { __ENV__: { API_BASE: 'https://staging.example.com' }, location: { protocol: 'https:', hostname: 'habbittracker.app' } },
+        localStorage: { getItem: () => 'https://evil.example' }
+      };
+      vm.runInNewContext(`${fnSrc}; this.result = getApiBase();`, ctx2);
+      assert.strictEqual(ctx2.result, 'https://staging.example.com', `${name}: must honor window.__ENV__.API_BASE`);
+
+      // Case 3: localhost fallback
+      const ctx3 = {
+        window: { location: { protocol: 'http:', hostname: 'localhost' } },
+        localStorage: { getItem: () => null }
+      };
+      vm.runInNewContext(`${fnSrc}; this.result = getApiBase();`, ctx3);
+      assert.strictEqual(ctx3.result, 'http://localhost:3000', `${name}: localhost should map to http://localhost:3000`);
+    }
+  });
+
+  test('classifyAuthOutcome distinguishes 4xx rejection, 5xx error, network failure, timeout, and valid login', () => {
+    const fnSrc = extractFunctionSource(loginHtml, 'function classifyAuthOutcome(');
+    const ctx = {};
+    vm.runInNewContext(`${fnSrc}; this.classifyAuthOutcome = classifyAuthOutcome;`, ctx);
+    const classify = ctx.classifyAuthOutcome;
+
+    // 4xx rejection (e.g. invalid Google token / unverified email)
+    const rejected = classify({ ok: false, status: 401, data: { error: 'Invalid Google ID token' } });
+    assert.strictEqual(rejected.ok, false);
+    assert.strictEqual(rejected.kind, 'rejected');
+    assert.strictEqual(rejected.message, 'Invalid Google ID token');
+
+    // 5xx server error
+    const serverErr = classify({ ok: false, status: 503, data: { error: 'Google Sign-In is not configured' } });
+    assert.strictEqual(serverErr.ok, false);
+    assert.strictEqual(serverErr.kind, 'server_error');
+    assert.strictEqual(serverErr.message, 'Google Sign-In is not configured');
+
+    // Genuine network error
+    const netErr = classify({ error: new TypeError('Failed to fetch') });
+    assert.strictEqual(netErr.ok, false);
+    assert.strictEqual(netErr.kind, 'network');
+    assert.match(netErr.message, /unreachable/i);
+
+    // AbortController timeout
+    const abortErr = new Error('The operation was aborted');
+    abortErr.name = 'AbortError';
+    const timeoutRes = classify({ error: abortErr });
+    assert.strictEqual(timeoutRes.ok, false);
+    assert.strictEqual(timeoutRes.kind, 'timeout');
+
+    // Success uses server-returned username (e.g. alice_1, not guessed email prefix)
+    const okRes = classify({ ok: true, status: 200, data: { success: true, token: 'real_session_token', username: 'alice_1' } });
+    assert.strictEqual(okRes.ok, true);
+    assert.strictEqual(okRes.kind, 'success');
+    assert.strictEqual(okRes.token, 'real_session_token');
+    assert.strictEqual(okRes.username, 'alice_1');
+  });
+
+  test('canUseOfflinePasswordFallback denies Google logins, 4xx rejections, and unverified devices', () => {
+    const fnSrc = extractFunctionSource(loginHtml, 'function canUseOfflinePasswordFallback(');
+    const ctx = {};
+    vm.runInNewContext(`${fnSrc}; this.canUseOfflinePasswordFallback = canUseOfflinePasswordFallback;`, ctx);
+    const canOffline = ctx.canUseOfflinePasswordFallback;
+
+    // Never for Google logins even on network failure
+    assert.strictEqual(canOffline({ authType: 'google', outcomeKind: 'network', username: 'alice', verifiedDeviceUser: 'alice' }), false);
+    // Never on 4xx rejection even for verified password user
+    assert.strictEqual(canOffline({ authType: 'password', outcomeKind: 'rejected', username: 'alice', verifiedDeviceUser: 'alice' }), false);
+    // Never for a user who hasn't previously logged in on this device
+    assert.strictEqual(canOffline({ authType: 'password', outcomeKind: 'network', username: 'alice', verifiedDeviceUser: null }), false);
+    assert.strictEqual(canOffline({ authType: 'password', outcomeKind: 'network', username: 'alice', verifiedDeviceUser: 'bob' }), false);
+    // Allowed ONLY for previously verified password user on genuine network failure
+    assert.strictEqual(canOffline({ authType: 'password', outcomeKind: 'network', username: 'alice', verifiedDeviceUser: 'alice' }), true);
+  });
+
+  test('fetchWithAuthTimeout aborts hanging requests via AbortController', async () => {
+    const fnSrc = extractFunctionSource(loginHtml, 'async function fetchWithAuthTimeout(');
+    const toasts = [];
+    const ctx = {
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      AUTH_FETCH_TIMEOUT_MS: 60000,
+      AUTH_WAKE_NOTICE_MS: 20,
+      showToast: (m) => toasts.push(m),
+      fetch: (_url, opts) => new Promise((_resolve, reject) => {
+        opts.signal.addEventListener('abort', () => {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      })
+    };
+    vm.runInNewContext(`${fnSrc}; this.fetchWithAuthTimeout = fetchWithAuthTimeout;`, ctx);
+
+    await assert.rejects(
+      () => ctx.fetchWithAuthTimeout('https://example.com/api/auth/google', { method: 'POST' }, 60),
+      (err) => err && err.name === 'AbortError'
+    );
+    assert.ok(toasts.some((t) => /waking up/i.test(t)), 'Should show waking-up notice before aborting');
+  });
+
+  test('index.html apiFetch clears token and redirects to login.html on HTTP 401', async () => {
+    const expiredSrc = extractFunctionSource(indexHtml, 'function handleSessionExpired()');
+    const apiFetchSrc = extractFunctionSource(indexHtml, 'async function apiFetch(');
+
+    const store = new Map([
+      ['habbittracker_token', 'expired_tok_123'],
+      ['currentUser', 'alice'],
+      ['habbittracker_user', 'alice']
+    ]);
+    const redirects = [];
+    const toasts = [];
+    const ctx = {
+      API_BASE: 'https://habbittracker-1.onrender.com',
+      STORAGE_TOKEN_KEY: 'habbittracker_token',
+      STORAGE_USER_KEY: 'currentUser',
+      FormData: class {},
+      currentUser: 'alice',
+      sessionExpiredRedirecting: false,
+      navigator: { onLine: true },
+      console: { warn: () => {}, error: () => {} },
+      localStorage: {
+        getItem: (k) => store.get(k) || null,
+        removeItem: (k) => store.delete(k)
+      },
+      window: {
+        location: {
+          protocol: 'https:',
+          replace: (url) => redirects.push(url)
+        }
+      },
+      showToast: (msg) => toasts.push(msg),
+      getAuthToken: () => store.get('habbittracker_token') || '',
+      ensureOnlineServerSession: async () => null,
+      fetch: async () => ({ status: 401, ok: false })
+    };
+    vm.runInNewContext(`${expiredSrc}\n${apiFetchSrc}\nthis.apiFetch = apiFetch;`, ctx);
+
+    await assert.rejects(
+      () => ctx.apiFetch('/api/sync'),
+      (err) => err && err.status === 401 && err.code === 'UNAUTHORIZED'
+    );
+    assert.strictEqual(store.has('habbittracker_token'), false, 'Token must be cleared on 401');
+    assert.strictEqual(store.has('currentUser'), false, 'currentUser must be cleared on 401');
+    assert.strictEqual(ctx.currentUser, null, 'In-memory currentUser must be reset on 401');
+    assert.deepStrictEqual(redirects, ['login.html'], 'Must redirect to login.html on 401');
+    assert.ok(toasts.some((t) => /session expired/i.test(t)), 'Must notify user that session expired');
+  });
+});

@@ -7677,39 +7677,92 @@
         function getApiBase() {
           // Priority 1: Runtime override via __ENV__ (inject at build time)
           if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
-          // Priority 2: User-set custom URL override (from promptCustomServerUrl)
-          const override = localStorage.getItem('habbittracker_api_base');
-          if (override) return override;
-          // Priority 3: Android APK (file:// protocol or appassets.androidplatform.net) → always use Render production server
+          // Priority 2: Android APK (file:// protocol or appassets.androidplatform.net) → always use Render production server
           if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-1.onrender.com';
-          // Priority 4: Android Emulator loopback (development only)
+          // Priority 3: Android Emulator loopback (development only)
           if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
-          // Priority 5: Vercel/production web deploy → call Render backend
+          // Priority 4: Vercel/production web deploy → call Render backend
           // The frontend (Vercel) and backend (Render) are separate services
           if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
             return 'https://habbittracker-1.onrender.com';
           }
-          // Priority 6: Local development fallback
+          // Priority 5: Local development fallback
           return 'http://localhost:3000';
         }
         const API_BASE = getApiBase();
+        const AUTH_FETCH_TIMEOUT_MS = 60000;
+        const AUTH_WAKE_NOTICE_MS = 4500;
+        const VERIFIED_DEVICE_USER_KEY = 'habbittracker_verified_device_user';
 
-
-
-        function promptCustomServerUrl() {
-          const current = localStorage.getItem('habbittracker_api_base') || API_BASE;
-          const entered = prompt('Enter HabbitTracker Online Server URL (e.g. http://192.168.1.100:3000 or your cloud domain):', current);
-          if (entered !== null) {
-            const trimmed = entered.trim();
-            if (trimmed) {
-              localStorage.setItem('habbittracker_api_base', trimmed);
-              showToast('🌐 Server URL updated! Reloading...');
-              setTimeout(() => window.location.reload(), 800);
-            } else {
-              localStorage.removeItem('habbittracker_api_base');
-              showToast('🔄 Server URL reset to default! Reloading...');
-              setTimeout(() => window.location.reload(), 800);
+        async function fetchWithAuthTimeout(url, options = {}, timeoutMs = AUTH_FETCH_TIMEOUT_MS) {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+          const wakeId = setTimeout(() => {
+            if (typeof showToast === 'function') {
+              showToast('⏳ Server is waking up, please wait...');
             }
+          }, AUTH_WAKE_NOTICE_MS);
+          try {
+            return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+          } finally {
+            clearTimeout(timeoutId);
+            clearTimeout(wakeId);
+          }
+        }
+
+        function classifyAuthOutcome({ ok, status, data, error }) {
+          if (error) {
+            if (error.name === 'AbortError') {
+              return {
+                ok: false,
+                kind: 'timeout',
+                message: 'Server is taking too long to respond. Please try again.'
+              };
+            }
+            return {
+              ok: false,
+              kind: 'network',
+              message: 'Server unreachable, try again.'
+            };
+          }
+          if (ok && data && data.token && data.username) {
+            return {
+              ok: true,
+              kind: 'success',
+              token: data.token,
+              username: data.username,
+              data
+            };
+          }
+          const serverMsg = (data && data.error) ? data.error : 'Authentication failed.';
+          return {
+            ok: false,
+            kind: status >= 500 ? 'server_error' : 'rejected',
+            status: status || 0,
+            message: serverMsg
+          };
+        }
+
+        let sessionExpiredRedirecting = false;
+        function handleSessionExpired() {
+          try {
+            [
+              STORAGE_TOKEN_KEY,
+              STORAGE_USER_KEY,
+              'habbittracker_token',
+              'currentUser',
+              'habbittracker_user',
+              'authToken',
+              'token'
+            ].forEach(k => localStorage.removeItem(k));
+          } catch (_) {}
+          currentUser = null;
+          if (!sessionExpiredRedirecting) {
+            sessionExpiredRedirecting = true;
+            if (typeof showToast === 'function') {
+              showToast('🔒 Session expired. Please sign in again.');
+            }
+            window.location.replace('login.html');
           }
         }
 
@@ -7786,19 +7839,8 @@
           try {
             const res = await fetch(url, options);
             if (res.status === 401) {
-              // Attempt resilient session recovery if online
-              if (currentUser && navigator.onLine) {
-                const syncedToken = await ensureOnlineServerSession();
-                if (syncedToken && syncedToken !== token && !syncedToken.includes('offline_')) {
-                  headers['Authorization'] = `Bearer ${syncedToken}`;
-                  options.headers = headers;
-                  const retryRes = await fetch(url, options);
-                  if (retryRes.status !== 401) return retryRes;
-                }
-              }
-              // Resilient local-first fallback: Preserve user session locally
-              console.warn('Backend session unverified on', endpoint, '- maintaining resilient local session.');
-              syncStatus = 'offline';
+              console.warn('Backend session expired or invalid on', endpoint, '- clearing session and redirecting to login.');
+              handleSessionExpired();
               const err = new Error('UNAUTHORIZED');
               err.status = 401;
               err.code = 'UNAUTHORIZED';
@@ -8582,12 +8624,14 @@
           submitBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:6px;"></span> Please wait...`;
           const endpoint = authMode === 'login' ? `${API_BASE}/api/auth/login` : `${API_BASE}/api/auth/register`;
           try {
-            const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            const data = await res.json();
-            if (!res.ok) { showToast(`⚠️ ${data.error || 'Authentication failed.'}`); return; }
-            if (data.token) localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-            currentUser = data.username;
+            const res = await fetchWithAuthTimeout(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            const data = await res.json().catch(() => ({}));
+            const outcome = classifyAuthOutcome({ ok: res.ok, status: res.status, data });
+            if (!outcome.ok) { showToast(`⚠️ ${outcome.message}`); return; }
+            localStorage.setItem(STORAGE_TOKEN_KEY, outcome.token);
+            currentUser = outcome.username;
             localStorage.setItem(STORAGE_USER_KEY, currentUser);
+            localStorage.setItem(VERIFIED_DEVICE_USER_KEY, currentUser);
             if (data.plan) { currentPlan = data.plan; localStorage.setItem(STORAGE_PRO_KEY, currentPlan); }
             hideLoginModal();
             await loadState();
@@ -8595,7 +8639,8 @@
             await loadFromServer();
             setTab('daily');
           } catch (err) {
-            showToast('⚠️ Cannot reach backend server. Please verify port 3000.');
+            const netOutcome = classifyAuthOutcome({ error: err });
+            showToast(`⚠️ ${netOutcome.message}`);
           } finally {
             submitBtn.disabled = false;
             submitBtn.textContent = originalBtnText;
@@ -8620,7 +8665,7 @@
             // 2. Fetch public client configuration from server (GOOGLE_CLIENT_ID required)
             let clientId = '';
             try {
-              const res = await fetch(`${API_BASE}/api/config`);
+              const res = await fetchWithAuthTimeout(`${API_BASE}/api/config`);
               if (res.ok) {
                 const config = await res.json().catch(() => ({}));
                 if (config && config.googleClientId) clientId = config.googleClientId;
@@ -8668,38 +8713,23 @@
           }
           showToast('🔄 Signing in with Google...');
 
-          let userEmail = '';
-          let userName = '';
           try {
-            const parts = authPayload.credential.split('.');
-            if (parts.length === 3) {
-              const base64Url = parts[1];
-              const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-              const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-                return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-              }).join(''));
-              const payloadObj = JSON.parse(jsonPayload);
-              userEmail = payloadObj.email || '';
-              userName = payloadObj.name || payloadObj.given_name || '';
-            }
-          } catch (e) {}
-
-          try {
-            const res = await fetch(`${API_BASE}/api/auth/google`, {
+            const res = await fetchWithAuthTimeout(`${API_BASE}/api/auth/google`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ credential: authPayload.credential })
             });
-            const data = await res.json();
-            if (data.success && data.token) {
-              localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-              currentUser = data.username;
+            const data = await res.json().catch(() => ({}));
+            const outcome = classifyAuthOutcome({ ok: res.ok && data.success !== false, status: res.status, data });
+            if (outcome.ok) {
+              localStorage.setItem(STORAGE_TOKEN_KEY, outcome.token);
+              currentUser = outcome.username;
               localStorage.setItem(STORAGE_USER_KEY, currentUser);
               if (data.plan) {
                 currentPlan = data.plan;
                 localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
               }
-              showToast(`🎉 Welcome, ${data.username}!`);
+              showToast(`🎉 Welcome, ${outcome.username}!`);
               hideLoginModal();
               await loadState();
               await triggerSaveAndSync();
@@ -8707,26 +8737,12 @@
               setTab('daily');
               render();
               return;
-            } else {
-              showToast(`❌ ${data.error || 'Google authentication failed.'}`);
-              return;
             }
+            showToast(`❌ ${outcome.message}`);
           } catch (err) {
-            console.warn('Server connection failed during Google auth, fallback to local session:', err);
-            if (userEmail) {
-              const localUsername = userEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
-              const offlineToken = 'offline_token_' + btoa(userEmail).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) + '_' + Date.now();
-              localStorage.setItem(STORAGE_TOKEN_KEY, offlineToken);
-              currentUser = localUsername;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session)`);
-              hideLoginModal();
-              await loadState();
-              setTab('daily');
-              render();
-              return;
-            }
-            showToast('⚠️ Server connection error. Please try again.');
+            console.warn('Google auth network failure:', err);
+            const netOutcome = classifyAuthOutcome({ error: err });
+            showToast(`⚠️ ${netOutcome.message}`);
           }
         }
 
@@ -8740,64 +8756,11 @@
 
         // Android Native Bridge callback
         window.onAndroidGoogleSignInSuccess = async function (tokenOrEmail, name, idToken) {
-          showToast('🔄 Syncing Android Google account...');
-          const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
-            ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
-            : 'google_user';
-
-          const fallbackOfflineSession = async () => {
-            localStorage.setItem(STORAGE_TOKEN_KEY, 'android_offline_' + Date.now());
-            currentUser = localUsername;
-            localStorage.setItem(STORAGE_USER_KEY, currentUser);
-            showToast(`🎉 Welcome, ${name || localUsername}! (Offline Account)`);
-            hideLoginModal();
-            await loadState();
-            await triggerSaveAndSync();
-            setTab('daily');
-            render();
-          };
-
-          try {
-            if (!idToken) {
-              console.warn('Android Google sign-in missing cryptographic idToken, falling back to offline session.');
-              await fallbackOfflineSession();
-              return;
-            }
-            const bodyPayload = { credential: idToken };
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 7000);
-            const res = await fetch(`${API_BASE}/api/auth/google`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(bodyPayload),
-              signal: controller.signal
-            });
-            clearTimeout(timeoutId);
-            const data = await res.json().catch(() => ({}));
-            if (res.ok && data.success && data.token) {
-              localStorage.setItem(STORAGE_TOKEN_KEY, data.token);
-              currentUser = data.username;
-              localStorage.setItem(STORAGE_USER_KEY, currentUser);
-              if (data.plan) {
-                currentPlan = data.plan;
-                localStorage.setItem(STORAGE_PRO_KEY, currentPlan);
-              }
-              showToast(`🎉 Welcome, ${data.username}!`);
-              hideLoginModal();
-              await loadState();
-              await triggerSaveAndSync();
-              await loadFromServer();
-              setTab('daily');
-              render();
-              return;
-            } else {
-              console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
-              await fallbackOfflineSession();
-            }
-          } catch (err) {
-            console.warn('Android Google sync server error, fallback to offline:', err);
-            await fallbackOfflineSession();
+          if (!idToken || typeof idToken !== 'string') {
+            showToast('❌ Google sign-in did not return a verified ID token. Please try again.');
+            return;
           }
+          await sendVerifiedGoogleAuth({ credential: idToken });
         };
 
         function renderApp() {
@@ -13542,9 +13505,6 @@
             Connected to <code>${API_BASE}</code>. Search friends, sync streaks, and collaborate anywhere.
           </div>
         </div>
-        <button class="btn btn-secondary" data-action="prompt-custom-server" style="padding:6px 12px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-          ⚙️ Change Server
-        </button>
       </div>
 
       <!-- Account Session & Security Card -->
@@ -14656,7 +14616,6 @@
             case 'open-find-friends': openFindFriendsModal(); break;
             case 'backup-cloud': backupToCloudAccount(); break;
             case 'restore-cloud': restoreFromCloudAccount(); break;
-            case 'prompt-custom-server': promptCustomServerUrl(); break;
             case 'handle-logout': handleLogout(); break;
             case 'handle-delete-account': handleDeleteAccount(); break;
             case 'clear-weekly-meta': clearWeeklyMeta(); break;

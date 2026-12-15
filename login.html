@@ -461,8 +461,6 @@
 <script>
   function getApiBase() {
     if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
-    const override = localStorage.getItem('habbittracker_api_base');
-    if (override) return override;
     if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-1.onrender.com';
     if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
     if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
@@ -471,6 +469,66 @@
     return 'http://localhost:3000';
   }
   const API_BASE = getApiBase();
+  const AUTH_FETCH_TIMEOUT_MS = 60000;
+  const AUTH_WAKE_NOTICE_MS = 4500;
+  const VERIFIED_DEVICE_USER_KEY = 'habbittracker_verified_device_user';
+
+  async function fetchWithAuthTimeout(url, options = {}, timeoutMs = AUTH_FETCH_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const wakeId = setTimeout(() => {
+      if (typeof showToast === 'function') {
+        showToast('⏳ Server is waking up, please wait...');
+      }
+    }, AUTH_WAKE_NOTICE_MS);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    } finally {
+      clearTimeout(timeoutId);
+      clearTimeout(wakeId);
+    }
+  }
+
+  function classifyAuthOutcome({ ok, status, data, error }) {
+    if (error) {
+      if (error.name === 'AbortError') {
+        return {
+          ok: false,
+          kind: 'timeout',
+          message: 'Server is taking too long to respond. Please try again.'
+        };
+      }
+      return {
+        ok: false,
+        kind: 'network',
+        message: 'Server unreachable, try again.'
+      };
+    }
+    if (ok && data && data.token && data.username) {
+      return {
+        ok: true,
+        kind: 'success',
+        token: data.token,
+        username: data.username,
+        data
+      };
+    }
+    const serverMsg = (data && data.error) ? data.error : 'Authentication failed.';
+    return {
+      ok: false,
+      kind: status >= 500 ? 'server_error' : 'rejected',
+      status: status || 0,
+      message: serverMsg
+    };
+  }
+
+  function canUseOfflinePasswordFallback({ authType, outcomeKind, username, verifiedDeviceUser }) {
+    return authType === 'password' &&
+      (outcomeKind === 'network' || outcomeKind === 'timeout') &&
+      typeof username === 'string' &&
+      username.length > 0 &&
+      verifiedDeviceUser === username;
+  }
   let authMode = 'login';
 
   // Firebase Firestore Real-Time Cloud Database Setup (loaded strictly from /api/config — no placeholder keys)
@@ -922,22 +980,24 @@
     submitBtn.classList.add('opacity-70');
     const endpoint = authMode === 'login' ? `${API_BASE}/api/auth/login` : `${API_BASE}/api/auth/register`;
     try {
-      const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      const data = await res.json();
+      const res = await fetchWithAuthTimeout(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 409 && data.canRestore) {
           const shouldRestore = confirm(`${data.error}\n\nWould you like to restore your account now?`);
           if (shouldRestore) {
-            const restoreRes = await fetch(`${API_BASE}/api/user/restore`, {
+            const restoreRes = await fetchWithAuthTimeout(`${API_BASE}/api/user/restore`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ username, password })
             });
-            const restoreData = await restoreRes.json();
+            const restoreData = await restoreRes.json().catch(() => ({}));
             if (restoreRes.ok && restoreData.token) {
+              const restoredUser = restoreData.username || username;
               localStorage.setItem('habbittracker_token', restoreData.token);
-              localStorage.setItem('currentUser', restoreData.username || username);
-              localStorage.setItem('habbittracker_user', restoreData.username || username);
+              localStorage.setItem('currentUser', restoredUser);
+              localStorage.setItem('habbittracker_user', restoredUser);
+              localStorage.setItem(VERIFIED_DEVICE_USER_KEY, restoredUser);
               showToast('🎉 Account successfully restored! Redirecting...');
               setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
               return;
@@ -947,22 +1007,28 @@
             }
           }
         }
-        showToast(`⚠️ ${data.error || 'Authentication failed.'}`);
+        const rejected = classifyAuthOutcome({ ok: false, status: res.status, data });
+        showToast(`⚠️ ${rejected.message}`);
         return;
       }
-      if (data.token) {
-        localStorage.setItem('habbittracker_token', data.token);
-        localStorage.setItem('currentUser', data.username);
-        localStorage.setItem('habbittracker_user', data.username);
-        const loggedProfile = { fullName: data.fullName || fullName, className: data.className || className };
-        localStorage.setItem('habbittracker_profile', JSON.stringify(loggedProfile));
-        localStorage.setItem('habbittracker_profile_v1', JSON.stringify(loggedProfile));
-        syncUserToFirestore(data.username, '', data.fullName || fullName, '', data.className || className);
+      const outcome = classifyAuthOutcome({ ok: res.ok, status: res.status, data });
+      if (!outcome.ok) {
+        showToast(`⚠️ ${outcome.message}`);
+        return;
       }
+      localStorage.setItem('habbittracker_token', outcome.token);
+      localStorage.setItem('currentUser', outcome.username);
+      localStorage.setItem('habbittracker_user', outcome.username);
+      localStorage.setItem(VERIFIED_DEVICE_USER_KEY, outcome.username);
+      const loggedProfile = { fullName: data.fullName || fullName, className: data.className || className };
+      localStorage.setItem('habbittracker_profile', JSON.stringify(loggedProfile));
+      localStorage.setItem('habbittracker_profile_v1', JSON.stringify(loggedProfile));
+      syncUserToFirestore(outcome.username, '', data.fullName || fullName, '', data.className || className);
       showToast(`🔓 ${authMode === 'login' ? 'Logged in' : 'Account created'} successfully! Redirecting...`);
       setTimeout(() => { window.location.replace('index.html?tab=daily'); }, 600);
     } catch (err) {
-      showToast('⚠️ Network error communicating with server.');
+      const netOutcome = classifyAuthOutcome({ error: err });
+      showToast(`⚠️ ${netOutcome.message}`);
     } finally {
       submitBtn.disabled = false;
       submitBtn.classList.remove('opacity-70');
@@ -988,7 +1054,7 @@
       // 2. Fetch public client configuration from server (GOOGLE_CLIENT_ID required)
       let clientId = '';
       try {
-        const res = await fetch(`${API_BASE}/api/config`);
+        const res = await fetchWithAuthTimeout(`${API_BASE}/api/config`);
         if (res.ok) {
           const config = await res.json().catch(() => ({}));
           if (config && config.googleClientId) clientId = config.googleClientId;
@@ -1037,64 +1103,29 @@
     }
     showToast('🔄 Signing in with Google...');
 
-    let userEmail = '';
-    let userName = '';
     try {
-      const parts = authPayload.credential.split('.');
-      if (parts.length === 3) {
-        const base64Url = parts[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-          return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-        }).join(''));
-        const payloadObj = JSON.parse(jsonPayload);
-        userEmail = payloadObj.email || '';
-        userName = payloadObj.name || payloadObj.given_name || '';
-      }
-    } catch (e) {
-      try {
-        const parts = authPayload.credential.split('.');
-        const payloadObj = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-        userEmail = payloadObj.email || '';
-        userName = payloadObj.name || payloadObj.given_name || '';
-      } catch (e2) {}
-    }
-
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/google`, {
+      const res = await fetchWithAuthTimeout(`${API_BASE}/api/auth/google`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ credential: authPayload.credential })
       });
-      const data = await res.json();
-      if (data.success && data.token) {
-        localStorage.setItem('habbittracker_token', data.token);
-        localStorage.setItem('currentUser', data.username);
-        localStorage.setItem('habbittracker_user', data.username);
-        showToast(`🎉 Welcome, ${data.username}! Redirecting...`);
+      const data = await res.json().catch(() => ({}));
+      const outcome = classifyAuthOutcome({ ok: res.ok && data.success !== false, status: res.status, data });
+      if (outcome.ok) {
+        localStorage.setItem('habbittracker_token', outcome.token);
+        localStorage.setItem('currentUser', outcome.username);
+        localStorage.setItem('habbittracker_user', outcome.username);
+        showToast(`🎉 Welcome, ${outcome.username}! Redirecting...`);
         setTimeout(() => {
           window.location.replace('index.html?tab=daily');
         }, 600);
         return;
-      } else {
-        showToast(`❌ ${data.error || 'Google authentication failed.'}`);
-        return;
       }
+      showToast(`❌ ${outcome.message}`);
     } catch (err) {
-      console.warn('Server connection failed during Google auth, attempting local-first offline fallback:', err);
-      if (userEmail) {
-        const localUsername = userEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user';
-        const offlineToken = 'offline_token_' + btoa(userEmail).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) + '_' + Date.now();
-        localStorage.setItem('habbittracker_token', offlineToken);
-        localStorage.setItem('currentUser', localUsername);
-        localStorage.setItem('habbittracker_user', localUsername);
-        showToast(`🎉 Welcome, ${userName || localUsername}! (Offline Session)`);
-        setTimeout(() => {
-          window.location.replace('index.html?tab=daily');
-        }, 600);
-        return;
-      }
-      showToast('⚠️ Could not connect to authentication server. Please check your internet connection.');
+      console.warn('Google auth network failure:', err);
+      const netOutcome = classifyAuthOutcome({ error: err });
+      showToast(`⚠️ ${netOutcome.message}`);
     }
   }
 
@@ -1108,54 +1139,11 @@
 
   // Android Native Bridge callback
   window.onAndroidGoogleSignInSuccess = async function(tokenOrEmail, name, idToken) {
-    showToast('🔄 Syncing Android Google account...');
-    const localUsername = (tokenOrEmail && tokenOrEmail.includes('@'))
-      ? (tokenOrEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 12) || 'google_user')
-      : 'google_user';
-
-    const fallbackOfflineSession = () => {
-      localStorage.setItem('habbittracker_token', 'android_offline_' + Date.now());
-      localStorage.setItem('currentUser', localUsername);
-      localStorage.setItem('habbittracker_user', localUsername);
-      showToast(`🎉 Welcome, ${name || localUsername}! (Offline Account)`);
-      setTimeout(() => {
-        window.location.replace('index.html?tab=daily');
-      }, 600);
-    };
-
-    try {
-      if (!idToken) {
-        console.warn('Android Google sign-in missing cryptographic idToken, falling back to offline session.');
-        fallbackOfflineSession();
-        return;
-      }
-      const bodyPayload = { credential: idToken };
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(`${API_BASE}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyPayload),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && data.token) {
-        localStorage.setItem('habbittracker_token', data.token);
-        localStorage.setItem('currentUser', data.username);
-        localStorage.setItem('habbittracker_user', data.username);
-        showToast(`🎉 Welcome, ${data.username}!`);
-        setTimeout(() => {
-          window.location.replace('index.html?tab=daily');
-        }, 600);
-      } else {
-        console.warn('Backend rejected Google token or failed, activating offline session:', data.error);
-        fallbackOfflineSession();
-      }
-    } catch (err) {
-      console.warn('Android Google sync server error, fallback to offline:', err);
-      fallbackOfflineSession();
+    if (!idToken || typeof idToken !== 'string') {
+      showToast('❌ Google sign-in did not return a verified ID token. Please try again.');
+      return;
     }
+    await sendVerifiedGoogleAuth({ credential: idToken });
   };
 
   // Phone authentication and Firestore support remain active.
