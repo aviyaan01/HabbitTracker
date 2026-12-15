@@ -16,7 +16,7 @@ This repository contains the complete unified codebase, technical specifications
 - **Social Accountability:** Mutual friends, real-time emoji nudges (`🔥`, `👏`, `💪`), friendly leaderboards, and quick-access History next to Friends.
 - **Privacy & 30-Day Account Recovery:** Secure soft deletion with a 30-day recovery window (`DELETE /api/user/account` & `POST /api/user/restore`), with automatic session invalidation upon restoration or password changes.
 - **Robust Async Runtime & CSP Readiness:** Express 4 async route wrapping (`asyncHandler`), runtime rejection guards, parallelized database reads (`Promise.all`), and declarative event delegation (`data-action`) in preparation for strict CSP headers.
-- **Comprehensive Quality:** 109 automated security & logic unit tests, 8 Cloud Firestore store emulator integration tests, and 15 Firestore security rules tests with 100% pass rate.
+- **Comprehensive Quality:** 214 automated tests with 100% pass rate — 182 unit/security/flow/client-logic tests (`npm test`), 14 Cloud Firestore store emulator integration tests (`npm run test:store`), and 18 Firestore security rules tests (`npm run test:rules`).
 
 ---
 
@@ -38,10 +38,11 @@ HabbitTracker/                      # Single Unified Repository
 ├── admin.html                      # Administration and metrics portal
 ├── manifest.json                   # Web App Manifest for installation
 ├── sw.js                           # Service Worker for offline asset caching
-├── server.js                       # Express.js REST API server with SQLite / Firestore adapters
-├── package.json                    # Backend dependencies & test scripts ("npm test", "npm start")
-├── test/                           # Automated test suite (security, flow, audit tests)
-├── docs/                           # Complete technical specification documents
+├── server.js                       # Express.js REST API server (Cloud Firestore + local db.json fallback)
+├── src/                            # Backend modules (database.js, logger.js, reserved-usernames.js)
+├── package.json                    # Backend dependencies & scripts ("npm test", "npm run test:rules", "npm run test:store")
+├── test/                           # Automated test suites (security, app-flow, client-logic, firestore-rules, firestore-store)
+├── docs/                           # Complete technical specification documents & ADRs (docs/decisions/)
 │   ├── 1_PRD_Product_Requirements_Document.md
 │   ├── 2_TRD_Technical_Requirements_Document.md
 │   ├── 3_App_Document_Flow.md
@@ -83,25 +84,24 @@ HabbitTracker/                      # Single Unified Repository
   - Auto-adjusting fluid layout engineered for mobile screens, iPhones, tablets, and BlueStacks emulators without clipping.
 
 ### 2. Authentication & Security Layer (`login.html` & `server.js`)
-- **Google OAuth:** Integrated via Firebase Auth (`signInWithPopup` / Google Identity).
+- **Google Sign-In:** Verified via Google Identity Services ID tokens (and Android Credential Manager) with audience & `email_verified` enforcement.
 - **Phone Number Authentication:** OTP verification via Firebase Phone Auth with reCAPTCHA.
-- **Standard Username/Password:** Client-side validation with secure server-side bcrypt-style password hashing.
+- **Standard Username/Password:** Async bcrypt (cost 12) hashing, per-account persistent login throttling, and timing equalization.
 - **Account Soft Deletion & Recovery:** 30-day grace period allowing full restoration before permanent purge.
-- **Protection:** Helmet headers, CSRF defense, Winston structured audit logging, and in-memory rate limiters.
+- **Protection:** Helmet CSP headers (zero inline event handlers), strict CORS, structured JSON logging (`src/logger.js`), per-IP burst limiters, and persistent AI quotas & webhook idempotency.
 
-### 3. Backend & Cloud Integration (`server.js`)
-- Express.js REST API with modular database adapter (Cloud Firestore or local SQLite/JSON).
-- `/api/auth/register`, `/api/auth/login`, `/api/auth/google`, `/api/auth/logout`.
-- `/api/user/profile` (GET & PUT) with flexible Zod schema validation.
+### 3. Backend & Cloud Integration (`server.js` & `src/database.js`)
+- Express.js REST API with unified database adapter (Google Cloud Firestore in production; local `data/db.json` fallback for development only).
+- `/api/auth/register`, `/api/auth/login`, `/api/auth/google`, `/api/auth/logout`, `/api/auth/sync-offline-account`.
+- `/api/user/profile` (GET & PUT, atomic username rename) with Zod schema validation.
 - `/api/user/account` (DELETE) and `/api/user/restore` (POST).
-- `/api/friends`, `/api/friends/request`, `/api/friends/nudge`.
-- `/api/sync` for multi-device habit data replication.
+- `/api/friends`, `/api/friends/add`, `/api/friends/accept`, `/api/friends/reject`, `/api/friends/cancel`, `/api/friends/remove`, `/api/friends/nudge`.
+- `/api/sync`, `/api/backup` (GET & POST with 900 KB Firestore size guard), `/api/ai/coach`, and paginated `/api/admin/stats`.
 
 ### 4. Native Android Application (`app/`)
-- Native Android app written in Kotlin using Android SDK and WebView.
-- Local asset streaming from `file:///android_asset/index.html`.
-- Gradle build task (`syncWebAssets`) automatically copies root web assets into the Android APK assets directory during build.
-- Pre-compiled debug APK available at `HabbitTracker-Update.apk`.
+- Native Android app written in Kotlin using Android SDK, Credential Manager, and hardened WebView.
+- Local asset serving via AndroidX `WebViewAssetLoader` (`https://appassets.androidplatform.net/assets/index.html`) with strict host allowlisting.
+- Sync script (`npm run sync:android`) and verification (`npm run check:sync`) keep root web assets and `app/src/main/assets/` byte-identical.
 
 ---
 
@@ -121,8 +121,11 @@ HabbitTracker/                      # Single Unified Repository
 3. Run Automated Tests:
    ```bash
    npm test
+   npm run test:rules
+   npm run test:store
+   npm run check:sync
    ```
-   All 74 test suites will execute and validate security, auth, and flow logic.
+   `npm test` runs 182 tests across 32 suites (`test/security.test.js`, `test/app-flow.test.js`, `test/client-logic.test.js`). `npm run test:rules` (18 tests) and `npm run test:store` (14 tests) validate Firestore security rules and production persistence against the Firebase Firestore Emulator (requires Java 17+).
 
 ### Android Application
 1. Open the project root in **Android Studio**.
@@ -139,13 +142,13 @@ HabbitTracker/                      # Single Unified Repository
 
 ## 📚 Complete Technical Documentation Suite
 
-Detailed architectural documents are maintained in the [`docs/`](file:///docs/) directory:
-- [**1_PRD_Product_Requirements_Document.md**](file:///docs/1_PRD_Product_Requirements_Document.md): Product goals, personas, and feature specifications.
-- [**2_TRD_Technical_Requirements_Document.md**](file:///docs/2_TRD_Technical_Requirements_Document.md): Engineering stack, system design, and benchmarks.
-- [**3_App_Document_Flow.md**](file:///docs/3_App_Document_Flow.md): Screen-by-screen navigation and interaction state flows.
-- [**4_UIUX_Design_Brief.md**](file:///docs/4_UIUX_Design_Brief.md): Design tokens, typography, and theme guidelines.
-- [**5_Backend_Schema_Document.md**](file:///docs/5_Backend_Schema_Document.md): Database schemas and REST API endpoint contracts.
-- [**6_Implementation_Plan.md**](file:///docs/6_Implementation_Plan.md): Milestone roadmap, testing, and deployment guide.
-- [**7_Personal_Data_Flow_Audit.md**](file:///docs/7_Personal_Data_Flow_Audit.md): User data privacy, storage isolation, and audit notes.
-- [**SECURITY.md**](file:///SECURITY.md): Comprehensive security guidelines, threat modeling, and audit logs.
-- [**PROJECT_SUMMARY.md**](file:///PROJECT_SUMMARY.md): Complete project overview and changelog in Bengali.
+Detailed architectural documents are maintained in the [`docs/`](docs/) directory:
+- [**1_PRD_Product_Requirements_Document.md**](docs/1_PRD_Product_Requirements_Document.md): Product goals, personas, and feature specifications.
+- [**2_TRD_Technical_Requirements_Document.md**](docs/2_TRD_Technical_Requirements_Document.md): Engineering stack, system design, and benchmarks.
+- [**3_App_Document_Flow.md**](docs/3_App_Document_Flow.md): Screen-by-screen navigation and interaction state flows.
+- [**4_UIUX_Design_Brief.md**](docs/4_UIUX_Design_Brief.md): Design tokens, typography, and theme guidelines.
+- [**5_Backend_Schema_Document.md**](docs/5_Backend_Schema_Document.md): Database schemas and REST API endpoint contracts.
+- [**6_Implementation_Plan.md**](docs/6_Implementation_Plan.md): Milestone roadmap, testing, and deployment guide.
+- [**7_Personal_Data_Flow_Audit.md**](docs/7_Personal_Data_Flow_Audit.md): User data privacy, storage isolation, and audit notes.
+- [**SECURITY.md**](SECURITY.md): Comprehensive security guidelines, threat modeling, and audit logs.
+- [**PROJECT_SUMMARY.md**](PROJECT_SUMMARY.md): Complete project overview and changelog in Bengali.
