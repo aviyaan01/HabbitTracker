@@ -28,37 +28,8 @@ function extractSafeFirebaseUid(obj, fallbackUsername = '') {
   return str;
 }
 
-// NOTE: Must be kept in sync with firestore.rules isReservedUsername() and server.js SYSTEM_ACCOUNTS
-const SYSTEM_ACCOUNTS = new Set([
-  'system',
-  'admin',
-  'administrator',
-  'support',
-  'root',
-  'habbittracker',
-  'help',
-  'api',
-  'official',
-  'null',
-  'undefined',
-  'anonymous',
-  'habit_coach',
-  'alex_runner',
-  'sarah_zen',
-  'david_focus',
-  'emma_reader',
-  'habbittracker_team'
-]);
-
-function isSystemAccount(username, userObj = null) {
-  if (!username) return false;
-  const lower = String(username).toLowerCase().trim();
-  if (SYSTEM_ACCOUNTS.has(lower)) return true;
-  if (userObj && (userObj.isSystemAccount || userObj.role === 'system')) return true;
-  return false;
-}
-
-const isReservedUsername = isSystemAccount;
+// NOTE: Centralized in src/reserved-usernames.js (kept in sync with firestore.rules isReservedUsername())
+const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername } = require('./reserved-usernames');
 
 class DatabaseAdapter {
   constructor() {

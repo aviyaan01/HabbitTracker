@@ -3008,6 +3008,88 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.strictEqual(dataVer.users.some(u => u.username === verifiedUser), true, 'Verified email must match exact-email search');
     });
   });
+
+  // =================================================================
+  // RESERVED USERNAME REGISTRATION & RULES PARITY TESTS
+  // =================================================================
+  describe('Step 23: Reserved Username Blocking, Password Length Parity & Firestore Rules Sync', () => {
+    const { RESERVED_USERNAMES, SYSTEM_ACCOUNTS } = require('../src/reserved-usernames');
+
+    test('1. POST /api/auth/register rejects every reserved username with 400 and generic message', async () => {
+      for (const reserved of RESERVED_USERNAMES) {
+        app._resetAllRateLimits();
+        const res = await fetch(`${baseUrl}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: reserved,
+            fullName: 'Test User',
+            className: 'Test',
+            password: 'ValidPassword123!'
+          })
+        });
+        assert.strictEqual(res.status, 400, `Expected 400 for reserved username "${reserved}", got ${res.status}`);
+        const data = await res.json();
+        assert.strictEqual(data.code, 'RESERVED_USERNAME');
+        assert.ok(!data.token, 'Must never issue a session token for reserved username');
+        assert.ok(!data.error.includes('habbittracker_team'), 'Error message must not enumerate reserved names');
+      }
+    });
+
+    test('2. GET /api/auth/check-username returns available:false and reason:"reserved" for reserved names', async () => {
+      for (const reserved of ['support', 'official', 'habbittracker_team', 'admin']) {
+        app._resetAllRateLimits();
+        const res = await fetch(`${baseUrl}/api/auth/check-username?username=${encodeURIComponent(reserved)}`);
+        assert.strictEqual(res.status, 200);
+        const data = await res.json();
+        assert.strictEqual(data.available, false);
+        assert.strictEqual(data.reason, 'reserved');
+      }
+    });
+
+    test('3. POST /api/auth/sync-offline-account blocks reserved names and enforces 6-char password minimum', async () => {
+      app._resetAllRateLimits();
+      const reservedRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'support',
+          password: 'ValidPassword123!'
+        })
+      });
+      assert.strictEqual(reservedRes.status, 401);
+      const reservedData = await reservedRes.json();
+      assert.strictEqual(reservedData.code, 'SYSTEM_ACCOUNT_LOCKED');
+
+      const shortPassUser = `shortpw_${Date.now().toString(36).slice(-5)}`;
+      const shortRes = await fetch(`${baseUrl}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: shortPassUser,
+          password: '12345'
+        })
+      });
+      assert.strictEqual(shortRes.status, 401, 'New account with 5-char password must be rejected');
+      const shortData = await shortRes.json();
+      assert.match(shortData.error, /at least 6 characters/i);
+    });
+
+    test('4. src/reserved-usernames.js matches firestore.rules isReservedUsername() identically', () => {
+      const rulesText = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
+      const fnMatch = rulesText.match(/function\s+isReservedUsername\s*\([^)]*\)\s*\{[\s\S]*?let\s+reserved\s*=\s*\[([\s\S]*?)\];/);
+      assert.ok(fnMatch, 'Could not locate isReservedUsername() reserved array in firestore.rules');
+
+      const rulesNames = [...fnMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1].toLowerCase()).sort();
+      const moduleNames = Array.from(SYSTEM_ACCOUNTS).map(n => n.toLowerCase()).sort();
+
+      assert.deepStrictEqual(
+        moduleNames,
+        rulesNames,
+        'src/reserved-usernames.js SYSTEM_ACCOUNTS and firestore.rules isReservedUsername() must stay identical'
+      );
+    });
+  });
 });
 
 

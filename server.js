@@ -758,38 +758,11 @@ function aiCoachRateLimiter(req, res, next) {
 // Whitelist of valid nudge emojis (strictly blocks content injection or bloated payloads)
 const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '🌟', '🚀'];
 
-// NOTE: Must be kept in sync with firestore.rules isReservedUsername()
-// System and reserved accounts that cannot be registered, logged into, or hijacked
-const SYSTEM_ACCOUNTS = new Set([
-  'system',
-  'admin',
-  'administrator',
-  'support',
-  'root',
-  'habbittracker',
-  'help',
-  'api',
-  'official',
-  'null',
-  'undefined',
-  'anonymous',
-  'habit_coach',
-  'alex_runner',
-  'sarah_zen',
-  'david_focus',
-  'emma_reader',
-  'habbittracker_team'
-]);
+// NOTE: Centralized in src/reserved-usernames.js (kept in sync with firestore.rules isReservedUsername())
+const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername } = require('./src/reserved-usernames');
 
-function isSystemAccount(username, userObj = null) {
-  if (!username) return false;
-  const lower = String(username).toLowerCase().trim();
-  if (SYSTEM_ACCOUNTS.has(lower)) return true;
-  if (userObj && (userObj.isSystemAccount || userObj.role === 'system')) return true;
-  return false;
-}
-
-const isReservedUsername = isSystemAccount;
+// Unified minimum password length across register, profile update, restore, and sync-offline-account
+const MIN_PASSWORD_LENGTH = 6;
 
 // =============================================
 // INPUT VALIDATION ENGINE (Zod)
@@ -849,7 +822,7 @@ const RegisterInputSchema = z.object({
   username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Username must be 3-20 lowercase letters, numbers, or underscores.'),
   fullName: z.string().trim().min(2, 'Full name must be 2-60 characters.').max(60, 'Full name must be 2-60 characters.'),
   className: z.string().trim().min(1, 'Class must be 1-30 characters.').max(30, 'Class must be 1-30 characters.'),
-  password: z.string().trim().min(6, 'Password must be at least 6 characters long.').max(128)
+  password: z.string().trim().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
 });
 
 const LoginInputSchema = z.object({
@@ -866,7 +839,7 @@ const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
 
 const RestoreInputSchema = z.object({
   username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Enter a valid username.'),
-  password: z.string().min(1, 'Password is required').max(128)
+  password: z.string().trim().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
 });
 
 const ProfileUpdateInputSchema = z.object({
@@ -877,7 +850,7 @@ const ProfileUpdateInputSchema = z.object({
   bloodGroup: z.string().trim().max(20).optional().or(z.literal('')),
   photo: SafePhotoSchema.optional().or(z.literal('')),
   currentPassword: z.string().optional().or(z.literal('')),
-  newPassword: z.string().min(6).max(128).optional().or(z.literal(''))
+  newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(128).optional().or(z.literal(''))
 }).passthrough();
 
 const SyncInputSchema = z.object({
@@ -957,6 +930,13 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
   const { username, fullName, className, password } = req.body;
   const normalizedUser = username;
 
+  if (isSystemAccount(normalizedUser)) {
+    return res.status(400).json({
+      error: 'This username is not available. Please choose another one.',
+      code: 'RESERVED_USERNAME'
+    });
+  }
+
   // Include soft-deleted accounts so their usernames remain reserved during recovery.
   const existingUser = await dbAdapter.getUser(normalizedUser, { includeDeleted: true });
   if (existingUser) {
@@ -994,6 +974,9 @@ app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
   if (!username) return res.status(400).json({ available: false, error: 'Username query parameter is required.' });
   if (!/^[a-z0-9_]{3,20}$/.test(username)) {
     return res.json({ available: false, reason: 'invalid_format', error: 'Username must be 3-20 lowercase letters, numbers, or underscores.' });
+  }
+  if (isSystemAccount(username)) {
+    return res.json({ available: false, username, reason: 'reserved', error: 'This username is not available. Please choose another one.' });
   }
   const user = await dbAdapter.getUser(username, { includeDeleted: true });
   if (user) {
@@ -1498,7 +1481,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
 
     let passwordChanged = false;
     // 7. Handle Password Update (Only when non-empty password is submitted)
-    if (newPassword && typeof newPassword === 'string' && newPassword.trim().length >= 6) {
+    if (newPassword && typeof newPassword === 'string' && newPassword.trim().length >= MIN_PASSWORD_LENGTH) {
       if (user.password) {
         if (!currentPassword || !verifyPassword(currentPassword.trim(), user.password)) {
           return res.status(400).json({ error: 'Current password does not match!' });
@@ -1910,10 +1893,10 @@ async function verifySyncIdentityProof(req, existingUser) {
       }
       return { verified: false, error: 'Incorrect account password.' };
     } else {
-      if (password.trim().length >= 4) {
+      if (password.trim().length >= MIN_PASSWORD_LENGTH) {
         return { verified: true, method: 'password' };
       }
-      return { verified: false, error: 'Password must be at least 4 characters long.' };
+      return { verified: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.` };
     }
   }
 
