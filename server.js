@@ -274,7 +274,8 @@ app.use(helmet({
       imgSrc: ["'self'", "data:", "blob:", "https:"],
       connectSrc: [
         "'self'",                               // Same-origin backend API
-        "https://habbittracker-1.onrender.com", // Production Render API origin (for Android WebView)
+        "https://habbittracker-2.onrender.com", // Production Render API origin (for Android WebView)
+        "https://habbittracker-1.onrender.com", // Legacy Render API origin
         "https://appassets.androidplatform.net",// Android WebViewAssetLoader local assets origin
         "https://firestore.googleapis.com",     // Cloud Firestore real-time listeners (WebChannel/long-polling)
         "https://identitytoolkit.googleapis.com",// Firebase Auth & Phone OTP verification
@@ -308,6 +309,7 @@ const envAllowedList = rawCorsOrigin
 
 // Explicit allowed origins set (never contains '*')
 const allowedOriginsSet = new Set([
+  'https://habbittracker-2.onrender.com',
   'https://habbittracker-1.onrender.com',
   'https://appassets.androidplatform.net',
   ...envAllowedList

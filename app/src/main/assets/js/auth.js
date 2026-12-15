@@ -1,9 +1,9 @@
 function getApiBase() {
     if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
-    if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-1.onrender.com';
+    if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-2.onrender.com';
     if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
     if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-      return 'https://habbittracker-1.onrender.com';
+      return window.location.origin || 'https://habbittracker-2.onrender.com';
     }
     return 'http://localhost:3000';
   }
@@ -592,14 +592,24 @@ function getApiBase() {
     try {
       // 2. Fetch public client configuration from server (GOOGLE_CLIENT_ID required)
       let clientId = '';
+      let configFetchError = false;
       try {
         const res = await fetchWithAuthTimeout(`${API_BASE}/api/config`);
         if (res.ok) {
           const config = await res.json().catch(() => ({}));
           if (config && config.googleClientId) clientId = config.googleClientId;
+        } else {
+          configFetchError = true;
+          console.warn('Server /api/config returned HTTP', res.status);
         }
       } catch (cfgErr) {
+        configFetchError = true;
         console.warn('Could not fetch server config:', cfgErr);
+      }
+
+      if (configFetchError) {
+        showToast('⚠️ Could not reach the server to load Google Sign-In. Please check your connection or open the official app URL.');
+        return;
       }
 
       if (!clientId) {

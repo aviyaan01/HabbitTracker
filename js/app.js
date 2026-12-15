@@ -167,13 +167,12 @@
           // Priority 1: Runtime override via __ENV__ (inject at build time)
           if (window.__ENV__ && window.__ENV__.API_BASE) return window.__ENV__.API_BASE;
           // Priority 2: Android APK (file:// protocol or appassets.androidplatform.net) → always use Render production server
-          if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-1.onrender.com';
+          if (window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net') return 'https://habbittracker-2.onrender.com';
           // Priority 3: Android Emulator loopback (development only)
           if (window.location.hostname === '10.0.2.2') return 'http://10.0.2.2:3000';
-          // Priority 4: Vercel/production web deploy → call Render backend
-          // The frontend (Vercel) and backend (Render) are separate services
+          // Priority 4: Production web deploy → use same-origin backend (avoids cross-origin mismatches across Render services)
           if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-            return 'https://habbittracker-1.onrender.com';
+            return window.location.origin || 'https://habbittracker-2.onrender.com';
           }
           // Priority 5: Local development fallback
           return 'http://localhost:3000';

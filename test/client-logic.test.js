@@ -378,7 +378,15 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
         localStorage: { getItem: (k) => (k === 'habbittracker_api_base' ? 'https://evil.example' : null) }
       };
       vm.runInNewContext(`${fnSrc}; this.result = getApiBase();`, ctx1);
-      assert.strictEqual(ctx1.result, 'https://habbittracker-1.onrender.com', `${name}: must ignore localStorage API_BASE override`);
+      assert.strictEqual(ctx1.result, 'https://habbittracker-2.onrender.com', `${name}: must ignore localStorage API_BASE override`);
+
+      // Case 1b: Web deployment uses same-origin (e.g. habbittracker-2.onrender.com)
+      const ctxOrigin = {
+        window: { location: { protocol: 'https:', hostname: 'habbittracker-2.onrender.com', origin: 'https://habbittracker-2.onrender.com' } },
+        localStorage: { getItem: () => null }
+      };
+      vm.runInNewContext(`${fnSrc}; this.result = getApiBase();`, ctxOrigin);
+      assert.strictEqual(ctxOrigin.result, 'https://habbittracker-2.onrender.com', `${name}: web deployment must use same-origin`);
 
       // Case 2: window.__ENV__.API_BASE is explicitly set
       const ctx2 = {

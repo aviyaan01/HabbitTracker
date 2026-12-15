@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private val ALLOWED_WEBVIEW_HOSTS = setOf(
             "appassets.androidplatform.net",
+            "habbittracker-2.onrender.com",
             "habbittracker-1.onrender.com"
         )
     }
