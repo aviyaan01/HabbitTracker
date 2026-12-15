@@ -72,7 +72,20 @@ android {
 tasks.register<Copy>("syncWebAssets") {
     description = "Automatically sync web files into Android assets before build"
     from(rootDir) {
-        include("index.html", "login.html", "sw.js", "manifest.json", "icon-192.png", "icon-512.png")
+        include(
+            "index.html",
+            "login.html",
+            "sw.js",
+            "manifest.json",
+            "icon-192.png",
+            "icon-512.png",
+            "css/app.css",
+            "css/login.css",
+            "js/auth-guard.js",
+            "js/app.js",
+            "js/login-guard.js",
+            "js/auth.js"
+        )
     }
     into(file("src/main/assets"))
 }

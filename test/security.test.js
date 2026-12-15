@@ -3600,7 +3600,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       const origThreshold = process.env.LOGIN_LOCKOUT_THRESHOLD;
       const origBaseMs = process.env.LOGIN_LOCKOUT_BASE_MS;
       process.env.LOGIN_LOCKOUT_THRESHOLD = '3';
-      process.env.LOGIN_LOCKOUT_BASE_MS = '120';
+      process.env.LOGIN_LOCKOUT_BASE_MS = '600';
 
       const sfx = Date.now().toString(36).slice(-5);
       const u = `locku_${sfx}`;
@@ -3644,7 +3644,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         assert.ok(Number(lockedRes.headers.get('retry-after')) >= 1);
 
         // Wait for short test lock to expire, then valid login succeeds and clears failure count
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 650));
         app._rateLimitBuckets.clear();
         const okRes = await fetch(`${baseUrl}/api/auth/login`, {
           method: 'POST',

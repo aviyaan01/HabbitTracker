@@ -3,14 +3,20 @@
 // Network-First with cache fallback
 // =============================================
 
-const CACHE_NAME = 'habbittracker-v12';
+const CACHE_NAME = 'habbittracker-v13';
 const ASSETS = [
   './',
   './index.html',
   './login.html',
   './manifest.json',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './css/app.css',
+  './css/login.css',
+  './js/auth-guard.js',
+  './js/app.js',
+  './js/login-guard.js',
+  './js/auth.js'
 ];
 
 /** Install: Pre-cache core assets & activate immediately */

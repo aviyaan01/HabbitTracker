@@ -388,7 +388,15 @@ const PUBLIC_STATIC_FILES = new Map([
   ['/sw.js', 'sw.js'],
   ['/manifest.json', 'manifest.json'],
   ['/icon-192.png', 'icon-192.png'],
-  ['/icon-512.png', 'icon-512.png']
+  ['/icon-512.png', 'icon-512.png'],
+  ['/css/app.css', 'css/app.css'],
+  ['/css/login.css', 'css/login.css'],
+  ['/css/admin.css', 'css/admin.css'],
+  ['/js/auth-guard.js', 'js/auth-guard.js'],
+  ['/js/app.js', 'js/app.js'],
+  ['/js/login-guard.js', 'js/login-guard.js'],
+  ['/js/auth.js', 'js/auth.js'],
+  ['/js/admin.js', 'js/admin.js']
 ]);
 
 for (const [routePath, filename] of PUBLIC_STATIC_FILES.entries()) {
@@ -396,6 +404,10 @@ for (const [routePath, filename] of PUBLIC_STATIC_FILES.entries()) {
     if (filename === 'sw.js') {
       res.type('application/javascript; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache');
+    } else if (filename.endsWith('.js')) {
+      res.type('application/javascript; charset=utf-8');
+    } else if (filename.endsWith('.css')) {
+      res.type('text/css; charset=utf-8');
     } else if (filename === 'manifest.json') {
       res.type('application/manifest+json; charset=utf-8');
     }

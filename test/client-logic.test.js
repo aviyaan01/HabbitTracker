@@ -276,8 +276,14 @@ describe('CSP Compliance: Zero Inline Event Handlers (ADR 0009)', () => {
   const filesToCheck = [
     'index.html',
     'login.html',
+    'admin.html',
+    'js/app.js',
+    'js/auth.js',
+    'js/admin.js',
     'app/src/main/assets/index.html',
-    'app/src/main/assets/login.html'
+    'app/src/main/assets/login.html',
+    'app/src/main/assets/js/app.js',
+    'app/src/main/assets/js/auth.js'
   ];
 
   for (const relPath of filesToCheck) {
@@ -302,6 +308,16 @@ describe('CSP Compliance: Zero Inline Event Handlers (ADR 0009)', () => {
   test('login.html authForm uses method="post" so credentials never leak in GET query string', () => {
     const loginHtml = fs.readFileSync(path.join(rootDir, 'login.html'), 'utf8');
     assert.match(loginHtml, /<form[^>]*id="authForm"[^>]*method="post"/i, 'authForm must declare method="post"');
+  });
+
+  test('index.html, login.html, and admin.html contain zero inline <script> blocks and zero cdn.tailwindcss.com references', () => {
+    for (const relPath of ['index.html', 'login.html', 'admin.html']) {
+      const content = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+      const inlineScriptRe = /<script(?![^>]*\bsrc=)[^>]*>/gi;
+      const matches = content.match(inlineScriptRe) || [];
+      assert.strictEqual(matches.length, 0, `${relPath} must contain zero inline <script> blocks, found: ${matches.join(', ')}`);
+      assert.strictEqual(/cdn\.tailwindcss\.com/i.test(content), false, `${relPath} must not load Tailwind CDN runtime`);
+    }
   });
 });
 
@@ -341,8 +357,8 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
     throw new Error(`Could not find matching closing brace for "${fnSignature}"`);
   }
 
-  const loginHtml = fs.readFileSync(path.join(rootDir, 'login.html'), 'utf8');
-  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const loginHtml = fs.readFileSync(path.join(rootDir, 'js', 'auth.js'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
 
   test('login.html and index.html contain zero offline_token_, android_offline_, or habbittracker_api_base references', () => {
     for (const [name, content] of [['login.html', loginHtml], ['index.html', indexHtml]]) {
