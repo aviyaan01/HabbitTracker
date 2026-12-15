@@ -7631,7 +7631,7 @@
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             };
 
-            await dbFirestore.collection('users').doc(currentUser.toLowerCase()).set(userDoc, { merge: true });
+            await dbFirestore.collection('users').doc(currentUser.toLowerCase()).update(userDoc);
           } catch (err) {
             console.warn('Firestore user sync note:', err);
           }
@@ -13035,54 +13035,21 @@
         }
 
         async function sendNudgeAction(friendUsername, emoji, friendUid) {
-          const hasValidUid = !!(friendUid && String(friendUid).trim() && String(friendUid).toLowerCase() !== (friendUsername || '').toLowerCase() && String(friendUid) !== 'null' && String(friendUid) !== 'undefined');
-          if (!hasValidUid) {
-            showToast("This friend hasn't opened the app yet", 'info');
-            return;
-          }
           const reactionEmoji = emoji || '🔥';
-          showToast(`You nudged @${friendUsername}! ${reactionEmoji}`);
-
-          // 1. Send via Firebase Cloud Firestore for instant real-time delivery
-          if (dbFirestore && currentUser) {
-            try {
-              const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
-              if (authUser && authUser.uid) {
-                let targetUid = friendUid;
-                if (!targetUid && Array.isArray(friendsList)) {
-                  const found = friendsList.find(f => (f.username || '').toLowerCase() === (friendUsername || '').toLowerCase());
-                  if (found && found.uid) targetUid = found.uid;
-                }
-                if (!targetUid) {
-                  try {
-                    const snap = await dbFirestore.collection('users').doc((friendUsername || '').toLowerCase()).get();
-                    if (snap.exists && snap.data().uid) targetUid = snap.data().uid;
-                  } catch (_) {}
-                }
-
-                if (targetUid && targetUid !== authUser.uid) {
-                  await dbFirestore.collection('nudges').add({
-                    from: authUser.uid,
-                    fromUsername: currentUser,
-                    to: (friendUsername || '').toLowerCase(),
-                    toUid: targetUid,
-                    emoji: reactionEmoji,
-                    timestamp: new Date().toISOString()
-                  });
-                }
-              }
-            } catch (fsErr) {
-              console.warn('Firestore nudge write note:', fsErr);
-            }
-          }
-
-          // 2. Also send via Backend API
           try {
-            await apiFetch('/api/friends/nudge', {
+            const res = await apiFetch('/api/friends/nudge', {
               method: 'POST',
               body: JSON.stringify({ friendUsername, emoji: reactionEmoji })
             });
-          } catch (err) {}
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.success) {
+              showToast(data.message || `You nudged @${friendUsername}! ${reactionEmoji}`);
+            } else {
+              showToast(data.error || 'Could not send nudge.', 'error');
+            }
+          } catch (err) {
+            showToast('Could not send nudge. Please check your connection.', 'error');
+          }
         }
 
         function renderFriendsPage() {

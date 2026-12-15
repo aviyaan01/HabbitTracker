@@ -1152,4 +1152,51 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     assert.strictEqual(statuses[0], 200, 'One concurrent Firestore rename must win');
     assert.ok(statuses[1] === 400 || statuses[1] === 409, `Second concurrent Firestore rename must fail with 400/409, got ${statuses[1]}`);
   });
+
+  // =========================================================================
+  // TEST 11: Server-Side Nudge Creation via POST /api/friends/nudge
+  // =========================================================================
+  test('11. Firestore: POST /api/friends/nudge writes nudge doc server-side with whitelisted emoji and friendship check', async () => {
+    app._resetAllRateLimits();
+    const sfx = Date.now().toString(36).slice(-5);
+    const sender = `nsnd_${sfx}`;
+    const recip = `nrcp_${sfx}`;
+    const stranger = `nstr_${sfx}`;
+    const pass = 'NudgeStorePass123!';
+
+    const rS = await makeRequest('POST', '/api/auth/register', { username: sender, fullName: 'Nudge Sender', className: 'N', password: pass });
+    const rR = await makeRequest('POST', '/api/auth/register', { username: recip, fullName: 'Nudge Recip', className: 'N', password: pass });
+    const rX = await makeRequest('POST', '/api/auth/register', { username: stranger, fullName: 'Stranger', className: 'N', password: pass });
+
+    // Assign Firebase UID to recipient
+    const recipUid = `uid_${recip}`;
+    await db.firestore.collection('users').doc(recip).update({ uid: recipUid, firebaseUid: recipUid });
+
+    // Non-friend nudge must be rejected with 403
+    const deniedRes = await makeRequest('POST', '/api/friends/nudge', {
+      friendUsername: recip, emoji: '⚡'
+    }, { Authorization: `Bearer ${rX.data.token}` });
+    assert.strictEqual(deniedRes.statusCode, 403);
+
+    // Establish friendship between sender and recip
+    await makeRequest('POST', '/api/friends/add', { friendUsername: recip }, { Authorization: `Bearer ${rS.data.token}` });
+    await makeRequest('POST', '/api/friends/accept', { friendUsername: sender }, { Authorization: `Bearer ${rR.data.token}` });
+
+    // Send nudge with disallowed emoji -> sanitized to default 🔥 and written to Firestore /nudges
+    const okRes = await makeRequest('POST', '/api/friends/nudge', {
+      friendUsername: recip, emoji: 'BAD_EMOJI'
+    }, { Authorization: `Bearer ${rS.data.token}` });
+    assert.strictEqual(okRes.statusCode, 200);
+    assert.strictEqual(okRes.data.queued, false);
+    assert.strictEqual(okRes.data.toUid, recipUid);
+    assert.strictEqual(okRes.data.emoji, '🔥');
+    assert.ok(okRes.data.nudgeId, 'Server must return created Firestore nudgeId');
+
+    const nudgeSnap = await db.firestore.collection('nudges').doc(okRes.data.nudgeId).get();
+    assert.strictEqual(nudgeSnap.exists, true, 'Nudge document must exist in Firestore');
+    assert.strictEqual(nudgeSnap.data().toUid, recipUid);
+    assert.strictEqual(nudgeSnap.data().to, recip);
+    assert.strictEqual(nudgeSnap.data().from, sender);
+    assert.strictEqual(nudgeSnap.data().emoji, '🔥');
+  });
 });

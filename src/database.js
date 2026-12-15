@@ -1483,6 +1483,34 @@ class DatabaseAdapter {
     return currentUser.friends.some(f => f.toLowerCase() === target);
   }
 
+  async createNudge({ from, fromUsername, to, toUid, emoji, timestamp }) {
+    const recipientKey = String(to || '').toLowerCase().trim();
+    if (!recipientKey || !toUid) return null;
+
+    const payload = {
+      from: String(from || fromUsername || 'friend'),
+      fromUsername: String(fromUsername || from || 'friend'),
+      to: recipientKey,
+      toUid: String(toUid),
+      emoji: String(emoji || '🔥'),
+      timestamp: timestamp || new Date().toISOString()
+    };
+
+    if (this.mode === 'firestore') {
+      const ref = await this.firestore.collection('nudges').add(payload);
+      return { id: ref.id, ...payload };
+    }
+
+    if (!this.memoryCache.nudges) {
+      this.memoryCache.nudges = new Map();
+    }
+    const existing = this.memoryCache.nudges.get(recipientKey) || [];
+    const entry = { id: 'nudge_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), ...payload };
+    this.memoryCache.nudges.set(recipientKey, [...existing, entry]);
+    this.persistAsync();
+    return entry;
+  }
+
   async deliverPendingNudges(username, uid) {
     if (!username || !uid) return 0;
     const key = username.toLowerCase().trim();

@@ -70,17 +70,24 @@ describe('Firestore Security Rules Unit Tests', () => {
   // ----------------------------------------------------------------
   // 2. Cross-user isolation
   // ----------------------------------------------------------------
-  test("2. User cannot touch or read another user's document", async () => {
+  test("2. User cannot create arbitrary user docs (squatting) or touch/read another user's document", async () => {
     const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
     const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
 
-    // Alice creates her own doc
-    await assertSucceeds(
-      aliceDb.collection('users').doc('alice').set({
-        uid: 'alice_uid', username: 'alice', fullName: 'Alice Smith',
-        email: 'alice@example.com', bloodGroup: 'O+', photo: ''
+    // Direct client create (username squatting) must be strictly DENIED
+    await assertFails(
+      aliceDb.collection('users').doc('squatted_name').set({
+        uid: 'alice_uid', username: 'squatted_name', fullName: 'Squatter'
       })
     );
+
+    // Seed Alice's doc via Admin SDK (matches server-side registration)
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('alice').set({
+        uid: 'alice_uid', username: 'alice', fullName: 'Alice Smith',
+        email: 'alice@example.com', bloodGroup: 'O+', photo: ''
+      });
+    });
 
     await assertSucceeds(aliceDb.collection('users').doc('alice').get());
     await assertFails(bobDb.collection('users').doc('alice').get());
@@ -90,51 +97,44 @@ describe('Firestore Security Rules Unit Tests', () => {
   });
 
   // ----------------------------------------------------------------
-  // 3. Nudge spoofing
+  // 3. Direct client nudge creation strictly denied (server-only)
   // ----------------------------------------------------------------
-  test('3. Nudge spoofing and self-nudging must be denied', async () => {
+  test('3. Direct client nudge creation (spam, spoofing, self-nudge, or valid-looking) is strictly denied', async () => {
     const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
 
-    // Spoofed sender
     await assertFails(aliceDb.collection('nudges').doc('spoof').set({
-      from: 'bob_uid', to: 'charlie_uid', toUid: 'charlie_uid', emoji: '🔥'
+      from: 'bob_uid', to: 'charlie', toUid: 'charlie_uid', emoji: '🔥'
     }));
 
-    // Self-nudge via to
     await assertFails(aliceDb.collection('nudges').doc('self1').set({
-      from: 'alice_uid', to: 'alice_uid', toUid: 'someone_uid', emoji: '🔥'
+      from: 'alice_uid', to: 'alice', toUid: 'alice_uid', emoji: '🔥'
     }));
 
-    // Self-nudge via toUid
-    await assertFails(aliceDb.collection('nudges').doc('self2').set({
-      from: 'alice_uid', to: 'bob', toUid: 'alice_uid', emoji: '🔥'
-    }));
-
-    // Oversized emoji
-    await assertFails(aliceDb.collection('nudges').doc('bigemoji').set({
-      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: 'A'.repeat(50)
-    }));
-
-    // Valid nudge must succeed
-    await assertSucceeds(aliceDb.collection('nudges').doc('valid1').set({
+    await assertFails(aliceDb.collection('nudges').doc('valid_looking').set({
       from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: '⚡'
     }));
   });
 
   // ----------------------------------------------------------------
-  // 4. Recipient read isolation
+  // 4. Recipient read isolation (strictly via toUid)
   // ----------------------------------------------------------------
-  test('4. Intended recipient can read own nudge; other users are denied', async () => {
+  test('4. Intended recipient can read own server-created nudge via toUid; strangers and to-only docs are denied', async () => {
     const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
     const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
     const charlieDb = testEnv.authenticatedContext('charlie_uid').firestore();
 
-    await assertSucceeds(aliceDb.collection('nudges').doc('nudge_to_bob').set({
-      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: '🎉'
-    }));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('nudges').doc('nudge_to_bob').set({
+        from: 'alice', fromUsername: 'alice', to: 'bob', toUid: 'bob_uid', emoji: '🎉'
+      });
+      await ctx.firestore().collection('nudges').doc('nudge_legacy_to_only').set({
+        from: 'alice', to: 'bob_uid', emoji: '🎉'
+      });
+    });
 
     await assertSucceeds(bobDb.collection('nudges').doc('nudge_to_bob').get());
     await assertFails(charlieDb.collection('nudges').doc('nudge_to_bob').get());
+    await assertFails(bobDb.collection('nudges').doc('nudge_legacy_to_only').get());
     await assertFails(bobDb.collection('nudges').doc('nudge_to_bob').update({ emoji: '👏' }));
     await assertFails(aliceDb.collection('nudges').doc('nudge_to_bob').delete());
   });
@@ -143,14 +143,15 @@ describe('Firestore Security Rules Unit Tests', () => {
   // 5. Real listener query shape
   // ----------------------------------------------------------------
   test('5. Real Query Shape: where("toUid", "==", auth.uid) listener query succeeds for recipient; cross-user queries denied', async () => {
-    const aliceDb = testEnv.authenticatedContext('alice_uid').firestore();
     const bobDb = testEnv.authenticatedContext('bob_uid').firestore();
     const charlieDb = testEnv.authenticatedContext('charlie_uid').firestore();
     const unauthedDb = testEnv.unauthenticatedContext().firestore();
 
-    await assertSucceeds(aliceDb.collection('nudges').doc('q_test').set({
-      from: 'alice_uid', to: 'bob', toUid: 'bob_uid', emoji: '💪'
-    }));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('nudges').doc('q_test').set({
+        from: 'alice', fromUsername: 'alice', to: 'bob', toUid: 'bob_uid', emoji: '💪'
+      });
+    });
 
     await assertSucceeds(bobDb.collection('nudges').where('toUid', '==', 'bob_uid').get());
     await assertFails(charlieDb.collection('nudges').where('toUid', '==', 'bob_uid').get());
@@ -575,14 +576,14 @@ describe('Firestore Security Rules Unit Tests', () => {
   // 14. Nudges to soft-deleted user denied:
   //     Clients cannot create a nudge targeting a soft-deleted recipient.
   // ----------------------------------------------------------------
-  test('14. Nudges and messages to soft-deleted users are denied', async () => {
+  test('14. Soft-deleted recipient cannot read nudges; direct client nudge creation is denied', async () => {
     const senderUid = 'active_sender_uid';
     const activeUser = 'active_recipient';
     const activeUid = 'active_recipient_uid';
     const softDeletedUser = 'soft_deleted_recipient';
     const softDeletedUid = 'soft_deleted_recipient_uid';
 
-    // Seed active recipient and soft-deleted recipient
+    // Seed active recipient, soft-deleted recipient, and server-created nudges
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await ctx.firestore().collection('users').doc(activeUser).set({
         username: activeUser,
@@ -598,25 +599,26 @@ describe('Firestore Security Rules Unit Tests', () => {
         isDeleted: true,
         deleted_at: new Date().toISOString()
       });
+      await ctx.firestore().collection('nudges').doc('nudge_active').set({
+        from: 'sender', to: activeUser, toUid: activeUid, emoji: '🔥'
+      });
+      await ctx.firestore().collection('nudges').doc('nudge_deleted').set({
+        from: 'sender', to: softDeletedUser, toUid: softDeletedUid, emoji: '⚡'
+      });
     });
 
     const senderDb = testEnv.authenticatedContext(senderUid).firestore();
+    const activeDb = testEnv.authenticatedContext(activeUid).firestore();
+    const deletedDb = testEnv.authenticatedContext(softDeletedUid).firestore();
 
-    // 1. Nudge to active user succeeds
-    await assertSucceeds(senderDb.collection('nudges').doc('nudge_active').set({
-      from: senderUid,
-      to: activeUser,
-      toUid: activeUid,
-      emoji: '🔥'
+    // Direct client create is denied for both active and soft-deleted recipients
+    await assertFails(senderDb.collection('nudges').doc('client_new').set({
+      from: senderUid, to: activeUser, toUid: activeUid, emoji: '🔥'
     }));
 
-    // 2. Nudge to soft-deleted user is strictly DENIED
-    await assertFails(senderDb.collection('nudges').doc('nudge_deleted').set({
-      from: senderUid,
-      to: softDeletedUser,
-      toUid: softDeletedUid,
-      emoji: '⚡'
-    }));
+    // Active recipient can read own nudge; soft-deleted recipient is denied
+    await assertSucceeds(activeDb.collection('nudges').doc('nudge_active').get());
+    await assertFails(deletedDb.collection('nudges').doc('nudge_deleted').get());
   });
 
   // ----------------------------------------------------------------
@@ -683,8 +685,8 @@ describe('Firestore Security Rules Unit Tests', () => {
       );
     }
 
-    // 3. Normal, non-reserved username CAN still be created with matching uid
-    await assertSucceeds(
+    // 3. Even non-reserved arbitrary usernames CANNOT be created directly by clients (prevents squatting)
+    await assertFails(
       phoneDb.collection('users').doc('phone_valid_user').set({
         uid: phoneUid,
         username: 'phone_valid_user',
@@ -692,6 +694,26 @@ describe('Firestore Security Rules Unit Tests', () => {
         createdAt: new Date().toISOString()
       })
     );
+  });
+
+  // ----------------------------------------------------------------
+  // 18. Backups collection is strictly server-only (no direct client access)
+  // ----------------------------------------------------------------
+  test('18. Backups collection denies all direct client reads and writes', async () => {
+    const uid = 'backup_owner_uid';
+    const ownerDb = testEnv.authenticatedContext(uid).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('backups').doc('backup_owner').set({
+        uid,
+        username: 'backup_owner',
+        habits: ['Read'],
+        updatedAt: new Date().toISOString()
+      });
+    });
+
+    await assertFails(ownerDb.collection('backups').doc('backup_owner').get());
+    await assertFails(ownerDb.collection('backups').doc('backup_owner').set({ habits: ['Injected'] }));
   });
 
   // ----------------------------------------------------------------

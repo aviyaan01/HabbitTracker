@@ -2267,10 +2267,21 @@ async function handleNudge(req, res) {
       });
     }
 
+    const createdNudge = await dbAdapter.createNudge({
+      from: currentUsername,
+      fromUsername: currentUsername,
+      to: trimmedFriend.toLowerCase(),
+      toUid,
+      emoji: reactionEmoji,
+      timestamp: new Date().toISOString()
+    });
+
     res.json({
       success: true,
       queued: false,
       toUid,
+      emoji: reactionEmoji,
+      nudgeId: createdNudge ? createdNudge.id : null,
       message: `You nudged @${trimmedFriend}! ${reactionEmoji}`
     });
   } catch (err) {

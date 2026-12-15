@@ -1,5 +1,36 @@
 rules_version = '2';
 
+// ============================================================================
+// Assumed Data Model
+// ============================================================================
+//
+// Collection: users
+// Document ID: {userId} (lowercase username, 3-30 chars, non-reserved)
+// Created/deleted strictly server-side via Admin SDK.
+// Fields:
+//   - uid: string (required, immutable, Firebase Auth UID)
+//   - username: string (immutable on client)
+//   - fullName: string (optional, <= 80 chars, client-editable)
+//   - className: string (optional, <= 30 chars, client-editable)
+//   - photo: string (optional, <= 120000 chars, client-editable)
+//   - bloodGroup: string (optional, <= 10 chars, client-editable)
+//   - basic_habit_names, habits, activity, habitHistory, updatedAt (client-editable)
+//   - plan, points, friends, friendRequests, email, emailVerified, pendingEmail,
+//     fullNameLower, isDeleted, deleted_at, role, isAdmin (server-only)
+//
+// Collection: nudges
+// Document ID: {nudgeId}
+// Created/updated/deleted strictly server-side via Admin SDK (POST /api/friends/nudge).
+// Fields:
+//   - from: string (sender identifier)
+//   - to: string (recipient username for display / soft-delete lookup)
+//   - toUid: string (required, recipient Firebase Auth UID)
+//   - emoji: string (whitelisted nudge emoji)
+//
+// Collections: _private, sessions, backups, messages
+// Strictly server-only (Admin SDK). Zero direct client access.
+// ============================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,8 +46,7 @@ service cloud.firestore {
     function isOwner(userId) {
       return isAuthenticated() && (
         request.auth.uid == userId ||
-        (resource != null && resource.data.keys().hasAny(['uid']) && resource.data.uid == request.auth.uid) ||
-        (resource == null && request.resource.data.keys().hasAny(['uid']) && request.resource.data.uid == request.auth.uid)
+        (resource != null && resource.data.keys().hasAny(['uid']) && resource.data.uid == request.auth.uid)
       );
     }
 
@@ -24,7 +54,7 @@ service cloud.firestore {
       return name is string && name.size() >= 3 && name.size() <= 30;
     }
 
-    // NOTE: Must be kept in sync with SYSTEM_ACCOUNTS in server.js
+    // NOTE: Must be kept in sync with SYSTEM_ACCOUNTS in src/reserved-usernames.js
     function isReservedUsername(name) {
       let reserved = [
         'system', 'admin', 'administrator', 'support', 'root',
@@ -46,25 +76,13 @@ service cloud.firestore {
     //
     // Fields the CLIENT is NEVER allowed to write (server-only, Admin SDK only):
     //   uid, plan, points, friends, friendRequests, passwordHash, password,
-    //   role, isAdmin, sessions, firebaseUid, firebase_uid, email (on update),
-    //   activity (streaks/completion owned by sync endpoint, not raw client write)
+    //   role, isAdmin, sessions, firebaseUid, firebase_uid, email,
+    //   emailVerified, pendingEmail, fullNameLower, isDeleted, deleted_at
     //
-    // Fields the CLIENT MAY write on its own profile:
-    //   fullName, photo, bloodGroup (profile updates)
-    //   basic_habit_names, habits, habitHistory, activity (via /api/sync only)
-    //
-    // On CREATE the client must provide uid (verified above via isOwner),
-    //   but must NOT send server-only fields.
+    // Fields the CLIENT MAY update on its own profile:
+    //   fullName, className, photo, bloodGroup,
+    //   basic_habit_names, habits, activity, habitHistory, updatedAt
     // ────────────────────────────────────────────────────────────────────────
-
-    // Server-only keys that a client must never supply in a CREATE
-    function hasNoPrivilegedCreateKeys() {
-      let privileged = ['plan', 'points', 'friends', 'friendRequests',
-                        'passwordHash', 'password', 'role', 'isAdmin',
-                        'sessions', 'firebaseUid', 'firebase_uid', 'pendingNudges',
-                        'fullNameLower', 'emailVerified', 'pendingEmail'];
-      return !request.resource.data.keys().hasAny(privileged);
-    }
 
     // On UPDATE the diff must touch only genuinely client-editable keys
     function onlyClientEditableKeys() {
@@ -72,6 +90,19 @@ service cloud.firestore {
                      'basic_habit_names', 'habits', 'activity', 'habitHistory',
                      'updatedAt'];
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
+    }
+
+    // Domain validator for client updates on /users/{userId}
+    function isValidUserUpdate(userId) {
+      return resource.data.keys().hasAny(['uid'])
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && isValidUsername(userId)
+        && isSafeString(request.resource.data.get('fullName', null), 80)
+        && isSafeString(request.resource.data.get('className', null), 30)
+        && isSafeString(request.resource.data.get('photo', null), 120000)
+        && isSafeString(request.resource.data.get('bloodGroup', null), 10)
+        && onlyClientEditableKeys();
     }
 
     // Check if the current resource document is soft-deleted
@@ -99,35 +130,15 @@ service cloud.firestore {
       // Owner reads own profile (denied if soft-deleted)
       allow read: if isOwner(userId) && isDocNotDeleted();
 
-      // Owner creates their own profile document.
-      // Doc must carry uid == auth.uid; privileged fields banned.
-      // Reserved and system usernames cannot be registered by clients.
-      allow create: if isOwner(userId)
-        && !isReservedUsername(userId)
-        && (!request.resource.data.keys().hasAny(['username']) || !isReservedUsername(request.resource.data.username))
-        && (request.auth.uid == userId ||
-            (request.resource.data.keys().hasAny(['uid']) &&
-             request.resource.data.uid == request.auth.uid))
-        && isValidUsername(userId)
-        && isSafeString(request.resource.data.get('fullName', null), 80)
-        && isSafeString(request.resource.data.get('className', null), 30)
-        && isSafeString(request.resource.data.get('email', null), 120)
-        && isSafeString(request.resource.data.get('photo', null), 120000)
-        && isSafeString(request.resource.data.get('bloodGroup', null), 10)
-        && hasNoPrivilegedCreateKeys();
+      // Client creation strictly denied to prevent username squatting;
+      // all user creation is server-side via Admin SDK.
+      allow create: if false;
 
       // Owner updates ONLY the explicitly whitelisted client fields.
       // Denied if soft-deleted. uid is immutable.
       allow update: if isOwner(userId)
         && isDocNotDeleted()
-        && resource.data.uid == request.auth.uid
-        && request.resource.data.uid == resource.data.uid
-        && isValidUsername(userId)
-        && isSafeString(request.resource.data.get('fullName', null), 80)
-        && isSafeString(request.resource.data.get('className', null), 30)
-        && isSafeString(request.resource.data.get('photo', null), 120000)
-        && isSafeString(request.resource.data.get('bloodGroup', null), 10)
-        && onlyClientEditableKeys();
+        && isValidUserUpdate(userId);
 
       // Client deletion strictly denied (backend Admin SDK only)
       allow delete: if false;
@@ -150,52 +161,32 @@ service cloud.firestore {
     }
 
     // ==========================================================================
-    // BACKUPS COLLECTION — owner read-only, server writes
+    // BACKUPS COLLECTION — server-only
+    // Server API (/api/backup) owns all backup reads and writes via Admin SDK.
     // ==========================================================================
     match /backups/{userId} {
-      // Only the owner may read their own backup
-      allow read: if isAuthenticated() &&
-        resource != null &&
-        resource.data.keys().hasAny(['uid']) &&
-        resource.data.uid == request.auth.uid;
-
-      // Client may not write backup directly (backend API owns this)
-      allow write: if false;
+      allow read, write: if false;
     }
 
     // ==========================================================================
     // NUDGES COLLECTION
+    // Server writes nudges via Admin SDK in POST /api/friends/nudge after
+    // verifying friendship, emoji whitelist, and rate limits.
     // ==========================================================================
     match /nudges/{nudgeId} {
-      // Single doc read: recipient must match and recipient profile must not be soft-deleted
-      allow get: if isAuthenticated() && (
-        (resource.data.keys().hasAny(['toUid']) && resource.data.toUid == request.auth.uid) ||
-        (resource.data.keys().hasAny(['to']) && resource.data.to == request.auth.uid)
-      ) && isRecipientActive(resource.data.get('to', ''));
+      // Single doc read: recipient UID must match and recipient profile must not be soft-deleted
+      allow get: if isAuthenticated()
+        && resource.data.keys().hasAny(['toUid'])
+        && resource.data.toUid == request.auth.uid
+        && isRecipientActive(resource.data.get('to', ''));
 
-      // List query (e.g. where('toUid', '==', auth.uid)): recipient check without cross-doc get() in collection queries
-      allow list: if isAuthenticated() && (
-        (resource.data.keys().hasAny(['toUid']) && resource.data.toUid == request.auth.uid) ||
-        (resource.data.keys().hasAny(['to']) && resource.data.to == request.auth.uid)
-      );
+      // List query (e.g. where('toUid', '==', auth.uid)): recipient UID check without cross-doc get()
+      allow list: if isAuthenticated()
+        && resource.data.keys().hasAny(['toUid'])
+        && resource.data.toUid == request.auth.uid;
 
-      // Only authenticated sender; from == auth.uid; no self-nudge; recipient cannot be soft-deleted
-      allow create: if isAuthenticated()
-        && request.resource.data.from == request.auth.uid
-        && request.resource.data.from != request.resource.data.to
-        && request.resource.data.from != request.resource.data.toUid
-        && request.resource.data.to != request.auth.uid
-        && request.resource.data.toUid != request.auth.uid
-        && request.resource.data.keys().hasAll(['from', 'to', 'toUid', 'emoji'])
-        && request.resource.data.from is string
-        && request.resource.data.from.size() <= 128
-        && request.resource.data.to is string
-        && request.resource.data.to.size() <= 128
-        && request.resource.data.toUid is string
-        && request.resource.data.toUid.size() <= 128
-        && request.resource.data.emoji is string
-        && request.resource.data.emoji.size() <= 10
-        && isRecipientActive(request.resource.data.to);
+      // Client creation strictly denied (server-side Admin SDK only)
+      allow create: if false;
 
       // Nudges are immutable once created
       allow update, delete: if false;

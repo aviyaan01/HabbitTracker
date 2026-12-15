@@ -193,3 +193,11 @@ A dedicated suite of cross-account and IDOR prevention integration tests has bee
 - **Offline Sync Firebase Proof**: `POST /api/auth/sync-offline-account` requires `decoded.email_verified === true` AND `existingUser.emailVerified === true` for email-based proof, or a match against a previously server-verified `firebaseUid`.
 - **Exact-Email Discovery**: `/api/users/search` matches emails strictly on exact equality AND `emailVerified === true` (and never returns `email` or `pendingEmail` in responses).
 - **Firestore Rules Protection**: `emailVerified` and `pendingEmail` are blocked from client creation (`hasNoPrivilegedCreateKeys`) and client updates (`onlyClientEditableKeys`) in `firestore.rules`. `pendingEmail` is stored exclusively in the server-only `_private` collection.
+
+---
+
+## 6. Firestore Client Access Lockdown (ADR 0013)
+
+- **`/users/{userId}`**: Direct client creation is denied (`allow create: if false`) to prevent username squatting. All account creation flows (including phone auth in `login.html`) route through server-side Admin SDK endpoints. Clients may only read their own non-deleted profile and update whitelisted profile fields.
+- **`/nudges/{nudgeId}`**: Direct client creation is denied (`allow create: if false`). `POST /api/friends/nudge` validates mutual friendship, rate limits, and the 8-emoji whitelist before writing the nudge via Admin SDK (`dbAdapter.createNudge`). Client `get` and `list` rules match strictly on `resource.data.toUid == request.auth.uid` (with `to` retained as username for display and soft-deleted recipient blocking on `get`).
+- **`/backups/{userId}`**: Strictly server-only (`allow read, write: if false`); all backup reads/writes go through `/api/backup`.

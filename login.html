@@ -511,20 +511,28 @@
   }
   initLoginFirestore();
 
-  async function syncUserToFirestore(username, email, fullName, photo = '', className = '') {
-    if (!dbFirestore || !username) return;
+  async function syncUserToFirestore(username, email, fullName, photo = '', className = '', idToken = null) {
+    // User documents are created/synced server-side via Admin SDK (firestore.rules denies direct client creates)
+    if (!username || !idToken) return null;
     try {
-      const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
-      await dbFirestore.collection('users').doc(username.toLowerCase()).set({
-        uid: authUser ? authUser.uid : null,
-        username: username,
-        email: email || null,
-        fullName: fullName || username,
-        className: className || '',
-        photo: photo || '',
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
-    } catch(e){}
+      const res = await fetch(`${API_BASE}/api/auth/sync-offline-account`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: username.toLowerCase(),
+          fullName: fullName || username,
+          photo: photo || '',
+          idToken
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.token) {
+        return data.token;
+      }
+    } catch (err) {
+      console.warn('Backend phone account sync note:', err);
+    }
+    return null;
   }
 
   // =============================================
@@ -638,8 +646,15 @@
       localStorage.setItem('habbittracker_profile', JSON.stringify(phoneProfile));
       localStorage.setItem('habbittracker_profile_v1', JSON.stringify(phoneProfile));
 
-      // Sync profile to Firestore
-      await syncUserToFirestore(username, phoneNum, 'Phone User (' + phoneNum + ')');
+      // Sync phone account via backend API using verified Firebase ID token (server creates user doc)
+      let serverToken = null;
+      try {
+        const idToken = await user.getIdToken();
+        serverToken = await syncUserToFirestore(username, phoneNum, 'Phone User (' + phoneNum + ')', '', '', idToken);
+      } catch (_) {}
+      if (serverToken) {
+        localStorage.setItem('habbittracker_token', serverToken);
+      }
 
       showToast(`🎉 Welcome, @${username}! Phone verification successful.`);
       closePhoneAuthModal();

@@ -312,14 +312,14 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       assert.ok(rulesContent.includes('allow delete: if false;'), 'Direct client deletion of user documents must be denied');
     });
 
-    test('Nudges collection must enforce authenticated sender and recipient read isolation', () => {
+    test('Nudges and backups collections must deny client writes and enforce toUid read isolation', () => {
       assert.ok(
-        rulesContent.includes('resource.data.to == request.auth.uid'),
-        'Nudges must only be readable by the intended recipient'
+        rulesContent.includes('resource.data.toUid == request.auth.uid'),
+        'Nudges must only be readable by the intended recipient matching toUid'
       );
       assert.ok(
-        rulesContent.includes('request.resource.data.from != request.resource.data.to'),
-        'Nudges must prevent self-nudging'
+        rulesContent.includes('allow create: if false;'),
+        'Direct client creation of users and nudges must be denied'
       );
       assert.ok(rulesContent.includes('allow update, delete: if false;'), 'Nudges must be immutable on client');
     });
