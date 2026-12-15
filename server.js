@@ -631,8 +631,7 @@ const aiCoachBurstLimiter = createRateLimiter({
 });
 
 // AI COACH QUOTA & GLOBAL CAP ENGINE
-// Prevents API runaway bills with per-user daily/monthly quotas, global platform caps, and 80% alerting
-const aiCoachUsageRecords = new Map();
+// Persists per-user daily/monthly quotas and global platform caps in dbAdapter (_usage) so billing caps survive restarts
 const aiCoachAlertsTriggered = new Set();
 
 function getAiCoachLimits() {
@@ -643,20 +642,11 @@ function getAiCoachLimits() {
   };
 }
 
-// Background cleanup: evict stale AI quota records and alerts hourly
+// Background cleanup: evict stale in-memory alert deduplication keys hourly
 setInterval(() => {
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
   const thisMonthStr = now.toISOString().slice(0, 7);
-  for (const key of aiCoachUsageRecords.keys()) {
-    if (key.startsWith('user:daily:') && !key.endsWith(todayStr)) {
-      aiCoachUsageRecords.delete(key);
-    } else if (key.startsWith('user:monthly:') && !key.endsWith(thisMonthStr)) {
-      aiCoachUsageRecords.delete(key);
-    } else if (key.startsWith('global:monthly:') && !key.endsWith(thisMonthStr)) {
-      aiCoachUsageRecords.delete(key);
-    }
-  }
   for (const alertKey of aiCoachAlertsTriggered.keys()) {
     if (alertKey.includes('daily') && !alertKey.endsWith(todayStr)) {
       aiCoachAlertsTriggered.delete(alertKey);
@@ -666,98 +656,101 @@ setInterval(() => {
   }
 }, 60 * 60 * 1000).unref();
 
-function aiCoachRateLimiter(req, res, next) {
-  const username = (req.user || 'anonymous').toLowerCase();
-  const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10);
-  const monthStr = now.toISOString().slice(0, 7);
-  const { dailyLimit, monthlyLimit, globalMonthlyCap } = getAiCoachLimits();
+async function aiCoachRateLimiter(req, res, next) {
+  try {
+    const username = (req.user || 'anonymous').toLowerCase();
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 10);
+    const monthStr = now.toISOString().slice(0, 7);
+    const { dailyLimit, monthlyLimit, globalMonthlyCap } = getAiCoachLimits();
 
-  const userDailyKey = `user:daily:${username}:${dateStr}`;
-  const userMonthlyKey = `user:monthly:${username}:${monthStr}`;
-  const globalMonthlyKey = `global:monthly:${monthStr}`;
+    const userDailyKey = `user:daily:${username}:${dateStr}`;
+    const userMonthlyKey = `user:monthly:${username}:${monthStr}`;
+    const globalMonthlyKey = `global:monthly:${monthStr}`;
 
-  const userDailyCount = (aiCoachUsageRecords.get(userDailyKey) || 0);
-  const userMonthlyCount = (aiCoachUsageRecords.get(userMonthlyKey) || 0);
-  const globalMonthlyCount = (aiCoachUsageRecords.get(globalMonthlyKey) || 0);
+    const [userDailyCount, userMonthlyCount, globalMonthlyCount] = await Promise.all([
+      dbAdapter.getUsageCount(userDailyKey),
+      dbAdapter.getUsageCount(userMonthlyKey),
+      dbAdapter.getUsageCount(globalMonthlyKey)
+    ]);
 
-  // 1. Check Hard Global Cap (Disables AI Coach if exceeded across entire platform)
-  if (globalMonthlyCount >= globalMonthlyCap) {
-    logger.warn('[AI COACH BLOCKED] Global monthly hard cap reached. AI Coach is paused.', { count: globalMonthlyCount, cap: globalMonthlyCap });
-    res.setHeader('Retry-After', 3600);
-    return res.status(429).json({
-      error: 'AI Coach monthly platform capacity reached. Feature is temporarily paused to protect against billing overages.',
-      code: 'TOO_MANY_REQUESTS',
-      quotaType: 'global_monthly_cap',
-      retryAfter: 3600
-    });
+    // 1. Check Hard Global Cap (Disables AI Coach if exceeded across entire platform)
+    if (globalMonthlyCount >= globalMonthlyCap) {
+      logger.warn('[AI COACH BLOCKED] Global monthly hard cap reached. AI Coach is paused.', { count: globalMonthlyCount, cap: globalMonthlyCap });
+      res.setHeader('Retry-After', 3600);
+      return res.status(429).json({
+        error: 'AI Coach monthly platform capacity reached. Feature is temporarily paused to protect against billing overages.',
+        code: 'TOO_MANY_REQUESTS',
+        quotaType: 'global_monthly_cap',
+        retryAfter: 3600
+      });
+    }
+
+    // 2. Check User Monthly Quota
+    if (userMonthlyCount >= monthlyLimit) {
+      logger.warn('[AI COACH BLOCKED] User exceeded monthly AI quota', { username, count: userMonthlyCount, limit: monthlyLimit });
+      res.setHeader('Retry-After', 86400);
+      return res.status(429).json({
+        error: `Monthly AI Coach quota reached (${monthlyLimit} requests). Your quota resets at the start of next month.`,
+        code: 'TOO_MANY_REQUESTS',
+        quotaType: 'user_monthly_quota',
+        retryAfter: 86400
+      });
+    }
+
+    // 3. Check User Daily Quota
+    if (userDailyCount >= dailyLimit) {
+      logger.warn('[AI COACH BLOCKED] User exceeded daily AI quota', { username, count: userDailyCount, limit: dailyLimit });
+      const secondsUntilTomorrow = Math.max(60, Math.ceil((new Date().setUTCHours(24, 0, 0, 0) - Date.now()) / 1000));
+      res.setHeader('Retry-After', secondsUntilTomorrow);
+      return res.status(429).json({
+        error: `Daily AI Coach quota reached (${dailyLimit} requests). Please try again tomorrow.`,
+        code: 'TOO_MANY_REQUESTS',
+        quotaType: 'user_daily_quota',
+        retryAfter: secondsUntilTomorrow
+      });
+    }
+
+    // 4. Atomically commit updated usage in persistent store (_usage)
+    const [nextUserDaily, nextUserMonthly, nextGlobalMonthly] = await Promise.all([
+      dbAdapter.incrementUsageCount(userDailyKey, 1, { scope: 'user_daily', username, period: dateStr }),
+      dbAdapter.incrementUsageCount(userMonthlyKey, 1, { scope: 'user_monthly', username, period: monthStr }),
+      dbAdapter.incrementUsageCount(globalMonthlyKey, 1, { scope: 'global_monthly', period: monthStr })
+    ]);
+
+    // 80% Global Cap Alert
+    const global80Threshold = Math.ceil(globalMonthlyCap * 0.8);
+    const globalAlertKey = `global-80:${monthStr}`;
+    if (nextGlobalMonthly >= global80Threshold && !aiCoachAlertsTriggered.has(globalAlertKey)) {
+      aiCoachAlertsTriggered.add(globalAlertKey);
+      logger.warn('[AI COACH ALERT] ⚠️ Global monthly AI usage has reached 80% of platform cap!', { count: nextGlobalMonthly, cap: globalMonthlyCap });
+    }
+
+    // 80% User Monthly Quota Alert
+    const userMonthly80Threshold = Math.ceil(monthlyLimit * 0.8);
+    const userMonthlyAlertKey = `user-monthly-80:${username}:${monthStr}`;
+    if (nextUserMonthly >= userMonthly80Threshold && !aiCoachAlertsTriggered.has(userMonthlyAlertKey)) {
+      aiCoachAlertsTriggered.add(userMonthlyAlertKey);
+      logger.warn('[AI COACH ALERT] ⚠️ User has reached 80% of monthly AI quota', { username, count: nextUserMonthly, limit: monthlyLimit });
+    }
+
+    // 80% User Daily Quota Alert
+    const userDaily80Threshold = Math.ceil(dailyLimit * 0.8);
+    const userDailyAlertKey = `user-daily-80:${username}:${dateStr}`;
+    if (nextUserDaily >= userDaily80Threshold && !aiCoachAlertsTriggered.has(userDailyAlertKey)) {
+      aiCoachAlertsTriggered.add(userDailyAlertKey);
+      logger.warn('[AI COACH ALERT] ⚠️ User has reached 80% of daily AI quota', { username, count: nextUserDaily, limit: dailyLimit });
+    }
+
+    // Expose quota headers for transparency
+    const remainingDaily = Math.max(0, dailyLimit - nextUserDaily);
+    res.setHeader('X-AI-Quota-Daily-Limit', dailyLimit);
+    res.setHeader('X-AI-Quota-Daily-Remaining', remainingDaily);
+
+    next();
+  } catch (err) {
+    next(err);
   }
-
-  // 2. Check User Monthly Quota
-  if (userMonthlyCount >= monthlyLimit) {
-    logger.warn('[AI COACH BLOCKED] User exceeded monthly AI quota', { username, count: userMonthlyCount, limit: monthlyLimit });
-    res.setHeader('Retry-After', 86400);
-    return res.status(429).json({
-      error: `Monthly AI Coach quota reached (${monthlyLimit} requests). Your quota resets at the start of next month.`,
-      code: 'TOO_MANY_REQUESTS',
-      quotaType: 'user_monthly_quota',
-      retryAfter: 86400
-    });
-  }
-
-  // 3. Check User Daily Quota
-  if (userDailyCount >= dailyLimit) {
-    logger.warn('[AI COACH BLOCKED] User exceeded daily AI quota', { username, count: userDailyCount, limit: dailyLimit });
-    const secondsUntilTomorrow = Math.max(60, Math.ceil((new Date().setUTCHours(24, 0, 0, 0) - Date.now()) / 1000));
-    res.setHeader('Retry-After', secondsUntilTomorrow);
-    return res.status(429).json({
-      error: `Daily AI Coach quota reached (${dailyLimit} requests). Please try again tomorrow.`,
-      code: 'TOO_MANY_REQUESTS',
-      quotaType: 'user_daily_quota',
-      retryAfter: secondsUntilTomorrow
-    });
-  }
-
-  // 4. Alert at 80% of any cap / quota
-  const nextUserDaily = userDailyCount + 1;
-  const nextUserMonthly = userMonthlyCount + 1;
-  const nextGlobalMonthly = globalMonthlyCount + 1;
-
-  // 80% Global Cap Alert
-  const global80Threshold = Math.ceil(globalMonthlyCap * 0.8);
-  const globalAlertKey = `global-80:${monthStr}`;
-  if (nextGlobalMonthly >= global80Threshold && !aiCoachAlertsTriggered.has(globalAlertKey)) {
-    aiCoachAlertsTriggered.add(globalAlertKey);
-    logger.warn('[AI COACH ALERT] ⚠️ Global monthly AI usage has reached 80% of platform cap!', { count: nextGlobalMonthly, cap: globalMonthlyCap });
-  }
-
-  // 80% User Monthly Quota Alert
-  const userMonthly80Threshold = Math.ceil(monthlyLimit * 0.8);
-  const userMonthlyAlertKey = `user-monthly-80:${username}:${monthStr}`;
-  if (nextUserMonthly >= userMonthly80Threshold && !aiCoachAlertsTriggered.has(userMonthlyAlertKey)) {
-    aiCoachAlertsTriggered.add(userMonthlyAlertKey);
-    logger.warn('[AI COACH ALERT] ⚠️ User has reached 80% of monthly AI quota', { username, count: nextUserMonthly, limit: monthlyLimit });
-  }
-
-  // 80% User Daily Quota Alert
-  const userDaily80Threshold = Math.ceil(dailyLimit * 0.8);
-  const userDailyAlertKey = `user-daily-80:${username}:${dateStr}`;
-  if (nextUserDaily >= userDaily80Threshold && !aiCoachAlertsTriggered.has(userDailyAlertKey)) {
-    aiCoachAlertsTriggered.add(userDailyAlertKey);
-    logger.warn('[AI COACH ALERT] ⚠️ User has reached 80% of daily AI quota', { username, count: nextUserDaily, limit: dailyLimit });
-  }
-
-  // Commit updated usage
-  aiCoachUsageRecords.set(userDailyKey, nextUserDaily);
-  aiCoachUsageRecords.set(userMonthlyKey, nextUserMonthly);
-  aiCoachUsageRecords.set(globalMonthlyKey, nextGlobalMonthly);
-
-  // Expose quota headers for transparency
-  const remainingDaily = Math.max(0, dailyLimit - nextUserDaily);
-  res.setHeader('X-AI-Quota-Daily-Limit', dailyLimit);
-  res.setHeader('X-AI-Quota-Daily-Remaining', remainingDaily);
-
-  next();
 }
 
 // Whitelist of valid nudge emojis (strictly blocks content injection or bloated payloads)
@@ -991,16 +984,50 @@ app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
   return res.json({ available: true, username });
 });
 
-// User login (Asynchronous & O(1) Lookups)
+// Precomputed dummy bcrypt hash for timing equalization on unknown-user login attempts
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync('habittracker_dummy_timing_equalization', BCRYPT_SALT_ROUNDS);
+let dummyBcryptCompareCount = 0;
+
+function getLoginLockoutConfig() {
+  return {
+    windowMs: parseInt(process.env.LOGIN_LOCKOUT_WINDOW_MS || String(15 * 60 * 1000), 10),
+    threshold: parseInt(process.env.LOGIN_LOCKOUT_THRESHOLD || '5', 10),
+    baseLockMs: parseInt(process.env.LOGIN_LOCKOUT_BASE_MS || String(30 * 1000), 10),
+    maxLockMs: parseInt(process.env.LOGIN_LOCKOUT_MAX_MS || String(30 * 60 * 1000), 10)
+  };
+}
+
+// User login (Asynchronous, O(1) Lookups, Persistent Per-Account Lockout & Timing Equalization)
 app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), async (req, res) => {
   const matchedUser = req.body.username;
   const { password } = req.body;
+  const lockoutCfg = getLoginLockoutConfig();
+
+  // Check persistent per-account lockout before verifying credentials
+  const throttle = await dbAdapter.getLoginThrottle(matchedUser);
+  if (throttle && throttle.lockedUntil && throttle.lockedUntil > Date.now()) {
+    const retryAfter = Math.max(1, Math.ceil((throttle.lockedUntil - Date.now()) / 1000));
+    res.setHeader('Retry-After', retryAfter);
+    return res.status(429).json({
+      error: 'Too many failed login attempts. Please try again later.',
+      code: 'ACCOUNT_TEMPORARILY_LOCKED',
+      retryAfter
+    });
+  }
+
   const user = await dbAdapter.getUser(matchedUser, { includeDeleted: true });
-  if (!user) return res.status(401).json({ error: 'Incorrect username or password!' });
+  if (!user) {
+    // Timing equalization: run dummy bcrypt compare so unknown user latency matches wrong password latency
+    dummyBcryptCompareCount += 1;
+    verifyPassword(password.trim(), DUMMY_BCRYPT_HASH);
+    await dbAdapter.recordLoginFailure(matchedUser, lockoutCfg);
+    return res.status(401).json({ error: 'Incorrect username or password!' });
+  }
 
   if (user.isDeleted) {
     const storedPass = user.password || user.passwordHash;
     if (storedPass && verifyPassword(password.trim(), storedPass)) {
+      await dbAdapter.clearLoginFailures(matchedUser);
       return res.status(409).json({
         error: 'This account is deactivated and pending deletion. Restore it within the 30-day recovery window.',
         code: 'ACCOUNT_DEACTIVATED_PENDING_RECOVERY',
@@ -1008,6 +1035,7 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
         username: matchedUser
       });
     }
+    await dbAdapter.recordLoginFailure(matchedUser, lockoutCfg);
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
 
@@ -1017,8 +1045,12 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
   }
 
   if (!verifyPassword(password.trim(), user.password || user.passwordHash)) {
+    await dbAdapter.recordLoginFailure(matchedUser, lockoutCfg);
     return res.status(401).json({ error: 'Incorrect username or password!' });
   }
+
+  // Successful login resets per-account failure counters
+  await dbAdapter.clearLoginFailures(matchedUser);
 
   // Automatic Migration: Upgrade legacy plaintext password to secure bcrypt hash on successful login
   if (user.password && !user.password.startsWith('$2a$') && !user.password.startsWith('$2b$')) {
@@ -2670,32 +2702,6 @@ const PLAN_CATALOG = {
 
 const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
 
-// Bounded Set to prevent unbounded memory growth on webhook deduplication (max 5,000 events)
-class BoundedSet {
-  constructor(maxSize = 5000) {
-    this.maxSize = maxSize;
-    this.set = new Set();
-  }
-  has(item) {
-    return this.set.has(item);
-  }
-  add(item) {
-    if (this.set.size >= this.maxSize) {
-      const oldest = this.set.values().next().value;
-      this.set.delete(oldest);
-    }
-    this.set.add(item);
-  }
-  delete(item) {
-    return this.set.delete(item);
-  }
-  clear() {
-    this.set.clear();
-  }
-}
-
-const processedWebhookEvents = new BoundedSet(5000);
-
 function verifyWebhookSignature(rawBodyBuffer, signatureHeader, secret, timestampHeader) {
   if (!rawBodyBuffer || !signatureHeader || !secret) return { valid: false, reason: 'missing_parameters' };
   try {
@@ -2848,9 +2854,9 @@ app.post('/api/payments/webhook', async (req, res) => {
 
   const { eventType, data, id: eventId } = event || {};
 
-  // Idempotency: Reject duplicate activations of already-processed event IDs
+  // Idempotency: Reject duplicate activations of already-processed event IDs (persisted in _webhook_events)
   const deduplicationId = eventId || (data && (data.orderId || data.transactionId)) || crypto.createHash('sha256').update(rawPayload).digest('hex');
-  if (processedWebhookEvents.has(deduplicationId)) {
+  if (await dbAdapter.hasProcessedWebhookEvent(deduplicationId)) {
     return res.status(200).json({
       success: true,
       message: 'Event already processed (idempotent response).',
@@ -2892,7 +2898,7 @@ app.post('/api/payments/webhook', async (req, res) => {
     }
 
     await dbAdapter.saveUser(username, user);
-    processedWebhookEvents.add(deduplicationId);
+    await dbAdapter.markWebhookEventProcessed(deduplicationId);
 
     return res.json({
       success: true,
@@ -2901,7 +2907,7 @@ app.post('/api/payments/webhook', async (req, res) => {
     });
   }
 
-  processedWebhookEvents.add(deduplicationId);
+  await dbAdapter.markWebhookEventProcessed(deduplicationId);
   res.json({ received: true, eventId: deduplicationId });
 });
 
@@ -3177,16 +3183,21 @@ app.use((err, req, res, next) => {
 app.asyncHandler = asyncHandler;
 app.validateSecretsConfig = validateSecretsConfig;
 app._rateLimitBuckets = rateLimitBuckets;
-app._aiCoachUsageRecords = aiCoachUsageRecords;
 app._aiCoachAlertsTriggered = aiCoachAlertsTriggered;
 app._leaderboardCache = leaderboardCache;
 app._invalidateLeaderboardCache = invalidateLeaderboardCache;
 app._invalidateLeaderboardCacheForUserAndFriends = invalidateLeaderboardCacheForUserAndFriends;
+app._getDummyBcryptCount = () => dummyBcryptCompareCount;
 app._resetAllRateLimits = () => {
   rateLimitBuckets.clear();
-  aiCoachUsageRecords.clear();
   aiCoachAlertsTriggered.clear();
   leaderboardCache.clear();
+  if (typeof dbAdapter.resetUsageCounters === 'function') {
+    dbAdapter.resetUsageCounters();
+  }
+  if (typeof dbAdapter.resetLoginThrottles === 'function') {
+    dbAdapter.resetLoginThrottles();
+  }
 };
 app._setGoogleTokenVerifier = (fn) => {
   customGoogleTokenVerifier = typeof fn === 'function' ? fn : null;

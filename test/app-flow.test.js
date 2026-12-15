@@ -839,10 +839,9 @@ describe('Full App Flow Integration Tests', () => {
           username,
           password: pwd
         });
-        assert.strictEqual(
-          loginRes.statusCode,
-          401,
-          `Login attempt for seeded user '${username}' with password '${pwd}' must fail with 401`
+        assert.ok(
+          loginRes.statusCode === 401 || loginRes.statusCode === 429,
+          `Login attempt for seeded user '${username}' with password '${pwd}' must fail with 401 or 429 (got ${loginRes.statusCode})`
         );
         assert.strictEqual(loginRes.data.token, undefined, 'No session token must be issued for seeded accounts');
       }

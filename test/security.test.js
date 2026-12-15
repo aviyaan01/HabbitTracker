@@ -3511,6 +3511,190 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       }
     });
   });
+
+  describe('Step 26: Persistent Quotas, Webhook Idempotency After Restart & Per-Account Login Lockout', () => {
+    test('1. AI usage counters survive adapter restart (re-instantiating DatabaseAdapter)', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `qpersist_${sfx}`;
+      await dbAdapter.saveUser(u, { username: u, fullName: 'Quota Persist', plan: 'pro', createdAt: new Date().toISOString() });
+      const tok = await dbAdapter.createSession(u, 24);
+
+      const res1 = await fetch(`${baseUrl}/api/ai/coach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ prompt: 'Routine advice 1' })
+      });
+      assert.strictEqual(res1.status, 200);
+      const res2 = await fetch(`${baseUrl}/api/ai/coach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ prompt: 'Routine advice 2' })
+      });
+      assert.strictEqual(res2.status, 200);
+
+      // Flush write queue and simulate a full server restart with a brand-new DatabaseAdapter
+      await dbAdapter.persistAsync();
+      const freshAdapter = new dbAdapter.DatabaseAdapter();
+      await freshAdapter.init();
+
+      const now = new Date();
+      const dateStr = now.toISOString().slice(0, 10);
+      const monthStr = now.toISOString().slice(0, 7);
+      const persistedDaily = await freshAdapter.getUsageCount(`user:daily:${u}:${dateStr}`);
+      const persistedMonthly = await freshAdapter.getUsageCount(`user:monthly:${u}:${monthStr}`);
+      const persistedGlobal = await freshAdapter.getUsageCount(`global:monthly:${monthStr}`);
+
+      assert.strictEqual(persistedDaily, 2, 'Daily AI usage must survive adapter restart');
+      assert.strictEqual(persistedMonthly, 2, 'Monthly AI usage must survive adapter restart');
+      assert.ok(persistedGlobal >= 2, 'Global monthly AI usage must survive adapter restart');
+    });
+
+    test('2. Webhook event idempotency survives adapter restart and stores expiresAt TTL', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `whpersist_${sfx}`;
+      await dbAdapter.saveUser(u, { username: u, fullName: 'Webhook Persist', plan: 'free', createdAt: new Date().toISOString() });
+
+      const eventId = `evt_restart_${sfx}`;
+      const payloadStr = JSON.stringify({
+        id: eventId,
+        eventType: 'payment.succeeded',
+        data: { username: u, planId: 'pro' }
+      });
+      const secret = process.env.PAYMENT_WEBHOOK_SECRET || 'test_webhook_secret_key_for_security_audit_12345';
+      const sig = crypto.createHmac('sha256', secret).update(payloadStr).digest('hex');
+
+      const firstRes = await fetch(`${baseUrl}/api/payments/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-webhook-signature': sig },
+        body: payloadStr
+      });
+      assert.strictEqual(firstRes.status, 200);
+      const firstData = await firstRes.json();
+      assert.strictEqual(firstData.message, 'Payment verified and entitlement activated.');
+
+      // Simulate restart by instantiating a brand-new DatabaseAdapter pointing at the same persisted db.json
+      await dbAdapter.persistAsync();
+      const restartedAdapter = new dbAdapter.DatabaseAdapter();
+      await restartedAdapter.init();
+      assert.strictEqual(
+        await restartedAdapter.hasProcessedWebhookEvent(eventId),
+        true,
+        'Processed webhook event ID must survive adapter restart'
+      );
+
+      // Replaying the same webhook event must return idempotent response
+      const replayRes = await fetch(`${baseUrl}/api/payments/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-webhook-signature': sig },
+        body: payloadStr
+      });
+      assert.strictEqual(replayRes.status, 200);
+      const replayData = await replayRes.json();
+      assert.match(replayData.message, /already processed/i);
+    });
+
+    test('3. Per-account login lockout blocks brute force even when per-IP buckets clear, persists across restart, and resets on valid login', async () => {
+      app._resetAllRateLimits();
+      const origThreshold = process.env.LOGIN_LOCKOUT_THRESHOLD;
+      const origBaseMs = process.env.LOGIN_LOCKOUT_BASE_MS;
+      process.env.LOGIN_LOCKOUT_THRESHOLD = '3';
+      process.env.LOGIN_LOCKOUT_BASE_MS = '120';
+
+      const sfx = Date.now().toString(36).slice(-5);
+      const u = `locku_${sfx}`;
+      const goodPass = 'GoodLockPass123!';
+      try {
+        const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, fullName: 'Lockout User', className: 'L1', password: goodPass })
+        });
+        assert.strictEqual(regRes.status, 200);
+
+        // 3 failed login attempts (clearing IP buckets between calls to prove lockout is per-account, not per-IP)
+        for (let i = 0; i < 3; i++) {
+          app._rateLimitBuckets.clear();
+          const badRes = await fetch(`${baseUrl}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: u, password: `WrongPass_${i}` })
+          });
+          assert.strictEqual(badRes.status, 401);
+        }
+
+        // Verify lockout state survives adapter restart
+        await dbAdapter.persistAsync();
+        const restartedAdapter = new dbAdapter.DatabaseAdapter();
+        await restartedAdapter.init();
+        const persistedThrottle = await restartedAdapter.getLoginThrottle(u);
+        assert.ok(persistedThrottle && persistedThrottle.failures >= 3 && persistedThrottle.lockedUntil > Date.now(), 'Lockout must persist across restart');
+
+        // 4th attempt (even with correct password and cleared IP rate limits) must be blocked with 429
+        app._rateLimitBuckets.clear();
+        const lockedRes = await fetch(`${baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: goodPass })
+        });
+        assert.strictEqual(lockedRes.status, 429);
+        const lockedData = await lockedRes.json();
+        assert.strictEqual(lockedData.code, 'ACCOUNT_TEMPORARILY_LOCKED');
+        assert.ok(Number(lockedRes.headers.get('retry-after')) >= 1);
+
+        // Wait for short test lock to expire, then valid login succeeds and clears failure count
+        await new Promise((r) => setTimeout(r, 150));
+        app._rateLimitBuckets.clear();
+        const okRes = await fetch(`${baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: goodPass })
+        });
+        assert.strictEqual(okRes.status, 200);
+        assert.strictEqual(await dbAdapter.getLoginThrottle(u), null, 'Successful login must clear login failure counter');
+      } finally {
+        if (origThreshold === undefined) delete process.env.LOGIN_LOCKOUT_THRESHOLD; else process.env.LOGIN_LOCKOUT_THRESHOLD = origThreshold;
+        if (origBaseMs === undefined) delete process.env.LOGIN_LOCKOUT_BASE_MS; else process.env.LOGIN_LOCKOUT_BASE_MS = origBaseMs;
+      }
+    });
+
+    test('4. Unknown user vs wrong password return identical error payloads and unknown user executes dummy bcrypt timing equalization', async () => {
+      app._resetAllRateLimits();
+      const sfx = Date.now().toString(36).slice(-5);
+      const realUser = `timing_real_${sfx}`;
+      const ghostUser = `timing_ghost_${sfx}`;
+
+      await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: realUser, fullName: 'Timing User', className: 'T1', password: 'RealPassword123!' })
+      });
+
+      const dummyBefore = app._getDummyBcryptCount();
+
+      const ghostRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: ghostUser, password: 'SomePassword123!' })
+      });
+      const ghostBody = await ghostRes.json();
+
+      const dummyAfter = app._getDummyBcryptCount();
+      assert.strictEqual(dummyAfter, dummyBefore + 1, 'Unknown user login must execute dummy bcrypt compare for timing equalization');
+
+      const wrongPassRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: realUser, password: 'WrongPassword123!' })
+      });
+      const wrongPassBody = await wrongPassRes.json();
+
+      assert.strictEqual(ghostRes.status, 401);
+      assert.strictEqual(wrongPassRes.status, 401);
+      assert.deepStrictEqual(ghostBody, wrongPassBody, 'Unknown user and wrong password must return identical error responses');
+    });
+  });
 });
 
 

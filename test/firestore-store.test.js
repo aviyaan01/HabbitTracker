@@ -1220,4 +1220,43 @@ describe('Cloud Firestore Production Store Integration Tests', { timeout: 60000 
     assert.strictEqual(nudgeSnap.data().from, sender);
     assert.strictEqual(nudgeSnap.data().emoji, '🔥');
   });
+
+  // =========================================================================
+  // TEST 12: Persistent AI Quotas (_usage), Webhook Events (_webhook_events), & Login Lockout (_login_attempts)
+  // =========================================================================
+  test('12. Firestore: AI usage counters (_usage), webhook idempotency (_webhook_events), and login throttling (_login_attempts) persist across fresh adapter instances', async () => {
+    const sfx = Date.now().toString(36).slice(-5);
+    const usageKey = `user:daily:fs_quota_${sfx}:2026-12-15`;
+    const eventId = `fs_evt_${sfx}`;
+    const lockUser = `fs_lock_${sfx}`;
+
+    // 1. Atomic FieldValue.increment on _usage
+    const c1 = await db.incrementUsageCount(usageKey, 1, { scope: 'user_daily' });
+    const c2 = await db.incrementUsageCount(usageKey, 1, { scope: 'user_daily' });
+    assert.strictEqual(c1, 1);
+    assert.strictEqual(c2, 2);
+
+    // 2. Webhook event idempotency in _webhook_events with expiresAt
+    assert.strictEqual(await db.hasProcessedWebhookEvent(eventId), false);
+    const whRec = await db.markWebhookEventProcessed(eventId, 30);
+    assert.ok(whRec.expiresAt, 'Webhook record must include expiresAt TTL field');
+
+    // 3. Per-account login failure tracking in _login_attempts
+    await db.recordLoginFailure(lockUser, { threshold: 2, baseLockMs: 60000 });
+    const locked = await db.recordLoginFailure(lockUser, { threshold: 2, baseLockMs: 60000 });
+    assert.strictEqual(locked.failures, 2);
+    assert.ok(locked.lockedUntil > Date.now(), 'Second failure at threshold=2 must set lockedUntil');
+
+    // 4. Instantiate a fresh DatabaseAdapter connected to the same Firestore Emulator
+    const freshDb = new db.DatabaseAdapter();
+    await freshDb.init();
+    assert.strictEqual(freshDb.mode, 'firestore');
+    assert.strictEqual(await freshDb.getUsageCount(usageKey), 2, 'Firestore _usage count must persist across restart');
+    assert.strictEqual(await freshDb.hasProcessedWebhookEvent(eventId), true, 'Firestore _webhook_events must persist across restart');
+    const persistedLock = await freshDb.getLoginThrottle(lockUser);
+    assert.ok(persistedLock && persistedLock.failures === 2 && persistedLock.lockedUntil > Date.now(), 'Firestore _login_attempts must persist across restart');
+
+    await freshDb.clearLoginFailures(lockUser);
+    assert.strictEqual(await freshDb.getLoginThrottle(lockUser), null, 'clearLoginFailures must remove _login_attempts doc');
+  });
 });

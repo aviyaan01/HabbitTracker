@@ -44,7 +44,10 @@ class DatabaseAdapter {
       backups: new Map(),
       messages: new Map(),
       nudges: new Map(),
-      data: new Map()
+      data: new Map(),
+      usage: new Map(),
+      webhookEvents: new Map(),
+      loginAttempts: new Map()
     };
     this.isInitialized = false;
     this.writeQueue = Promise.resolve();
@@ -160,6 +163,21 @@ class DatabaseAdapter {
           this.memoryCache.backups.set(k.toLowerCase(), v);
         }
       }
+      if (parsed.usage) {
+        for (const [k, v] of Object.entries(parsed.usage)) {
+          this.memoryCache.usage.set(k, v);
+        }
+      }
+      if (parsed.webhookEvents) {
+        for (const [k, v] of Object.entries(parsed.webhookEvents)) {
+          this.memoryCache.webhookEvents.set(k, v);
+        }
+      }
+      if (parsed.loginAttempts) {
+        for (const [k, v] of Object.entries(parsed.loginAttempts)) {
+          this.memoryCache.loginAttempts.set(k.toLowerCase(), v);
+        }
+      }
     } catch (err) {
       await this.persistAsync();
     }
@@ -191,12 +209,24 @@ class DatabaseAdapter {
           const backupsObj = {};
           for (const [k, v] of this.memoryCache.backups.entries()) backupsObj[k] = v;
 
+          const usageObj = {};
+          for (const [k, v] of this.memoryCache.usage.entries()) usageObj[k] = v;
+
+          const webhookEventsObj = {};
+          for (const [k, v] of this.memoryCache.webhookEvents.entries()) webhookEventsObj[k] = v;
+
+          const loginAttemptsObj = {};
+          for (const [k, v] of this.memoryCache.loginAttempts.entries()) loginAttemptsObj[k] = v;
+
           const payload = JSON.stringify({
             users: usersObj,
             sessions: sessionsObj,
             data: dataObj,
             messages: messagesObj,
-            backups: backupsObj
+            backups: backupsObj,
+            usage: usageObj,
+            webhookEvents: webhookEventsObj,
+            loginAttempts: loginAttemptsObj
           }, null, 2);
 
           const dir = path.dirname(this.dataPath);
@@ -1923,6 +1953,173 @@ class DatabaseAdapter {
     return users;
   }
 
+  // =============================================
+  // PERSISTENT AI USAGE COUNTERS (_usage)
+  // =============================================
+  async getUsageCount(key) {
+    await this.init();
+    const docId = String(key).replace(/\//g, '_');
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('_usage').doc(docId).get();
+      if (!snap.exists) return 0;
+      return Number(snap.data().count) || 0;
+    }
+    const rec = this.memoryCache.usage.get(docId);
+    return rec ? (Number(rec.count) || 0) : 0;
+  }
+
+  async incrementUsageCount(key, delta = 1, meta = {}) {
+    await this.init();
+    const docId = String(key).replace(/\//g, '_');
+    const nowIso = new Date().toISOString();
+    if (this.mode === 'firestore') {
+      const { FieldValue } = require('firebase-admin/firestore');
+      const ref = this.firestore.collection('_usage').doc(docId);
+      await ref.set(
+        Object.assign({ count: FieldValue.increment(delta), updatedAt: nowIso }, meta),
+        { merge: true }
+      );
+      const snap = await ref.get();
+      return snap.exists ? (Number(snap.data().count) || 0) : delta;
+    }
+    const prev = this.memoryCache.usage.get(docId);
+    const nextCount = (prev ? (Number(prev.count) || 0) : 0) + delta;
+    this.memoryCache.usage.set(docId, Object.assign({ count: nextCount, updatedAt: nowIso }, meta));
+    await this.persistAsync();
+    return nextCount;
+  }
+
+  resetUsageCounters() {
+    this.memoryCache.usage.clear();
+    if (this.mode === 'async-local' && this.isInitialized) {
+      this.persistAsync().catch(() => {});
+    }
+  }
+
+  // =============================================
+  // PERSISTENT WEBHOOK IDEMPOTENCY (_webhook_events)
+  // =============================================
+  async hasProcessedWebhookEvent(eventId) {
+    await this.init();
+    const docId = crypto.createHash('sha256').update(String(eventId)).digest('hex');
+    const now = Date.now();
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('_webhook_events').doc(docId).get();
+      if (!snap.exists) return false;
+      const data = snap.data();
+      if (data.expiresAt && new Date(data.expiresAt).getTime() < now) return false;
+      return true;
+    }
+    const rec = this.memoryCache.webhookEvents.get(docId);
+    if (!rec) return false;
+    if (rec.expiresAt && new Date(rec.expiresAt).getTime() < now) {
+      this.memoryCache.webhookEvents.delete(docId);
+      return false;
+    }
+    return true;
+  }
+
+  async markWebhookEventProcessed(eventId, ttlDays = 30) {
+    await this.init();
+    const docId = crypto.createHash('sha256').update(String(eventId)).digest('hex');
+    const now = Date.now();
+    const record = {
+      eventId: String(eventId).slice(0, 256),
+      processedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + ttlDays * 24 * 60 * 60 * 1000).toISOString()
+    };
+    if (this.mode === 'firestore') {
+      await this.firestore.collection('_webhook_events').doc(docId).set(record);
+      return record;
+    }
+    this.memoryCache.webhookEvents.set(docId, record);
+    await this.persistAsync();
+    return record;
+  }
+
+  // =============================================
+  // PERSISTENT PER-ACCOUNT LOGIN THROTTLING (_login_attempts)
+  // =============================================
+  async getLoginThrottle(username) {
+    await this.init();
+    const key = String(username || '').trim().toLowerCase();
+    if (!key) return null;
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('_login_attempts').doc(key).get();
+      return snap.exists ? snap.data() : null;
+    }
+    return this.memoryCache.loginAttempts.get(key) || null;
+  }
+
+  async recordLoginFailure(username, options = {}) {
+    await this.init();
+    const key = String(username || '').trim().toLowerCase();
+    if (!key) return null;
+    const windowMs = options.windowMs || 15 * 60 * 1000;
+    const threshold = options.threshold || 5;
+    const baseLockMs = options.baseLockMs || 30 * 1000;
+    const maxLockMs = options.maxLockMs || 30 * 60 * 1000;
+    const now = Date.now();
+
+    const computeNext = (prev) => {
+      let failures = 1;
+      let windowStart = now;
+      if (prev && typeof prev.windowStart === 'number' && (now - prev.windowStart) <= windowMs) {
+        failures = (Number(prev.failures) || 0) + 1;
+        windowStart = prev.windowStart;
+      }
+      let lockedUntil = 0;
+      if (failures >= threshold) {
+        const exponent = Math.min(10, failures - threshold);
+        const lockDuration = Math.min(maxLockMs, baseLockMs * Math.pow(2, exponent));
+        lockedUntil = now + lockDuration;
+      }
+      return {
+        username: key,
+        failures,
+        windowStart,
+        lockedUntil,
+        updatedAt: new Date(now).toISOString()
+      };
+    };
+
+    if (this.mode === 'firestore') {
+      const ref = this.firestore.collection('_login_attempts').doc(key);
+      return this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const next = computeNext(snap.exists ? snap.data() : null);
+        tx.set(ref, next);
+        return next;
+      });
+    }
+
+    const prev = this.memoryCache.loginAttempts.get(key) || null;
+    const next = computeNext(prev);
+    this.memoryCache.loginAttempts.set(key, next);
+    await this.persistAsync();
+    return next;
+  }
+
+  async clearLoginFailures(username) {
+    await this.init();
+    const key = String(username || '').trim().toLowerCase();
+    if (!key) return;
+    if (this.mode === 'firestore') {
+      await this.firestore.collection('_login_attempts').doc(key).delete().catch(() => {});
+      return;
+    }
+    if (this.memoryCache.loginAttempts.delete(key)) {
+      await this.persistAsync();
+    }
+  }
+
+  resetLoginThrottles() {
+    this.memoryCache.loginAttempts.clear();
+    if (this.mode === 'async-local' && this.isInitialized) {
+      this.persistAsync().catch(() => {});
+    }
+  }
+
   /**
    * Health check probe for Render, uptime monitors, and container orchestrators.
    * Probes Firestore connectivity or local memory cache readiness.
@@ -1956,4 +2153,5 @@ class DatabaseAdapter {
 }
 
 const dbAdapter = new DatabaseAdapter();
+dbAdapter.DatabaseAdapter = DatabaseAdapter;
 module.exports = dbAdapter;
