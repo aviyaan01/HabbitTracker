@@ -170,6 +170,30 @@ function validateSecretsConfig(options = {}) {
   if (sessionSecretErr) errors.push(sessionSecretErr);
   if (paymentSecretErr) errors.push(paymentSecretErr);
 
+  // Forbid NODE_ENV=test on production cloud runtimes (Render, Cloud Run / K_SERVICE)
+  if (process.env.NODE_ENV === 'test' && (process.env.RENDER || process.env.K_SERVICE)) {
+    const prodTestErr = 'FATAL: NODE_ENV=test is strictly forbidden when running under production indicators (RENDER or K_SERVICE).';
+    errors.push(prodTestErr);
+    logger.error(prodTestErr);
+    if (exitOnError) {
+      process.exit(1);
+    }
+  }
+
+  // Google Sign-In OAuth client ID validation
+  const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const googleAndroidClientId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
+  const googleAuthEnabled = process.env.GOOGLE_AUTH_ENABLED === 'true' || Boolean(googleAndroidClientId);
+  if (!googleClientId) {
+    if (isProd && googleAuthEnabled) {
+      errors.push('GOOGLE_CLIENT_ID is required in production when Google Sign-In is enabled.');
+    } else if (!isProd && process.env.NODE_ENV !== 'test') {
+      logger.warn('[SECURITY NOTICE - DEVELOPMENT MODE]', {
+        notice: 'GOOGLE_CLIENT_ID is not configured; POST /api/auth/google will return 503 until set.'
+      });
+    }
+  }
+
   // In production mode with Firestore storage, verify required Firebase configuration
   if (isProd && process.env.DB_STORAGE_MODE !== 'local') {
     const projectId = process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID;
@@ -1041,6 +1065,7 @@ app.post('/api/auth/logout', async (req, res) => {
 
 // Safe Public Client Configuration (Safe for frontend, exposes NO secrets)
 app.get('/api/config', (req, res) => {
+  const configuredGoogleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
   res.json({
     firebase: {
       apiKey: (process.env.FIREBASE_API_KEY || '').trim(),
@@ -1050,13 +1075,30 @@ app.get('/api/config', (req, res) => {
       messagingSenderId: (process.env.FIREBASE_MESSAGING_SENDER_ID || '365378782048').trim(),
       appId: (process.env.FIREBASE_APP_ID || '').trim()
     },
-    googleClientId: (process.env.GOOGLE_CLIENT_ID || '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com').trim(),
-    hasGoogleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID.trim().length > 5)
+    googleClientId: configuredGoogleClientId,
+    hasGoogleAuth: Boolean(configuredGoogleClientId.length > 5)
   });
 });
 
-// Helper to cryptographically verify Google ID Token (strictly enforced in all non-test environments; mocked only in NODE_ENV=test)
+// Injectable Google token verifier for automated tests only (replaces unsafe NODE_ENV==='test' bypass)
+let customGoogleTokenVerifier = null;
+
+// Helper to cryptographically verify Google ID Token or Firebase ID Token
+// Always verifies signature, issuer, expiration, audience, and email_verified === true.
 async function verifyGoogleIdToken(credential) {
+  const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const configuredAndroidId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
+  const firebaseProjectId = (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_PROJECT_ID || 'habbittracker-13150').trim();
+
+  if (!configuredWebId) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'GOOGLE_AUTH_NOT_CONFIGURED',
+      error: 'Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID).'
+    };
+  }
+
   if (!credential || typeof credential !== 'string') {
     return { ok: false, status: 400, error: 'A valid cryptographic Google ID token (credential) is required.' };
   }
@@ -1066,24 +1108,37 @@ async function verifyGoogleIdToken(credential) {
     return { ok: false, status: 400, error: 'Malformed Google authentication token structure.' };
   }
 
-  const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-  const configuredAndroidId = (process.env.GOOGLE_ANDROID_CLIENT_ID || '').trim();
-
   let payload = null;
+  let verificationSource = null; // 'firebase' | 'google'
 
-  // In non-test environments (production, staging, dev), cryptographic
-  // verification (via Firebase Admin SDK or Google tokeninfo endpoint) is mandatory.
-  if (process.env.NODE_ENV !== 'test') {
+  if (typeof customGoogleTokenVerifier === 'function') {
+    try {
+      const customResult = await customGoogleTokenVerifier(credential);
+      if (!customResult) {
+        return { ok: false, status: 401, error: 'Cryptographic Google ID token verification failed.' };
+      }
+      if (customResult.payload && typeof customResult.payload === 'object') {
+        payload = customResult.payload;
+        verificationSource = customResult.source === 'firebase' ? 'firebase' : 'google';
+      } else {
+        payload = customResult;
+        verificationSource = 'google';
+      }
+    } catch (err) {
+      return { ok: false, status: 401, error: 'Cryptographic Google ID token verification failed: ' + (err.message || 'Invalid signature.') };
+    }
+  } else {
     let verified = false;
     if (firebaseAdminAuth) {
       try {
         const decoded = await firebaseAdminAuth.verifyIdToken(credential);
         if (decoded && decoded.email) {
           payload = decoded;
+          verificationSource = 'firebase';
           verified = true;
         }
       } catch (fbErr) {
-        // Fall back to Google OAuth2 tokeninfo endpoint
+        // Not a Firebase ID token; fall back to Google OAuth2 tokeninfo endpoint
       }
     }
 
@@ -1092,6 +1147,7 @@ async function verifyGoogleIdToken(credential) {
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
         if (verifyRes.ok) {
           payload = await verifyRes.json();
+          verificationSource = 'google';
           verified = true;
         } else {
           const errBody = await verifyRes.json().catch(() => ({}));
@@ -1113,40 +1169,40 @@ async function verifyGoogleIdToken(credential) {
     if (!verified || !payload) {
       return { ok: false, status: 401, error: 'Cryptographic Google ID token verification failed.' };
     }
-  } else {
-    // Automated test mock: strictly active ONLY when NODE_ENV === 'test'
-    try {
-      payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-    } catch (e) {
-      return { ok: false, status: 400, error: 'Invalid Google token payload encoding.' };
+  }
+
+  // 1. Validate Issuer & Audience according to verification source
+  if (verificationSource === 'firebase') {
+    const expectedFirebaseIss = `https://securetoken.google.com/${firebaseProjectId}`;
+    if (!payload.iss || payload.iss !== expectedFirebaseIss) {
+      return { ok: false, status: 401, error: 'Untrusted or invalid Firebase token issuer.' };
     }
-  }
-
-  // 1. Validate Google Issuer
-  const validIssuers = ['accounts.google.com', 'https://accounts.google.com'];
-  if (!payload.iss || !validIssuers.includes(payload.iss)) {
-    return { ok: false, status: 400, error: 'Untrusted or invalid token issuer.' };
-  }
-
-  // 2. Validate Token Expiration
-  if (payload.exp && payload.exp * 1000 < Date.now()) {
-    return { ok: false, status: 400, error: 'Google authentication token has expired.' };
-  }
-
-  // 3. Validate Audience if Client ID is configured
-  if (configuredWebId || configuredAndroidId) {
+    const tokenAud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!tokenAud.includes(firebaseProjectId)) {
+      return { ok: false, status: 401, error: 'Firebase authentication token audience mismatch.' };
+    }
+  } else {
+    const validGoogleIssuers = ['accounts.google.com', 'https://accounts.google.com'];
+    if (!payload.iss || !validGoogleIssuers.includes(payload.iss)) {
+      return { ok: false, status: 401, error: 'Untrusted or invalid Google token issuer.' };
+    }
     const allowedAuds = [configuredWebId, configuredAndroidId].filter(Boolean);
     const tokenAud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
     const audMatch = allowedAuds.some(allowed => tokenAud.includes(allowed));
     if (!audMatch) {
-      return { ok: false, status: 400, error: 'Google authentication token audience mismatch.' };
+      return { ok: false, status: 401, error: 'Google authentication token audience mismatch.' };
     }
   }
 
-  // 4. Verify Email Address (strict boolean check: must be explicitly true or 'true')
+  // 2. Validate Token Expiration
+  if (!payload.exp || Number(payload.exp) * 1000 < Date.now()) {
+    return { ok: false, status: 401, error: 'Google authentication token has expired or is missing exp claim.' };
+  }
+
+  // 3. Verify Email Address (strict check: must be explicitly true or 'true')
   const isEmailVerified = payload.email_verified === true || payload.email_verified === 'true';
   if (!isEmailVerified) {
-    return { ok: false, status: 400, error: 'Google email address is not verified.' };
+    return { ok: false, status: 401, error: 'Google email address is not verified.' };
   }
 
   const email = (payload.email || '').trim().toLowerCase();
@@ -1155,50 +1211,56 @@ async function verifyGoogleIdToken(credential) {
   }
 
   const name = (payload.name || payload.given_name || '').trim();
-  const googleSub = payload.sub || '';
+  const googleSub = payload.sub || payload.uid || '';
 
   return {
     ok: true,
     payload,
     email,
     name,
-    googleSub
+    googleSub,
+    source: verificationSource
   };
 }
 
-// Google Sign-In Endpoint with Strict Cryptographic Token Verification
+// Google Sign-In Endpoint with Strict Cryptographic ID Token Verification (ADR 0010)
 app.post('/api/auth/google', authRateLimiter, async (req, res) => {
   try {
-    const { credential, access_token, email: rawEmail, name: rawName } = req.body || {};
-    let email = '';
-    let name = '';
-    let googleSub = '';
+    const { credential, access_token, restoreAccount } = req.body || {};
 
-    if (credential) {
-      const verification = await verifyGoogleIdToken(credential);
-      if (!verification.ok) {
-        return res.status(verification.status).json({ error: verification.error });
-      }
-      email = verification.email;
-      name = verification.name;
-      googleSub = verification.googleSub;
-    } else if (access_token) {
-      // Verify via Google's userinfo endpoint using access token
-      try {
-        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { 'Authorization': `Bearer ${access_token}` }
-        });
-        if (!userInfoRes.ok) throw new Error('Invalid access token');
-        const payload = await userInfoRes.json();
-        email = (payload.email || '').trim().toLowerCase();
-        name = (payload.name || payload.given_name || '').trim();
-        googleSub = payload.sub || '';
-      } catch (err) {
-        return res.status(401).json({ error: 'Failed to verify Google access token: ' + (err.message || 'Verification error') });
-      }
-    } else {
-      return res.status(400).json({ error: 'A valid cryptographic Google credential (ID token) or access_token is required.' });
+    if (access_token) {
+      return res.status(400).json({
+        error: 'OAuth2 access_token login is not supported. Please supply a verified Google ID token (credential).',
+        code: 'ACCESS_TOKEN_NOT_SUPPORTED'
+      });
     }
+
+    if (!credential || typeof credential !== 'string') {
+      const configuredWebId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+      if (!configuredWebId) {
+        return res.status(503).json({
+          error: 'Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID).',
+          code: 'GOOGLE_AUTH_NOT_CONFIGURED'
+        });
+      }
+      return res.status(400).json({
+        error: 'A valid cryptographic Google ID token (credential) is required.',
+        code: 'CREDENTIAL_REQUIRED'
+      });
+    }
+
+    const verification = await verifyGoogleIdToken(credential);
+    if (!verification.ok) {
+      return res.status(verification.status).json({
+        error: verification.error,
+        ...(verification.code ? { code: verification.code } : {})
+      });
+    }
+
+    // Use ONLY cryptographically verified token claims (never trust req.body.email or req.body.name)
+    const email = verification.email;
+    const name = verification.name;
+    const googleSub = verification.googleSub;
 
     let userObj = await dbAdapter.getUserByEmail(email, { includeDeleted: true });
     if (userObj && userObj.isDeleted) {
@@ -2948,6 +3010,9 @@ app._resetAllRateLimits = () => {
   aiCoachUsageRecords.clear();
   aiCoachAlertsTriggered.clear();
   leaderboardCache.clear();
+};
+app._setGoogleTokenVerifier = (fn) => {
+  customGoogleTokenVerifier = typeof fn === 'function' ? fn : null;
 };
 module.exports = app;
 

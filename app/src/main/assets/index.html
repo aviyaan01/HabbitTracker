@@ -8627,8 +8627,8 @@
           }
 
           try {
-            // 2. Fetch public client configuration from server
-            let clientId = '365378782048-q4e8vqhvta0mo7flstjkqd1ootukvhk6.apps.googleusercontent.com';
+            // 2. Fetch public client configuration from server (GOOGLE_CLIENT_ID required)
+            let clientId = '';
             try {
               const res = await fetch(`${API_BASE}/api/config`);
               if (res.ok) {
@@ -8639,13 +8639,18 @@
               console.warn('Could not fetch server config:', cfgErr);
             }
 
-            if (typeof google === 'undefined' || !google.accounts) {
+            if (!clientId) {
+              showToast('⚠️ Google Sign-In is not configured on this server.');
+              return;
+            }
+
+            if (typeof google === 'undefined' || !google.accounts || !google.accounts.id) {
               showToast('⚠️ Google service is loading. Please check your internet connection.');
               return;
             }
 
-            // Initialize GIS
-            if (google.accounts.id && !googleClientInitialized) {
+            // Initialize Google Identity Services (ID Token flow only — never OAuth2 access_token)
+            if (!googleClientInitialized) {
               google.accounts.id.initialize({
                 client_id: clientId,
                 callback: handleGoogleCredentialResponse,
@@ -8654,47 +8659,12 @@
               googleClientInitialized = true;
             }
 
-            if (google.accounts.oauth2 && !googleTokenClient) {
-              googleTokenClient = google.accounts.oauth2.initTokenClient({
-                client_id: clientId,
-                scope: 'email profile openid',
-                callback: async (tokenResponse) => {
-                  if (tokenResponse.error) {
-                    console.warn('OAuth2 Popup Error:', tokenResponse.error);
-                    if (tokenResponse.error !== 'popup_closed_by_user') {
-                      showToast('⚠️ Google sign-in was cancelled or encountered an issue.');
-                    }
-                    return;
-                  }
-                  showToast('🔄 Verifying Google profile...');
-                  try {
-                    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                      headers: { 'Authorization': `Bearer ${tokenResponse.access_token}` }
-                    });
-                    const userInfo = await userInfoRes.json();
-                    if (userInfo && userInfo.email) {
-                      await sendVerifiedGoogleAuth({
-                        access_token: tokenResponse.access_token,
-                        email: userInfo.email,
-                        name: userInfo.name || userInfo.given_name || '',
-                        sub: userInfo.sub
-                      });
-                    } else {
-                      showToast('❌ Could not retrieve email from Google.');
-                    }
-                  } catch (err) {
-                    showToast('⚠️ Failed to fetch Google profile.');
-                  }
-                }
-              });
-            }
-
-            // Trigger OAuth2 popup on button click
-            if (googleTokenClient) {
-              googleTokenClient.requestAccessToken({ prompt: 'select_account' });
-            } else if (google.accounts.id) {
-              google.accounts.id.prompt();
-            }
+            // Prompt GIS for a signed ID token
+            google.accounts.id.prompt((notification) => {
+              if (notification && (notification.isNotDisplayed() || notification.isSkippedMoment())) {
+                showToast('ℹ️ Google One-Tap was dismissed or blocked by browser settings.');
+              }
+            });
           } catch (err) {
             console.error('Google Sign-In Error:', err);
             showToast('⚠️ Could not connect to Google Sign-In service.');
@@ -8702,31 +8672,33 @@
         }
 
         async function sendVerifiedGoogleAuth(authPayload) {
+          if (!authPayload || !authPayload.credential || typeof authPayload.credential !== 'string') {
+            showToast('❌ A valid Google ID token is required.');
+            return;
+          }
           showToast('🔄 Signing in with Google...');
 
-          let userEmail = authPayload.email || '';
-          let userName = authPayload.name || '';
-          if (!userEmail && authPayload.credential && typeof authPayload.credential === 'string') {
-            try {
-              const parts = authPayload.credential.split('.');
-              if (parts.length === 3) {
-                const base64Url = parts[1];
-                const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-                const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-                  return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-                }).join(''));
-                const payloadObj = JSON.parse(jsonPayload);
-                userEmail = payloadObj.email || '';
-                userName = payloadObj.name || payloadObj.given_name || '';
-              }
-            } catch (e) {}
-          }
+          let userEmail = '';
+          let userName = '';
+          try {
+            const parts = authPayload.credential.split('.');
+            if (parts.length === 3) {
+              const base64Url = parts[1];
+              const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+              const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+                return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+              }).join(''));
+              const payloadObj = JSON.parse(jsonPayload);
+              userEmail = payloadObj.email || '';
+              userName = payloadObj.name || payloadObj.given_name || '';
+            }
+          } catch (e) {}
 
           try {
             const res = await fetch(`${API_BASE}/api/auth/google`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(authPayload)
+              body: JSON.stringify({ credential: authPayload.credential })
             });
             const data = await res.json();
             if (data.success && data.token) {
@@ -8796,10 +8768,12 @@
           };
 
           try {
-            const bodyPayload = { email: tokenOrEmail, name: name || '' };
-            if (idToken) {
-              bodyPayload.credential = idToken;
+            if (!idToken) {
+              console.warn('Android Google sign-in missing cryptographic idToken, falling back to offline session.');
+              await fallbackOfflineSession();
+              return;
             }
+            const bodyPayload = { credential: idToken };
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 7000);
             const res = await fetch(`${API_BASE}/api/auth/google`, {

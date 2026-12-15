@@ -2469,6 +2469,250 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       });
     }
   });
+
+  // =================================================================
+  // GOOGLE AUTH HARDENING TESTS (ADR 0010)
+  // =================================================================
+  describe('Step 21: Google Sign-In Hardening (Audience, Verifier Injection, Email Verified)', () => {
+    const TEST_WEB_CLIENT_ID = 'test-web-client-12345.apps.googleusercontent.com';
+    const TEST_ANDROID_CLIENT_ID = 'test-android-client-67890.apps.googleusercontent.com';
+    const TEST_FIREBASE_PROJECT = 'habbittracker-13150';
+    const FAKE_JWT = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2ln';
+
+    let origClientId;
+    let origAndroidClientId;
+    let origProjectId;
+
+    before(() => {
+      origClientId = process.env.GOOGLE_CLIENT_ID;
+      origAndroidClientId = process.env.GOOGLE_ANDROID_CLIENT_ID;
+      origProjectId = process.env.FIREBASE_PROJECT_ID;
+      app._resetAllRateLimits();
+    });
+
+    after(() => {
+      app._setGoogleTokenVerifier(null);
+      if (origClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+      else process.env.GOOGLE_CLIENT_ID = origClientId;
+      if (origAndroidClientId === undefined) delete process.env.GOOGLE_ANDROID_CLIENT_ID;
+      else process.env.GOOGLE_ANDROID_CLIENT_ID = origAndroidClientId;
+      if (origProjectId === undefined) delete process.env.FIREBASE_PROJECT_ID;
+      else process.env.FIREBASE_PROJECT_ID = origProjectId;
+    });
+
+    test('Missing GOOGLE_CLIENT_ID returns 503 GOOGLE_AUTH_NOT_CONFIGURED', async () => {
+      delete process.env.GOOGLE_CLIENT_ID;
+      delete process.env.GOOGLE_ANDROID_CLIENT_ID;
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'google',
+        payload: {
+          iss: 'https://accounts.google.com',
+          aud: TEST_WEB_CLIENT_ID,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: 'nobody@example.com',
+          email_verified: true,
+          sub: 'sub-503'
+        }
+      }));
+
+      const res = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(res.status, 503);
+      const data = await res.json();
+      assert.strictEqual(data.code, 'GOOGLE_AUTH_NOT_CONFIGURED');
+    });
+
+    test('OAuth2 access_token login path is rejected with 400 ACCESS_TOKEN_NOT_SUPPORTED', async () => {
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      const res = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: 'ya29.some-other-app-token', email: 'victim@example.com' })
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.code, 'ACCESS_TOKEN_NOT_SUPPORTED');
+    });
+
+    test('Request with only unverified email/name in body (no credential) is rejected with 400', async () => {
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      const res = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'victim@example.com', name: 'Victim' })
+      });
+      assert.strictEqual(res.status, 400);
+      const data = await res.json();
+      assert.strictEqual(data.code, 'CREDENTIAL_REQUIRED');
+    });
+
+    test('Google ID token with wrong audience (aud) is rejected with 401', async () => {
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      process.env.GOOGLE_ANDROID_CLIENT_ID = TEST_ANDROID_CLIENT_ID;
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'google',
+        payload: {
+          iss: 'https://accounts.google.com',
+          aud: 'evil-other-app.apps.googleusercontent.com',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: 'victim@example.com',
+          email_verified: true,
+          sub: 'sub-wrong-aud'
+        }
+      }));
+
+      const res = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.match(data.error, /audience mismatch/i);
+    });
+
+    test('Google ID token with email_verified: false is rejected with 401', async () => {
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'google',
+        payload: {
+          iss: 'https://accounts.google.com',
+          aud: TEST_WEB_CLIENT_ID,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: 'unverified@example.com',
+          email_verified: false,
+          sub: 'sub-unverified'
+        }
+      }));
+
+      const res = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(res.status, 401);
+      const data = await res.json();
+      assert.match(data.error, /not verified/i);
+    });
+
+    test('Valid Google ID token succeeds and ignores spoofed email/name in request body', async () => {
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      app._resetAllRateLimits();
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'google',
+        payload: {
+          iss: 'https://accounts.google.com',
+          aud: TEST_WEB_CLIENT_ID,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: 'verified_google_user@example.com',
+          name: 'Verified Google Name',
+          email_verified: true,
+          sub: 'sub-verified-ok'
+        }
+      }));
+
+      const res = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credential: FAKE_JWT,
+          email: 'spoofed_attacker@evil.com',
+          name: 'Spoofed Name'
+        })
+      });
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.success, true);
+      assert.strictEqual(data.email, 'verified_google_user@example.com');
+      assert.strictEqual(data.profileName, 'Verified Google Name');
+      assert.ok(data.token);
+    });
+
+    test('Firebase Admin verified token validates Firebase issuer and project audience', async () => {
+      process.env.GOOGLE_CLIENT_ID = TEST_WEB_CLIENT_ID;
+      process.env.FIREBASE_PROJECT_ID = TEST_FIREBASE_PROJECT;
+      app._resetAllRateLimits();
+
+      // Wrong Firebase issuer -> rejected
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'firebase',
+        payload: {
+          iss: 'https://securetoken.google.com/wrong-project',
+          aud: TEST_FIREBASE_PROJECT,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: 'fb_user@example.com',
+          email_verified: true,
+          uid: 'fb-uid-1'
+        }
+      }));
+      const badRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(badRes.status, 401);
+
+      // Valid Firebase issuer & project audience -> accepted
+      app._setGoogleTokenVerifier(async () => ({
+        source: 'firebase',
+        payload: {
+          iss: `https://securetoken.google.com/${TEST_FIREBASE_PROJECT}`,
+          aud: TEST_FIREBASE_PROJECT,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          email: 'fb_valid_user@example.com',
+          name: 'Firebase Verified',
+          email_verified: true,
+          uid: 'fb-uid-valid'
+        }
+      }));
+      const okRes = await fetch(`${baseUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: FAKE_JWT })
+      });
+      assert.strictEqual(okRes.status, 200);
+      const okData = await okRes.json();
+      assert.strictEqual(okData.email, 'fb_valid_user@example.com');
+    });
+
+    test('validateSecretsConfig rejects NODE_ENV=test under production cloud indicators (RENDER / K_SERVICE)', () => {
+      const origEnv = { ...process.env };
+      try {
+        process.env.NODE_ENV = 'test';
+        process.env.RENDER = 'true';
+        process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
+        process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+
+        const errors = app.validateSecretsConfig({ exitOnError: false });
+        assert.ok(errors.some(e => /NODE_ENV=test.*forbidden/i.test(e)), 'Must flag NODE_ENV=test with RENDER=true');
+      } finally {
+        process.env = origEnv;
+      }
+    });
+
+    test('validateSecretsConfig requires GOOGLE_CLIENT_ID in production when GOOGLE_AUTH_ENABLED=true', () => {
+      const origEnv = { ...process.env };
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.DB_STORAGE_MODE = 'local';
+        process.env.GOOGLE_AUTH_ENABLED = 'true';
+        delete process.env.GOOGLE_CLIENT_ID;
+        delete process.env.GOOGLE_ANDROID_CLIENT_ID;
+        process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
+        process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+
+        const errors = app.validateSecretsConfig({ exitOnError: false });
+        assert.ok(errors.some(e => e.includes('GOOGLE_CLIENT_ID')), 'Must require GOOGLE_CLIENT_ID when Google Auth is enabled in production');
+      } finally {
+        process.env = origEnv;
+      }
+    });
+  });
 });
 
 
