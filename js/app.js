@@ -646,7 +646,7 @@
           const titleEl = document.getElementById('gdrive-modal-title');
           const bodyEl = document.getElementById('gdrive-modal-body');
           if (titleEl) titleEl.textContent = title || 'Google Drive Backup Notice';
-          if (bodyEl) bodyEl.innerHTML = htmlMessage || '';
+          if (bodyEl) bodyEl.textContent = htmlMessage || '';
           modal.style.display = 'flex';
           modal.setAttribute('aria-hidden', 'false');
         }
@@ -2717,8 +2717,26 @@
                   };
                 });
                 if (data.completions && typeof data.completions === 'object' && !Array.isArray(data.completions)) completions = data.completions;
-                if (data.dailyTasks && typeof data.dailyTasks === 'object' && !Array.isArray(data.dailyTasks)) dailyTasks = data.dailyTasks;
-                else dailyTasks = {};
+                if (data.dailyTasks && typeof data.dailyTasks === 'object' && !Array.isArray(data.dailyTasks)) {
+                  const sanitizedDailyTasks = {};
+                  Object.keys(data.dailyTasks).forEach(dateKey => {
+                    const list = data.dailyTasks[dateKey];
+                    if (typeof dateKey === 'string' && Array.isArray(list)) {
+                      sanitizedDailyTasks[dateKey] = list
+                        .filter(t => t && typeof t === 'object')
+                        .map(t => ({
+                          id: (typeof t.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(t.id))
+                            ? t.id
+                            : 't_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+                          name: typeof t.name === 'string' ? t.name.slice(0, 200) : 'Untitled Task',
+                          done: Boolean(t.done)
+                        }));
+                    }
+                  });
+                  dailyTasks = sanitizedDailyTasks;
+                } else {
+                  dailyTasks = {};
+                }
                 if (data.weeklyMeta && typeof data.weeklyMeta === 'object' && !Array.isArray(data.weeklyMeta)) weeklyMeta = data.weeklyMeta;
                 if (data.habitHistory && typeof data.habitHistory === 'object' && !Array.isArray(data.habitHistory)) habitHistory = data.habitHistory;
                 if (Array.isArray(data.activeChallenges)) activeChallenges = data.activeChallenges;
@@ -4511,11 +4529,11 @@
             const avatar = renderAvatarHtml(item.photo, item.username, 'width:28px;height:28px;border-radius:50%;object-fit:cover;', initial);
             return `
         <div class="podium-card rank-${idx + 1}" style="padding:10px 8px;flex:1;min-width:0;box-sizing:border-box;">
-          <div class="podium-badge" style="font-size:22px;">${item.badge || (idx === 0 ? '🥇' : (idx === 1 ? '🥈' : '🥉'))}</div>
+          <div class="podium-badge" style="font-size:22px;">${esc(item.badge || (idx === 0 ? '🥇' : (idx === 1 ? '🥈' : '🥉')))}</div>
           <div class="podium-name" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">${esc(item.fullName || item.username)}</div>
           <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">@${esc(item.username)}</div>
-          <div style="font-size:11px;color:var(--ember);font-weight:700;margin-top:2px;">🔥 ${item.highestStreak}d</div>
-          <div class="podium-score" style="font-size:11px;">${item.score}</div>
+          <div style="font-size:11px;color:var(--ember);font-weight:700;margin-top:2px;">🔥 ${Number(item.highestStreak) || 0}d</div>
+          <div class="podium-score" style="font-size:11px;">${Number(item.score) || 0}</div>
         </div>`;
           }).join('');
 
@@ -4526,7 +4544,7 @@
             return `
         <tr class="leaderboard-row ${isMe ? 'current-user' : ''}">
           <td class="leaderboard-cell" style="font-weight:800;font-size:14px;text-align:center;padding:7px 2px;">
-            ${item.badge}
+            ${esc(item.badge || '')}
           </td>
           <td class="leaderboard-cell" style="padding:7px 4px;">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
@@ -4542,13 +4560,13 @@
             </div>
           </td>
           <td class="leaderboard-cell" style="font-size:11.5px;color:var(--ember);font-weight:700;white-space:nowrap;padding:7px 4px;">
-            🔥 ${item.highestStreak}d
+            🔥 ${Number(item.highestStreak) || 0}d
           </td>
           <td class="leaderboard-cell" style="font-size:11.5px;color:var(--tide);font-weight:700;white-space:nowrap;padding:7px 4px;">
-            ${item.completionRate}%
+            ${Number(item.completionRate) || 0}%
           </td>
           <td class="leaderboard-cell" style="font-size:12px;font-weight:900;color:var(--gold);text-align:right;font-family:var(--mono);padding:7px 6px;">
-            ${item.score}
+            ${Number(item.score) || 0}
           </td>
         </tr>`;
           }).join('');
@@ -5757,9 +5775,9 @@
           const initial = (friend.username || 'U').charAt(0).toUpperCase();
           const avatarHtml = renderAvatarHtml(friend.photo, friend.username, '', initial);
 
-          const streak = friend.highestStreak || 0;
-          const completed = friend.todayCompleted || 0;
-          const total = friend.todayTotal || 0;
+          const streak = Number(friend.highestStreak) || 0;
+          const completed = Number(friend.todayCompleted) || 0;
+          const total = Number(friend.todayTotal) || 0;
           const bloodGroup = friend.bloodGroup && friend.bloodGroup !== 'Not specified' ? friend.bloodGroup : 'Not specified';
 
           return `
