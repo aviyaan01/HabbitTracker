@@ -4,10 +4,6 @@ import java.util.Properties
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.android)
-  alias(libs.plugins.compose.compiler)
-  alias(libs.plugins.kotlin.serialization)
-  alias(libs.plugins.kotlin.kapt)
-  alias(libs.plugins.hilt.android)
 }
 
 android {
@@ -66,7 +62,7 @@ android {
         jvmTarget = "17"
     }
     buildFeatures {
-      compose = true
+      compose = false
       aidl = false
       buildConfig = false
       shaders = false
@@ -85,66 +81,14 @@ tasks.named("preBuild") {
     dependsOn("syncWebAssets")
 }
 
-
 dependencies {
-  val composeBom = platform(libs.androidx.compose.bom)
-  implementation(composeBom)
-  androidTestImplementation(composeBom)
-
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.activity.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)
-  implementation(libs.androidx.activity.compose)
 
-  // Arch Components
-  implementation(libs.androidx.lifecycle.runtime.compose)
-  implementation(libs.androidx.lifecycle.viewmodel.compose)
-
-  // Compose
-  implementation(libs.androidx.compose.ui)
-  implementation(libs.androidx.compose.ui.tooling.preview)
-  implementation(libs.androidx.compose.material3)
-  // Tooling
-  debugImplementation(libs.androidx.compose.ui.tooling)
-  // Instrumented tests
-  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  debugImplementation(libs.androidx.compose.ui.test.manifest)
-
-  // Local tests: jUnit, coroutines, Android runner
+  // Local unit tests
   testImplementation(libs.junit)
-  testImplementation(libs.kotlinx.coroutines.test)
-
-  // Instrumented tests: jUnit rules and runners
-  androidTestImplementation(libs.androidx.test.core)
-  androidTestImplementation(libs.androidx.test.ext.junit)
-  androidTestImplementation(libs.androidx.test.runner)
-  androidTestImplementation(libs.androidx.test.espresso.core)
-
-  // Navigation
-  implementation(libs.androidx.navigation.compose)
-
-  // Room DB
-  implementation(libs.room.runtime)
-  implementation(libs.room.ktx)
-  add("kapt", libs.room.compiler)
-
-  // Hilt DI
-  implementation(libs.hilt.android)
-  add("kapt", libs.hilt.compiler)
-  implementation(libs.androidx.hilt.navigation.compose)
-
-  // WorkManager
-  implementation(libs.work.runtime.ktx)
-
-  // DataStore
-  implementation(libs.datastore.preferences)
-
-  // Kotlinx Serialization
-  implementation(libs.kotlinx.serialization.json)
-
-  // Material Icons Extended
-  implementation(libs.androidx.compose.material.icons.extended)
-
 
   // Google Credential Manager & Identity
   implementation("androidx.credentials:credentials:1.3.0")
