@@ -3948,6 +3948,50 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       }
     });
   });
+
+  describe('Step 29: Strict CSP Header (No unsafe-inline/unsafe-eval in script-src, No googleapis Wildcard) & External Asset Serving', () => {
+    test('1. CSP script-src excludes unsafe-inline, unsafe-eval, and cdn.tailwindcss.com; connect-src excludes *.googleapis.com wildcard', async () => {
+      for (const route of ['/', '/login', '/admin.html']) {
+        const res = await fetch(`${baseUrl}${route}`);
+        assert.strictEqual(res.status, 200);
+        const csp = res.headers.get('content-security-policy') || '';
+        assert.ok(csp.length > 0, `CSP header must be present on ${route}`);
+
+        const scriptSrcMatch = csp.match(/script-src\s+([^;]+)/i);
+        assert.ok(scriptSrcMatch, `script-src directive must exist on ${route}`);
+        const scriptSrc = scriptSrcMatch[1];
+        assert.ok(scriptSrc.includes("'self'"), 'script-src must include self');
+        assert.strictEqual(scriptSrc.includes("'unsafe-inline'"), false, `script-src on ${route} must NOT contain 'unsafe-inline'`);
+        assert.strictEqual(scriptSrc.includes("'unsafe-eval'"), false, `script-src on ${route} must NOT contain 'unsafe-eval'`);
+        assert.strictEqual(scriptSrc.includes('cdn.tailwindcss.com'), false, `script-src on ${route} must NOT contain cdn.tailwindcss.com`);
+
+        const connectSrcMatch = csp.match(/connect-src\s+([^;]+)/i);
+        assert.ok(connectSrcMatch, `connect-src directive must exist on ${route}`);
+        const connectSrc = connectSrcMatch[1];
+        assert.strictEqual(connectSrc.includes('*.googleapis.com'), false, `connect-src on ${route} must NOT use *.googleapis.com wildcard`);
+        assert.ok(connectSrc.includes('https://firestore.googleapis.com'), 'connect-src must allow firestore.googleapis.com');
+      }
+    });
+
+    test('2. Externalized CSS and JS assets are served with HTTP 200 and proper Content-Type', async () => {
+      const assets = [
+        ['/css/app.css', 'text/css'],
+        ['/css/login.css', 'text/css'],
+        ['/css/admin.css', 'text/css'],
+        ['/js/auth-guard.js', 'javascript'],
+        ['/js/app.js', 'javascript'],
+        ['/js/login-guard.js', 'javascript'],
+        ['/js/auth.js', 'javascript'],
+        ['/js/admin.js', 'javascript']
+      ];
+      for (const [assetPath, expectedType] of assets) {
+        const res = await fetch(`${baseUrl}${assetPath}`);
+        assert.strictEqual(res.status, 200, `${assetPath} must return 200`);
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        assert.ok(ct.includes(expectedType), `${assetPath} content-type "${ct}" should include "${expectedType}"`);
+      }
+    });
+  });
 });
 
 

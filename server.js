@@ -251,42 +251,36 @@ validateSecretsConfig();
 // =============================================
 const helmet = require('helmet');
 
-// Apply Helmet Security Headers
+// Apply Helmet Security Headers (Strict CSP: no 'unsafe-inline' or 'unsafe-eval' in script-src)
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
       scriptSrc: [
-        "'self'",
-        "'unsafe-inline'",
-        "'unsafe-eval'",
-        "https://www.gstatic.com",
-        "https://accounts.google.com",
-        "https://apis.google.com",
-        "https://cdn.jsdelivr.net",
-        "https://cdn.tailwindcss.com"
+        "'self'",                      // Externalized first-party bundles (js/*.js)
+        "https://www.gstatic.com",     // Firebase JS SDK compat & reCAPTCHA assets
+        "https://accounts.google.com", // Google Identity Services (GIS) sign-in
+        "https://apis.google.com",     // Firebase Auth / Google API loader
+        "https://www.google.com"       // reCAPTCHA widget for Firebase Phone OTP
       ],
       styleSrc: [
         "'self'",
-        "'unsafe-inline'",
+        "'unsafe-inline'",             // Required for dynamic inline style attributes in rendered views
         "https://fonts.googleapis.com",
         "https://fonts.gstatic.com"
       ],
       fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
       imgSrc: ["'self'", "data:", "blob:", "https:"],
       connectSrc: [
-        "'self'",
-        "https://habbittracker-1.onrender.com",
-        "https://*.onrender.com",
-        "https://appassets.androidplatform.net",
-        "https://firestore.googleapis.com",
-        "https://identitytoolkit.googleapis.com",
-        "https://securetoken.googleapis.com",
-        "https://generativelanguage.googleapis.com",
-        "https://accounts.google.com",
-        "https://*.googleapis.com"
+        "'self'",                               // Same-origin backend API
+        "https://habbittracker-1.onrender.com", // Production Render API origin (for Android WebView)
+        "https://appassets.androidplatform.net",// Android WebViewAssetLoader local assets origin
+        "https://firestore.googleapis.com",     // Cloud Firestore real-time listeners (nudges & profile)
+        "https://identitytoolkit.googleapis.com",// Firebase Auth & Phone OTP verification
+        "https://securetoken.googleapis.com",   // Firebase Auth token refresh
+        "https://accounts.google.com"           // Google Identity Services (GIS)
       ],
-      frameSrc: ["'self'", "https://accounts.google.com"],
+      frameSrc: ["'self'", "https://accounts.google.com", "https://www.google.com"],
       objectSrc: ["'none'"],
       upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
     }
