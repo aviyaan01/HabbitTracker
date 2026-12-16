@@ -1461,12 +1461,45 @@
 
         let lastSettingsOpener = null;
 
+        function getFocusableElements(container) {
+          if (!container || typeof container.querySelectorAll !== "function") return [];
+          return Array.from(container.querySelectorAll(
+            'button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )).filter(el => el.offsetParent !== null || el === document.activeElement);
+        }
+
+        function trapDialogFocus(e, container) {
+          if (e.key !== "Tab" || !container) return;
+          const focusables = getFocusableElements(container);
+          if (!focusables.length) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey) {
+            if (document.activeElement === first || !container.contains(document.activeElement)) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (document.activeElement === last || !container.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+
+        function syncBodyScrollLock() {
+          if (typeof document === "undefined" || !document.body || !document.body.classList) return;
+          const anyOpen = ["nav-drawer", "settings-modal", "messages-hub-modal"].some(id => {
+            const el = document.getElementById(id);
+            return Boolean(el && el.classList && el.classList.contains("open"));
+          });
+          document.body.classList.toggle("modal-open", anyOpen);
+        }
+
         function renderSettingsModalContent() {
-          const body = document.getElementById('settings-modal-body');
+          const body = document.getElementById("settings-modal-body");
           if (!body) return;
-          const syncText = localStorage.getItem('cloud_account_last_sync')
-            ? 'Synced: ' + esc(localStorage.getItem('cloud_account_last_sync'))
-            : 'Cloud Sync: Ready';
+          const syncText = localStorage.getItem("cloud_account_last_sync")
+            ? "Synced: " + esc(localStorage.getItem("cloud_account_last_sync"))
+            : "Cloud Sync: Ready";
 
           const themesHtml = VISUAL_THEMES.map(t => {
             const isActive = currentTheme === t.id;
@@ -1475,24 +1508,15 @@
               <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.name)}</span>
               ${isActive ? '<span style="font-size:11px;font-weight:800;color:var(--ember);">✓</span>' : ''}
             </button>`;
-          }).join('');
+          }).join("");
 
           body.innerHTML = `
             <section class="settings-section" aria-label="Appearance">
               <h3 class="settings-section-title">🎨 Appearance (6 Themes)</h3>
               <div class="settings-theme-grid">${themesHtml}</div>
             </section>
-            <section class="settings-section" aria-label="Alarms and Notifications">
-              <h3 class="settings-section-title">🔔 Alarms &amp; Notifications</h3>
-              <div class="settings-action-stack">
-                <button type="button" class="settings-row-btn" data-action="open-ringtone-from-settings">
-                  <span>🎵 Alarm Ringtone, 30s Trimmer &amp; Vibration</span>
-                  <span aria-hidden="true">›</span>
-                </button>
-              </div>
-            </section>
             <section class="settings-section" aria-label="Backup and Data">
-              <h3 class="settings-section-title">🛡️ Cloud Backup &amp; Local Data (${syncText})</h3>
+              <h3 class="settings-section-title">🛡️ Backup &amp; Data (${syncText})</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="backup-cloud">
                   <span>☁️ Backup to Cloud Account</span><span aria-hidden="true">›</span>
@@ -1514,14 +1538,29 @@
             <section class="settings-section" aria-label="Account and Privacy">
               <h3 class="settings-section-title">🔐 Account &amp; Privacy</h3>
               <div class="settings-action-stack">
+                <button type="button" class="settings-row-btn" data-action="open-edit-profile-from-settings">
+                  <span>✏️ Edit Profile</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn" data-action="open-change-password-from-settings">
+                  <span>🔑 Change Password</span><span aria-hidden="true">›</span>
+                </button>
                 <button type="button" class="settings-row-btn" data-action="open-privacy-info">
                   <span>🔒 Privacy &amp; Data Protection Info</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="handle-logout">
-                  <span>🚪 Log Out (${esc(currentUser || 'Guest')})</span><span aria-hidden="true">›</span>
+                  <span>🚪 Log Out (${esc(currentUser || "Guest")})</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn danger" data-action="handle-delete-account">
                   <span>🗑️ Delete Account &amp; All Data</span><span aria-hidden="true">›</span>
+                </button>
+              </div>
+            </section>
+            <section class="settings-section" aria-label="Alarms and Notifications">
+              <h3 class="settings-section-title">🔔 Alarms &amp; Notifications</h3>
+              <div class="settings-action-stack">
+                <button type="button" class="settings-row-btn" data-action="open-ringtone-from-settings">
+                  <span>🔔 Alarms &amp; Notifications (Ringtone, 30s Trimmer &amp; Vibration)</span>
+                  <span aria-hidden="true">›</span>
                 </button>
               </div>
             </section>
@@ -1530,23 +1569,32 @@
 
         function openSettingsModal(openerEl) {
           lastSettingsOpener = openerEl || document.activeElement;
-          const modal = document.getElementById('settings-modal');
+          const modal = document.getElementById("settings-modal");
           if (!modal) return;
           renderSettingsModalContent();
-          modal.classList.add('open');
-          modal.style.display = 'flex';
-          modal.setAttribute('aria-hidden', 'false');
-          const closeBtn = document.getElementById('settings-modal-close-btn');
+          modal.classList.add("open");
+          modal.style.display = "flex";
+          modal.setAttribute("aria-hidden", "false");
+          const openerBtn = document.getElementById("topbar-settings-btn");
+          if (openerBtn) openerBtn.setAttribute("aria-expanded", "true");
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (typeof history !== "undefined" && history.pushState && (!history.state || history.state.sheet !== "settings")) {
+            try { history.pushState({ tab: activeTab, sheet: "settings" }, "", window.location.href); } catch (_) {}
+          }
+          const closeBtn = document.getElementById("settings-modal-close-btn");
           if (closeBtn) closeBtn.focus();
         }
 
         function closeSettingsModal(restoreFocus = true) {
-          const modal = document.getElementById('settings-modal');
+          const modal = document.getElementById("settings-modal");
           if (!modal) return;
-          modal.classList.remove('open');
-          modal.style.display = 'none';
-          modal.setAttribute('aria-hidden', 'true');
-          if (restoreFocus && lastSettingsOpener && typeof lastSettingsOpener.focus === 'function') {
+          modal.classList.remove("open");
+          modal.style.display = "none";
+          modal.setAttribute("aria-hidden", "true");
+          const openerBtn = document.getElementById("topbar-settings-btn");
+          if (openerBtn) openerBtn.setAttribute("aria-expanded", "false");
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (restoreFocus && lastSettingsOpener && typeof lastSettingsOpener.focus === "function") {
             lastSettingsOpener.focus();
           }
         }
@@ -7118,6 +7166,13 @@
         }
 
         document.addEventListener('keydown', (e) => {
+          if (e.key === "Tab") {
+            const settingsModal = document.getElementById("settings-modal");
+            if (settingsModal && settingsModal.classList.contains("open")) {
+              trapDialogFocus(e, settingsModal);
+              return;
+            }
+          }
           if (e.key === 'Escape') {
             const messagesModal = document.getElementById('messages-hub-modal');
             if (messagesModal && messagesModal.classList.contains('open')) {
@@ -7348,6 +7403,19 @@
             case 'close-settings-modal': closeSettingsModal(true); break;
             case 'close-settings-backdrop': if (e.target && e.target.id === 'settings-modal') closeSettingsModal(true); break;
             case 'open-ringtone-from-settings': closeSettingsModal(false); handleBellClick(); break;
+            case 'open-edit-profile-from-settings': closeSettingsModal(false); openEditProfileModal(); break;
+            case 'open-change-password-from-settings': {
+              closeSettingsModal(false);
+              openEditProfileModal();
+              setTimeout(() => {
+                const passEl = document.getElementById('edit-profile-current-pass');
+                if (passEl) {
+                  passEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  passEl.focus();
+                }
+              }, 120);
+              break;
+            }
             case 'open-privacy-info': openPrivacyInfoModal(); break;
             case 'refresh-friends-list': loadFriendsList(); loadLeaderboard(); showToast('🔄 Friends & Leaderboard updated!'); break;
             case 'execute-inline-friend-search': executeInlineFriendSearch(document.getElementById('inline-friend-search-input')?.value || ''); break;

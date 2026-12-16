@@ -6675,6 +6675,10 @@ a:focus-visible,
 
 
 /* ===== STEP 3: UNIFIED SETTINGS SHEET ===== */
+body.modal-open,
+body.drawer-open {
+  overflow: hidden !important;
+}
 .settings-sheet-card {
   max-width: 520px;
   width: 94%;
