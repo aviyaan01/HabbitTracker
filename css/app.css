@@ -7241,3 +7241,31 @@ body.drawer-open {
   color: #b91c1c;
   border-color: rgba(185, 28, 28, 0.3);
 }
+
+/* ===== TOPBAR LEFT (HAMBURGER + BRAND) ===== */
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.topbar-left .brand {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+.topbar-icon-btn:focus-visible,
+.nav-drawer-close:focus-visible,
+.nav-drawer-item:focus-visible,
+.nav-drawer-profile:focus-visible,
+.sheet-close-btn:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+[data-theme="daylight"] .topbar-icon-btn:focus-visible,
+[data-theme="daylight"] .nav-drawer-close:focus-visible,
+[data-theme="daylight"] .nav-drawer-item:focus-visible,
+[data-theme="daylight"] .nav-drawer-profile:focus-visible,
+[data-theme="daylight"] .sheet-close-btn:focus-visible {
+  outline-color: #0369a1;
+}

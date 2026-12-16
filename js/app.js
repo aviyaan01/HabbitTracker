@@ -3436,12 +3436,12 @@
             ? `<span class="topbar-icon-badge" aria-hidden="true">${totalActiveAlarmsToday}</span>`
             : '';
           return `
-            <button type="button" class="topbar-icon-btn" id="topbar-messages-btn" data-action="open-messages-hub" aria-label="Messages" title="Messages">
+            <button type="button" class="topbar-icon-btn" id="topbar-messages-btn" data-action="open-messages-hub" aria-label="Messages" aria-expanded="false" aria-controls="messages-hub-modal" title="Messages">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
               </svg>
             </button>
-            <button type="button" class="topbar-icon-btn" id="topbar-settings-btn" data-action="open-settings-modal" aria-label="Settings" title="Settings">
+            <button type="button" class="topbar-icon-btn" id="topbar-settings-btn" data-action="open-settings-modal" aria-label="Settings" aria-expanded="false" aria-controls="settings-modal" title="Settings">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -6916,13 +6916,22 @@
 
           app.innerHTML = `
     <div class="topbar">
-      <div class="brand" data-action="set-tab" data-tab="daily" style="cursor:pointer;" title="Go to Daily Habits">
+      <div class="topbar-left">
+        <button type="button" class="topbar-icon-btn" id="topbar-menu-btn" data-action="open-nav-drawer" aria-label="Open navigation menu" aria-expanded="false" aria-controls="nav-drawer" title="Menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
+        <div class="brand" data-action="set-tab" data-tab="daily" style="cursor:pointer;" title="Go to Daily Habits">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
         </div>
         <div>
           <h1>HabbitTracker${isPro() ? `<span class="pro-badge-brand">⭐ ${currentPlan.toUpperCase()}</span>` : ''}</h1>
         </div>
+      </div>
       </div>
       <div class="profile-section">
         ${renderTopbarActions(totalActiveAlarmsToday)}
