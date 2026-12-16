@@ -371,8 +371,24 @@
         let currentTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'default';
         let activeChallenges = JSON.parse(localStorage.getItem(STORAGE_ACTIVE_CHALL_KEY) || '[]');
         let referralCode = localStorage.getItem(STORAGE_REFERRAL_KEY) || generateReferralCode();
+        const NAV_TABS = [
+          { id: 'daily', label: 'Daily', icon: '📅' },
+          { id: 'weekly', label: 'Weekly', icon: '📊' },
+          { id: 'monthly', label: 'Monthly', icon: '🗓️' },
+          { id: 'friends', label: 'Friends', icon: '👥' },
+          { id: 'account', label: 'Profile', icon: '👤' }
+        ];
+
+        function resolveInitialTab(searchStr) {
+          const params = new URLSearchParams(searchStr || '');
+          const raw = (params.get('tab') || 'daily').toLowerCase().trim();
+          if (raw === 'leaderboard') return 'friends';
+          if (['daily', 'weekly', 'monthly', 'friends', 'account', 'history'].includes(raw)) return raw;
+          return 'daily';
+        }
+
         const urlParams = new URLSearchParams(window.location.search);
-        let activeTab = urlParams.get('tab') || 'daily';
+        let activeTab = resolveInitialTab(window.location.search);
         let dailyDate = new Date();
         let weekAnchor = new Date();
         let monthAnchor = new Date();
@@ -3172,7 +3188,7 @@
 
             // Swipe threshold: 50px horizontally & predominantly horizontal
             if (Math.abs(diffX) >= 50 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
-              const TAB_ORDER = ['daily', 'weekly', 'monthly', 'account'];
+              const TAB_ORDER = ['daily', 'weekly', 'monthly', 'friends', 'account'];
               const curIdx = TAB_ORDER.indexOf(activeTab);
               if (diffX < 0) {
                 // Swiped Left -> Advance to next tab
@@ -3197,13 +3213,23 @@
         });
 
         function renderTabs() {
-          return `<div class="tabs" id="main-tabs" role="tablist" aria-label="Navigation">
+          const pendingReqCount = (cachedFriendRequests && cachedFriendRequests.length) ? cachedFriendRequests.length : 0;
+          return `<nav class="tabs" id="main-tabs" role="tablist" aria-label="Main Navigation">
     <div class="tab-indicator-glide" id="main-tab-indicator"></div>
-    <div class="tab ${activeTab === 'daily' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'daily'}" id="tab-daily" data-action="set-tab" data-tab="daily">Daily</div>
-    <div class="tab ${activeTab === 'weekly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'weekly'}" id="tab-weekly" data-action="set-tab" data-tab="weekly">Weekly</div>
-    <div class="tab ${activeTab === 'monthly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'monthly'}" id="tab-monthly" data-action="set-tab" data-tab="monthly">Monthly</div>
-    <div class="tab ${activeTab === 'account' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'account'}" id="tab-account" data-action="set-tab" data-tab="account" title="Account & Profile">${currentUser ? '👤 Profile' : '🔐 Login'}</div>
-  </div>`;
+    ${NAV_TABS.map(t => {
+      const label = (t.id === 'account' && !currentUser) ? 'Login' : t.label;
+      const icon = (t.id === 'account' && !currentUser) ? '🔐' : t.icon;
+      const badge = (t.id === 'friends' && pendingReqCount > 0)
+        ? `<span class="tab-badge" aria-label="${pendingReqCount} friend requests">${pendingReqCount}</span>`
+        : '';
+      const isSelected = activeTab === t.id;
+      return `<button type="button" class="tab ${isSelected ? 'active' : ''}" role="tab" aria-selected="${isSelected}" id="tab-${t.id}" data-action="set-tab" data-tab="${t.id}">
+        <span class="tab-icon" aria-hidden="true">${icon}</span>
+        <span class="tab-label">${label}</span>
+        ${badge}
+      </button>`;
+    }).join('')}
+  </nav>`;
         }
 
         // =============================================
@@ -6084,7 +6110,7 @@
               <div class="profile-badge-row">
                 ${displayBlood}
                 ${displayClass}
-                <span class="badge-plan" style="background:rgba(255,114,82,0.12);color:var(--ember);border:1px solid rgba(255,114,82,0.3);cursor:pointer;" data-action="scroll-to" data-scroll-target="profile-friends-section" title="View Friends & Partners">👥 ${cachedFriends.length} ${cachedFriends.length === 1 ? 'Friend' : 'Friends'}</span>
+                <span class="badge-plan" style="background:rgba(255,114,82,0.12);color:var(--ember);border:1px solid rgba(255,114,82,0.3);cursor:pointer;" data-action="set-tab" data-tab="friends" title="View Friends & Partners">👥 ${cachedFriends.length} ${cachedFriends.length === 1 ? 'Friend' : 'Friends'}</span>
               </div>
             </div>
           </div>
@@ -6140,8 +6166,7 @@
       <!-- Habit Progress & 52-Week Activity Heatmap (Shifted directly into Profile) -->
       ${renderAnalytics()}
 
-      <!-- Friends & Habit Partners Section -->
-      ${renderFriendsPage()}
+
 
       <!-- Rock-Solid Cloud & Local Backup Hub -->
       <div class="cloud-control-card">
@@ -6635,6 +6660,7 @@
           if (activeTab === 'daily') body = renderDaily();
           else if (activeTab === 'weekly') body = renderWeekly();
           else if (activeTab === 'monthly') body = renderMonthly();
+          else if (activeTab === 'friends') body = renderFriendsPage();
           else if (activeTab === 'history') body = renderHistory();
           else if (activeTab === 'coach') body = renderAICoach();
           else if (activeTab === 'challenges') body = renderChallenges();
@@ -6718,15 +6744,8 @@
         // =============================================
         // NAVIGATION & HABIT ACTIONS
         // =============================================
-        function setTab(t) {
-          if (t === 'friends') {
-            setTab('account');
-            setTimeout(() => {
-              const el = document.getElementById('profile-friends-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }, 80);
-            return;
-          }
+        function setTab(t, opts = {}) {
+          if (t === 'leaderboard') t = 'friends';
           if (t === 'analytics') {
             setTab('account');
             setTimeout(() => {
@@ -6761,7 +6780,14 @@
           activeTab = t;
           editingHabitId = null;
           editingTaskKey = null;
-          if (t === 'account') {
+          if (!opts.fromPopState && t !== 'daily' && typeof history !== 'undefined' && history.pushState) {
+            try {
+              const u = new URL(window.location.href);
+              u.searchParams.set('tab', t);
+              history.pushState({ tab: t }, '', u.toString());
+            } catch (_) {}
+          }
+          if (t === 'friends' || t === 'account') {
             loadSocialData(true);
           }
 
@@ -7052,6 +7078,44 @@
             closeThemeMenu();
           }
         });
+
+        // Android Back button (via WebView history.goBack -> popstate): close open sheets first, then return to Daily
+        window.addEventListener('popstate', (e) => {
+          const messagesModal = document.getElementById('messages-hub-modal');
+          if (messagesModal && messagesModal.classList.contains('open')) {
+            closeMessagesHub(true);
+            return;
+          }
+          const settingsModal = document.getElementById('settings-modal');
+          if (settingsModal && settingsModal.classList.contains('open')) {
+            closeSettingsModal(true);
+            return;
+          }
+          const directChat = document.getElementById('direct-chat-modal');
+          if (directChat && directChat.style.display === 'flex') {
+            closeDirectChatModal();
+            return;
+          }
+          const targetTab = (e.state && e.state.tab) ? e.state.tab : resolveInitialTab(window.location.search);
+          if (activeTab !== 'daily' && targetTab !== activeTab) {
+            setTab(targetTab || 'daily', { fromPopState: true });
+          } else if (activeTab !== 'daily') {
+            setTab('daily', { fromPopState: true });
+          }
+        });
+
+        // Hide fixed mobile bottom nav while software keyboard is open (Android adjustResize + visualViewport)
+        function updateKeyboardNavState() {
+          const activeEl = document.activeElement;
+          const isInputFocused = Boolean(activeEl && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName));
+          const vpShrunk = Boolean(window.visualViewport && window.innerHeight && window.visualViewport.height < window.innerHeight * 0.78);
+          document.body.classList.toggle('keyboard-open', isInputFocused || vpShrunk);
+        }
+        document.addEventListener('focusin', updateKeyboardNavState);
+        document.addEventListener('focusout', () => setTimeout(updateKeyboardNavState, 120));
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', updateKeyboardNavState);
+        }
 
         document.addEventListener('keydown', (e) => {
           if (e.key === 'Escape') {

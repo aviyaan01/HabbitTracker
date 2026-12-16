@@ -6938,3 +6938,79 @@ a:focus-visible,
   color: #ffffff;
 }
 
+
+
+/* ===== STEP 2: MOBILE BOTTOM NAV (<768px) & 5-TAB ICON+LABEL BAR ===== */
+.tabs .tab {
+  border: none;
+  background: transparent;
+  font-family: var(--sans);
+  position: relative;
+}
+.tabs .tab .tab-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+.tabs .tab .tab-label {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.tabs .tab .tab-badge {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ember);
+  color: #120E0C;
+  font-size: 9.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 767px) {
+  .app {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .tabs {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 900 !important;
+    margin: 0 !important;
+    border-radius: 18px 18px 0 0 !important;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+    background: rgba(23, 18, 16, 0.96) !important;
+    backdrop-filter: blur(16px);
+    border-top: 1px solid var(--line) !important;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
+    gap: 4px !important;
+  }
+  [data-theme="daylight"] .tabs {
+    background: rgba(255, 255, 255, 0.96) !important;
+    border-top: 1px solid rgba(15, 23, 42, 0.1) !important;
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+  }
+  .tabs .tab {
+    flex: 1;
+    flex-direction: column !important;
+    min-height: 48px !important;
+    padding: 6px 2px !important;
+    gap: 2px !important;
+  }
+  .tabs .tab .tab-icon {
+    font-size: 17px;
+  }
+  .tabs .tab .tab-label {
+    font-size: 10.5px !important;
+    line-height: 1.1;
+  }
+  body.keyboard-open .tabs {
+    display: none !important;
+  }
+}
+

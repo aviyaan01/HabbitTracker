@@ -580,4 +580,108 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
     assert.strictEqual(/<div class="success-title">\$\{title\}<\/div>/.test(appSource), false, 'success-title must be escaped');
     assert.strictEqual(/<div class="success-sub">\$\{sub\}<\/div>/.test(appSource), false, 'success-sub must be escaped');
   });
+
+  test('Navigation config (NAV_TABS) has 5 icon+label tabs and resolveInitialTab maps ?tab= URLs safely', () => {
+    const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+    const navMatch = appSource.match(/const NAV_TABS = \[([\s\S]*?)\];/);
+    assert.ok(navMatch, 'NAV_TABS config must exist in js/app.js');
+    const resolveSrc = extractFunctionSource(appSource, 'function resolveInitialTab(');
+
+    const ctx = { URLSearchParams };
+    vm.runInNewContext(`const NAV_TABS = [${navMatch[1]}];
+${resolveSrc}
+this.NAV_TABS = NAV_TABS; this.resolveInitialTab = resolveInitialTab;`, ctx);
+
+    assert.strictEqual(ctx.NAV_TABS.length, 5, 'Bottom/main nav must have at most 5 tabs');
+    assert.deepStrictEqual(Array.from(ctx.NAV_TABS, t => t.id), ['daily', 'weekly', 'monthly', 'friends', 'account']);
+    for (const t of ctx.NAV_TABS) {
+      assert.ok(t.icon && t.label, `Tab ${t.id} must have both icon and label`);
+    }
+
+    assert.strictEqual(ctx.resolveInitialTab(''), 'daily');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=daily'), 'daily');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=weekly'), 'weekly');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=monthly'), 'monthly');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=friends'), 'friends');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=account'), 'account');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=leaderboard'), 'friends', 'Legacy leaderboard deep link maps to friends');
+    assert.strictEqual(ctx.resolveInitialTab('?tab=unknown_xss'), 'daily', 'Unknown tab falls back to daily');
+  });
+
+  test('Settings and Messages hub modals open, close, and return focus to opener cleanly', () => {
+    const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+    const openSettingsSrc = extractFunctionSource(appSource, 'function openSettingsModal(');
+    const closeSettingsSrc = extractFunctionSource(appSource, 'function closeSettingsModal(');
+    const openMsgSrc = extractFunctionSource(appSource, 'function openMessagesHub(');
+    const closeMsgSrc = extractFunctionSource(appSource, 'function closeMessagesHub(');
+
+    function makeModalEl() {
+      const classes = new Set();
+      return {
+        style: { display: 'none' },
+        attrs: {},
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          contains: c => classes.has(c)
+        },
+        setAttribute(k, v) { this.attrs[k] = v; }
+      };
+    }
+
+    const settingsModal = makeModalEl();
+    const messagesModal = makeModalEl();
+    let settingsCloseFocused = false;
+    let messagesCloseFocused = false;
+    let openerFocused = 0;
+    const opener = { focus: () => { openerFocused++; } };
+
+    const ctx = {
+      currentUser: null,
+      cachedFriends: [],
+      lastSettingsOpener: null,
+      lastMessagesOpener: null,
+      renderSettingsModalContent: () => {},
+      renderMessagesHubContent: () => {},
+      document: {
+        activeElement: opener,
+        getElementById: (id) => {
+          if (id === 'settings-modal') return settingsModal;
+          if (id === 'messages-hub-modal') return messagesModal;
+          if (id === 'settings-modal-close-btn') return { focus: () => { settingsCloseFocused = true; } };
+          if (id === 'messages-hub-close-btn') return { focus: () => { messagesCloseFocused = true; } };
+          return null;
+        }
+      }
+    };
+
+    vm.runInNewContext(
+      `${openSettingsSrc}
+${closeSettingsSrc}
+${openMsgSrc}
+${closeMsgSrc}
+this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsModal;this.openMessagesHub=openMessagesHub;this.closeMessagesHub=closeMessagesHub;`,
+      ctx
+    );
+
+    ctx.openSettingsModal(opener);
+    assert.strictEqual(settingsModal.classList.contains('open'), true);
+    assert.strictEqual(settingsModal.attrs['aria-hidden'], 'false');
+    assert.strictEqual(settingsCloseFocused, true);
+
+    ctx.closeSettingsModal(true);
+    assert.strictEqual(settingsModal.classList.contains('open'), false);
+    assert.strictEqual(settingsModal.attrs['aria-hidden'], 'true');
+    assert.strictEqual(openerFocused, 1);
+
+    ctx.openMessagesHub(opener);
+    assert.strictEqual(messagesModal.classList.contains('open'), true);
+    assert.strictEqual(messagesModal.attrs['aria-hidden'], 'false');
+    assert.strictEqual(messagesCloseFocused, true);
+
+    ctx.closeMessagesHub(true);
+    assert.strictEqual(messagesModal.classList.contains('open'), false);
+    assert.strictEqual(messagesModal.attrs['aria-hidden'], 'true');
+    assert.strictEqual(openerFocused, 2);
+  });
 });
