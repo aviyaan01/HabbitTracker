@@ -1487,7 +1487,7 @@
 
         function syncBodyScrollLock() {
           if (typeof document === "undefined" || !document.body || !document.body.classList) return;
-          const anyOpen = ["nav-drawer", "settings-modal", "messages-hub-modal"].some(id => {
+          const anyOpen = ["nav-drawer", "settings-modal", "messages-hub-modal", "help-modal"].some(id => {
             const el = document.getElementById(id);
             return Boolean(el && el.classList && el.classList.contains("open"));
           });
@@ -1675,6 +1675,145 @@
           if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
           if (restoreFocus && lastMessagesOpener && typeof lastMessagesOpener.focus === "function") {
             lastMessagesOpener.focus();
+          }
+        }
+
+        let lastDrawerOpener = null;
+        let lastHelpOpener = null;
+
+        function renderNavDrawerContent() {
+          const body = document.getElementById("nav-drawer-body");
+          if (!body) return;
+          const displayName = (userProfile && userProfile.fullName) ? userProfile.fullName : (currentUser || "Guest");
+          const handleText = currentUser ? "@" + currentUser : "Not signed in";
+          const initial = (displayName || "U").charAt(0).toUpperCase();
+          const avatarHtml = (userProfile && userProfile.photo)
+            ? renderAvatarHtml(userProfile.photo, displayName, "width:100%;height:100%;object-fit:cover;", initial)
+            : esc(initial);
+          const planLabel = isPro() ? String(currentPlan || "PRO").toUpperCase() : "FREE";
+          const pendingReqCount = (cachedFriendRequests && cachedFriendRequests.length) ? cachedFriendRequests.length : 0;
+          const bellTodayStr = fmtDate(new Date());
+          const activeAlarmsCount = habits.filter(h => h.reminderTime && isScheduledFor(h, bellTodayStr) && !isDone(bellTodayStr, h.id)).length
+            + taskList(bellTodayStr).filter(t => t.reminderTime && !t.done).length;
+
+          body.innerHTML = `
+            <button type="button" class="nav-drawer-profile" data-action="drawer-nav" data-tab="account">
+              <div class="nav-drawer-avatar">${avatarHtml}</div>
+              <div class="nav-drawer-profile-meta">
+                <div class="nav-drawer-profile-name" id="nav-drawer-title">${esc(displayName)}</div>
+                <div class="nav-drawer-profile-sub">
+                  <span>${esc(handleText)}</span>
+                  <span class="nav-drawer-plan">${esc(planLabel)}</span>
+                </div>
+              </div>
+              <span aria-hidden="true" style="color:var(--muted);font-size:16px;">›</span>
+            </button>
+            <nav class="nav-drawer-group" aria-label="Primary drawer links">
+              <button type="button" class="nav-drawer-item ${activeTab === 'account' ? 'active' : ''}" data-action="drawer-nav" data-tab="account">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">👤</span><span>Profile</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="nav-drawer-item ${activeTab === 'friends' ? 'active' : ''}" data-action="drawer-nav" data-tab="friends">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">👥</span><span>Friends &amp; Requests</span></span>
+                ${pendingReqCount > 0 ? `<span class="nav-drawer-badge">${pendingReqCount}</span>` : '<span aria-hidden="true">›</span>'}
+              </button>
+              <button type="button" class="nav-drawer-item" data-action="drawer-nav" data-tab="leaderboard">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🏆</span><span>Leaderboard</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="nav-drawer-item ${activeTab === 'history' ? 'active' : ''}" data-action="drawer-nav" data-tab="history">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">📜</span><span>History</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </nav>
+            <div class="nav-drawer-divider" role="separator"></div>
+            <div class="nav-drawer-group">
+              <button type="button" class="nav-drawer-item" data-action="drawer-open-alarms">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🔔</span><span>Alarms &amp; Notifications</span></span>
+                ${activeAlarmsCount > 0 ? `<span class="nav-drawer-badge">${activeAlarmsCount}</span>` : '<span aria-hidden="true">›</span>'}
+              </button>
+              <button type="button" class="nav-drawer-item" data-action="drawer-open-upcoming">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🚀</span><span>Challenges, AI Coach &amp; Upgrade</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+            <div class="nav-drawer-divider" role="separator"></div>
+            <div class="nav-drawer-group">
+              <button type="button" class="nav-drawer-item" data-action="drawer-open-help">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">❓</span><span>Help</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+              <a class="nav-drawer-item" href="privacy-policy.html" target="_blank" rel="noopener noreferrer">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🛡️</span><span>Privacy Policy</span></span>
+                <span aria-hidden="true">↗</span>
+              </a>
+            </div>
+            <div class="nav-drawer-footer">
+              <button type="button" class="nav-drawer-item logout" data-action="drawer-logout">
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🚪</span><span>Log out</span></span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+          `;
+        }
+
+        function openNavDrawer(openerEl) {
+          lastDrawerOpener = openerEl || document.getElementById("topbar-menu-btn") || document.activeElement;
+          const drawer = document.getElementById("nav-drawer");
+          if (!drawer) return;
+          renderNavDrawerContent();
+          drawer.classList.add("open");
+          drawer.setAttribute("aria-hidden", "false");
+          const menuBtn = document.getElementById("topbar-menu-btn");
+          if (menuBtn) menuBtn.setAttribute("aria-expanded", "true");
+          if (typeof document !== "undefined" && document.body && document.body.classList) {
+            document.body.classList.add("drawer-open");
+          }
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (typeof history !== "undefined" && history.pushState && (!history.state || history.state.sheet !== "drawer")) {
+            try { history.pushState({ tab: activeTab, sheet: "drawer" }, "", window.location.href); } catch (_) {}
+          }
+          const closeBtn = document.getElementById("nav-drawer-close-btn");
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function closeNavDrawer(restoreFocus = true) {
+          const drawer = document.getElementById("nav-drawer");
+          if (!drawer) return;
+          drawer.classList.remove("open");
+          drawer.setAttribute("aria-hidden", "true");
+          const menuBtn = document.getElementById("topbar-menu-btn");
+          if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+          if (typeof document !== "undefined" && document.body && document.body.classList) {
+            document.body.classList.remove("drawer-open");
+          }
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (restoreFocus && lastDrawerOpener && typeof lastDrawerOpener.focus === "function") {
+            lastDrawerOpener.focus();
+          }
+        }
+
+        function openHelpModal(openerEl) {
+          lastHelpOpener = openerEl || document.activeElement;
+          const modal = document.getElementById("help-modal");
+          if (!modal) return;
+          modal.classList.add("open");
+          modal.style.display = "flex";
+          modal.setAttribute("aria-hidden", "false");
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          const closeBtn = document.getElementById("help-modal-close-btn");
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function closeHelpModal(restoreFocus = true) {
+          const modal = document.getElementById("help-modal");
+          if (!modal) return;
+          modal.classList.remove("open");
+          modal.style.display = "none";
+          modal.setAttribute("aria-hidden", "true");
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (restoreFocus && lastHelpOpener && typeof lastHelpOpener.focus === "function") {
+            lastHelpOpener.focus();
           }
         }
 
@@ -7138,6 +7277,16 @@
 
         // Android Back button (via WebView history.goBack -> popstate): close open sheets first, then return to Daily
         window.addEventListener('popstate', (e) => {
+          const navDrawer = document.getElementById("nav-drawer");
+          if (navDrawer && navDrawer.classList.contains("open")) {
+            closeNavDrawer(true);
+            return;
+          }
+          const helpModal = document.getElementById("help-modal");
+          if (helpModal && helpModal.classList.contains("open")) {
+            closeHelpModal(true);
+            return;
+          }
           const messagesModal = document.getElementById('messages-hub-modal');
           if (messagesModal && messagesModal.classList.contains('open')) {
             closeMessagesHub(true);
@@ -7176,6 +7325,16 @@
 
         document.addEventListener('keydown', (e) => {
           if (e.key === "Tab") {
+            const navDrawer = document.getElementById("nav-drawer");
+            if (navDrawer && navDrawer.classList.contains("open")) {
+              trapDialogFocus(e, navDrawer);
+              return;
+            }
+            const helpModal = document.getElementById("help-modal");
+            if (helpModal && helpModal.classList.contains("open")) {
+              trapDialogFocus(e, helpModal);
+              return;
+            }
             const settingsModal = document.getElementById("settings-modal");
             if (settingsModal && settingsModal.classList.contains("open")) {
               trapDialogFocus(e, settingsModal);
@@ -7188,6 +7347,16 @@
             }
           }
           if (e.key === 'Escape') {
+            const navDrawer = document.getElementById("nav-drawer");
+            if (navDrawer && navDrawer.classList.contains("open")) {
+              closeNavDrawer(true);
+              return;
+            }
+            const helpModal = document.getElementById("help-modal");
+            if (helpModal && helpModal.classList.contains("open")) {
+              closeHelpModal(true);
+              return;
+            }
             const messagesModal = document.getElementById('messages-hub-modal');
             if (messagesModal && messagesModal.classList.contains('open')) {
               closeMessagesHub(true);
@@ -7403,6 +7572,29 @@
             case 'cancel-friend-request': handleCancelRequest(target, target.getAttribute('data-username')); break;
             case 'retry-friend-search': executeFriendSearch(friendSearchQuery); break;
             case 'clear-inline-friend-search': clearInlineFriendSearch(); break;
+            case 'open-nav-drawer': openNavDrawer(target); break;
+            case 'close-nav-drawer': closeNavDrawer(true); break;
+            case 'close-nav-drawer-backdrop': if (e.target && e.target.id === 'nav-drawer') closeNavDrawer(true); break;
+            case 'drawer-nav': {
+              const dest = target.getAttribute('data-tab') || 'daily';
+              closeNavDrawer(false);
+              if (dest === 'leaderboard') {
+                setTab('friends');
+                setTimeout(() => {
+                  const lb = document.getElementById('leaderboard-section') || document.querySelector('.leaderboard-card');
+                  if (lb) lb.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 140);
+              } else {
+                setTab(dest);
+              }
+              break;
+            }
+            case 'drawer-open-alarms': closeNavDrawer(false); handleBellClick(); break;
+            case 'drawer-open-upcoming': closeNavDrawer(false); showPricingModal('roadmap'); break;
+            case 'drawer-open-help': closeNavDrawer(false); openHelpModal(target); break;
+            case 'close-help-modal': closeHelpModal(true); break;
+            case 'close-help-backdrop': if (e.target && e.target.id === 'help-modal') closeHelpModal(true); break;
+            case 'drawer-logout': closeNavDrawer(false); handleLogout(); break;
             case 'open-messages-hub': openMessagesHub(target); break;
             case 'close-messages-hub': closeMessagesHub(true); break;
             case 'close-messages-hub-backdrop': if (e.target && e.target.id === 'messages-hub-modal') closeMessagesHub(true); break;

@@ -983,6 +983,44 @@
         </div>
       </div>
 
+      <!-- Left Navigation Side Drawer (Opened ONLY by hamburger button — no edge swipe) -->
+      <div class="nav-drawer-backdrop" id="nav-drawer" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="nav-drawer-title" data-action="close-nav-drawer-backdrop">
+        <aside class="nav-drawer-panel" data-stop-propagation="true">
+          <div class="nav-drawer-top">
+            <span class="nav-drawer-brand">HabbitTracker</span>
+            <button type="button" class="nav-drawer-close" id="nav-drawer-close-btn" data-action="close-nav-drawer" aria-label="Close navigation menu">✕</button>
+          </div>
+          <div class="nav-drawer-body" id="nav-drawer-body"></div>
+        </aside>
+      </div>
+
+      <!-- Help & Quick Guide Modal -->
+      <div class="modal-overlay" id="help-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="help-modal-title" data-action="close-help-backdrop">
+        <div class="modal-card settings-sheet-card" data-stop-propagation="true">
+          <div class="settings-sheet-header">
+            <div>
+              <h2 id="help-modal-title" class="settings-sheet-title">❓ Help &amp; Quick Guide</h2>
+              <p class="settings-sheet-subtitle">Navigation, reminders, backups &amp; shortcuts</p>
+            </div>
+            <button type="button" class="sheet-close-btn" id="help-modal-close-btn" data-action="close-help-modal" aria-label="Close help">✕</button>
+          </div>
+          <div class="settings-sheet-body">
+            <section class="settings-section">
+              <h3 class="settings-section-title">🧭 Navigating HabbitTracker</h3>
+              <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Use the main tabs for Daily, Weekly, Monthly, and Friends. Tap the ☰ menu for Profile, Leaderboard, History, Alarms &amp; Notifications, and the Upcoming Hub.</p>
+            </section>
+            <section class="settings-section">
+              <h3 class="settings-section-title">🛡️ Keeping Data Safe</h3>
+              <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Open ⚙️ Settings anytime to switch among 6 themes, trigger Cloud Backup/Restore, or export/import a local JSON snapshot.</p>
+            </section>
+            <section class="settings-section">
+              <h3 class="settings-section-title">⌨️ Keyboard &amp; Back Button</h3>
+              <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Press Escape (or Android Back) to close the drawer, Settings, or Messages sheet first. Pressing Back from another tab returns to Daily before exiting.</p>
+            </section>
+          </div>
+        </div>
+      </div>
+
       <script src="js/app.js"></script>
 </body>
 
