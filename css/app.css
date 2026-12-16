@@ -6878,3 +6878,63 @@ a:focus-visible,
   border-color: rgba(15, 23, 42, 0.12);
 }
 
+
+
+/* ===== STEP 1: CLEAN TOPBAR ICON BUTTONS (MESSAGES + SETTINGS) ===== */
+.profile-section {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.topbar-icon-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+.topbar-icon-btn:hover {
+  border-color: var(--ember);
+  transform: translateY(-1px);
+}
+.topbar-icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.topbar-icon-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--ember);
+  color: #120E0C;
+  font-size: 9.5px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--paper);
+  pointer-events: none;
+}
+[data-theme="daylight"] .topbar-icon-btn {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+[data-theme="daylight"] .topbar-icon-badge {
+  background: #0369a1;
+  color: #ffffff;
+}
+

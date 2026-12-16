@@ -3209,6 +3209,26 @@
         // =============================================
         // PROFILE UI HEADER
         // =============================================
+        function renderTopbarActions(totalActiveAlarmsToday = 0) {
+          const alarmBadge = totalActiveAlarmsToday > 0
+            ? `<span class="topbar-icon-badge" aria-hidden="true">${totalActiveAlarmsToday}</span>`
+            : '';
+          return `
+            <button type="button" class="topbar-icon-btn" id="topbar-messages-btn" data-action="open-messages-hub" aria-label="Messages" title="Messages">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </button>
+            <button type="button" class="topbar-icon-btn" id="topbar-settings-btn" data-action="open-settings-modal" aria-label="Settings" title="Settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              ${alarmBadge}
+            </button>
+          `;
+        }
+
         function renderProfileHeader() {
           const proBadge = isPro() ? `<span class="pro-badge-brand">⭐ ${esc(currentPlan.toUpperCase())}</span>` : '';
           const activeThemeObj = VISUAL_THEMES.find(t => t.id === currentTheme) || VISUAL_THEMES[0];
@@ -6657,18 +6677,7 @@
                 ? `🔔 ${totalActiveAlarmsToday} active reminder${totalActiveAlarmsToday === 1 ? '' : 's'} scheduled for today (Click to customize ringtone, 30s trimmer & vibration)`
                 : '🔔 Alarm & Ringtone Settings (Click to customize sound, 30s trimmer & vibration)';
 
-              profSec.innerHTML = `
-                ${renderProfileHeader()}
-                <button class="bell-btn ${isBellActive ? 'on' : ''}" data-action="bell-click"
-                  style="position:relative;"
-                  aria-label="${bellTooltip}"
-                  title="${bellTooltip}">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                  </svg>
-                  ${totalActiveAlarmsToday > 0 ? `<span style="position:absolute;top:-4px;right:-4px;background:var(--ember);color:#fff;font-size:9.5px;font-weight:900;min-width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0 2px;border:1.5px solid var(--paper);box-shadow:0 0 8px rgba(255,90,54,0.7);pointer-events:none;">${totalActiveAlarmsToday}</span>` : ''}
-                </button>
-              `;
+              profSec.innerHTML = renderTopbarActions(totalActiveAlarmsToday);
             }
             return;
           }
@@ -6694,16 +6703,7 @@
         </div>
       </div>
       <div class="profile-section">
-        ${renderProfileHeader()}
-        <button class="bell-btn ${isBellActive ? 'on' : ''}" data-action="bell-click"
-          style="position:relative;"
-          aria-label="${bellTooltip}"
-          title="${bellTooltip}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-          </svg>
-          ${totalActiveAlarmsToday > 0 ? `<span style="position:absolute;top:-4px;right:-4px;background:var(--ember);color:#fff;font-size:9.5px;font-weight:900;min-width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0 2px;border:1.5px solid var(--paper);box-shadow:0 0 8px rgba(255,90,54,0.7);pointer-events:none;">${totalActiveAlarmsToday}</span>` : ''}
-        </button>
+        ${renderTopbarActions(totalActiveAlarmsToday)}
       </div>
     </div>
     ${renderTabs()}
