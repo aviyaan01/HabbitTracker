@@ -4002,6 +4002,247 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       }
     });
   });
+
+  describe('Step 30: Message Edit, Unsend, Unread Counters, Replies, Concurrency & Evidence', () => {
+    const { runPurgeJob } = require('../scripts/purge-deleted-accounts');
+
+    async function makeRequest(method, urlPath, body, token) {
+      const headers = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (body !== null && body !== undefined) headers['Content-Type'] = 'application/json';
+      const res = await fetch(`${baseUrl}${urlPath}`, {
+        method,
+        headers,
+        body: (body !== null && body !== undefined) ? JSON.stringify(body) : undefined
+      });
+      const json = await res.json().catch(() => ({}));
+      return { status: res.status, body: json };
+    }
+
+    async function makeFriendPair(prefix) {
+      const ts = Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 5);
+      const u1 = `${prefix}a_${ts}`;
+      const u2 = `${prefix}b_${ts}`;
+      const u3 = `${prefix}c_${ts}`;
+      const r1 = await makeRequest("POST", "/api/auth/register", { username: u1, password: "Password123!", fullName: "Alice Msg", className: "M1" });
+      const r2 = await makeRequest("POST", "/api/auth/register", { username: u2, password: "Password123!", fullName: "Bob Msg", className: "M1" });
+      const r3 = await makeRequest("POST", "/api/auth/register", { username: u3, password: "Password123!", fullName: "Stranger Msg", className: "M1" });
+      assert.strictEqual(r1.status, 200);
+      assert.strictEqual(r2.status, 200);
+      assert.strictEqual(r3.status, 200);
+      const t1 = r1.body.token, t2 = r2.body.token, t3 = r3.body.token;
+      await makeRequest("POST", "/api/friends/add", { friendUsername: u2 }, t1);
+      await makeRequest("POST", "/api/friends/accept", { friendUsername: u1 }, t2);
+      return { u1, u2, u3, t1, t2, t3 };
+    }
+
+    test('1. Authorization/IDOR: stranger gets 404, recipient cannot edit/unsend sender message', async () => {
+      const { u1, u2, u3, t1, t2, t3 } = await makeFriendPair("mauth");
+      const sent = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "Hello Bob!" }, t1);
+      assert.strictEqual(sent.status, 200);
+      const msgId = sent.body.message.id;
+
+      // Stranger cannot edit or unsend (must return 404 NOT_FOUND without leaking existence)
+      const stEdit = await makeRequest("PATCH", `/api/messages/${msgId}`, { conversationWith: u2, text: "Hacked" }, t3);
+      assert.strictEqual(stEdit.status, 404);
+      assert.strictEqual(stEdit.body.code, "NOT_FOUND");
+
+      const stDel = await makeRequest("DELETE", `/api/messages/${msgId}?scope=everyone&conversationWith=${u2}`, null, t3);
+      assert.strictEqual(stDel.status, 404);
+      assert.strictEqual(stDel.body.code, "NOT_FOUND");
+
+      // Recipient cannot edit or unsend sender message
+      const recEdit = await makeRequest("PATCH", `/api/messages/${msgId}`, { conversationWith: u1, text: "Tampered" }, t2);
+      assert.strictEqual(recEdit.status, 403);
+      assert.strictEqual(recEdit.body.code, "FORBIDDEN");
+
+      const recDel = await makeRequest("DELETE", `/api/messages/${msgId}?scope=everyone&conversationWith=${u1}`, null, t2);
+      assert.strictEqual(recDel.status, 403);
+      assert.strictEqual(recDel.body.code, "FORBIDDEN");
+
+      // Recipient CAN delete for me only; sender still sees message
+      const recHide = await makeRequest("DELETE", `/api/messages/${msgId}?scope=me&conversationWith=${u1}`, null, t2);
+      assert.strictEqual(recHide.status, 200);
+      const bList = await makeRequest("GET", `/api/messages/${u1}`, null, t2);
+      assert.strictEqual(bList.body.messages.some(m => m.id === msgId), false);
+      const aList = await makeRequest("GET", `/api/messages/${u2}`, null, t1);
+      assert.strictEqual(aList.body.messages.some(m => m.id === msgId), true);
+    });
+
+    test('2. Time windows (controllable clock): edit within 15m ok, after 15m 403; unsend within 60m ok, after 60m 403', async () => {
+      const baseTime = new Date("2026-12-16T10:00:00.000Z").getTime();
+      let fakeNow = baseTime;
+      app._setMessageClock(() => new Date(fakeNow));
+      try {
+        const { u1, u2, t1 } = await makeFriendPair("mtime");
+        const s1 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "Original text" }, t1);
+        const m1 = s1.body.message.id;
+
+        // Unchanged text -> 400 NO_CHANGES
+        const noCh = await makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "Original text", expectedEditCount: 0 }, t1);
+        assert.strictEqual(noCh.status, 400);
+        assert.strictEqual(noCh.body.code, "NO_CHANGES");
+
+        // 10 min later -> edit succeeds
+        fakeNow = baseTime + 10 * 60 * 1000;
+        const edOk = await makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "Edited at 10m", expectedEditCount: 0 }, t1);
+        assert.strictEqual(edOk.status, 200);
+        assert.strictEqual(edOk.body.message.editCount, 1);
+        assert.strictEqual(edOk.body.message.editHistory, undefined, "editHistory must never leak to clients");
+
+        // 16 min later -> edit rejected with EDIT_WINDOW_EXPIRED
+        fakeNow = baseTime + 16 * 60 * 1000;
+        const edExp = await makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "Too late", expectedEditCount: 1 }, t1);
+        assert.strictEqual(edExp.status, 403);
+        assert.strictEqual(edExp.body.code, "EDIT_WINDOW_EXPIRED");
+
+        // 61 min later -> unsend rejected with UNSEND_WINDOW_EXPIRED
+        fakeNow = baseTime + 61 * 60 * 1000;
+        const unExp = await makeRequest("DELETE", `/api/messages/${m1}?scope=everyone&conversationWith=${u2}`, null, t1);
+        assert.strictEqual(unExp.status, 403);
+        assert.strictEqual(unExp.body.code, "UNSEND_WINDOW_EXPIRED");
+      } finally {
+        app._setMessageClock(null);
+      }
+    });
+
+    test('3. Unread counters, topbar badge, lastMessage preview, reply quotes, reactions & offline sync cursor', async () => {
+      const { u1, u2, t1, t2 } = await makeFriendPair("mside");
+      // Send msg1 and msg2 (replying to msg1)
+      const s1 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "First message" }, t1);
+      const m1 = s1.body.message.id;
+      // React to m1
+      const reactRes = await makeRequest("POST", `/api/messages/${m1}/react`, { conversationWith: u2, emoji: "🔥" }, t1);
+      assert.strictEqual(reactRes.status, 200);
+      assert.deepStrictEqual(reactRes.body.message.reactions["🔥"], [u1.toLowerCase()]);
+
+      // Send reply m2 quoting m1
+      const s2 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "Replying to first", replyToId: m1 }, t1);
+      const m2 = s2.body.message.id;
+
+      // Recipient unread summary before reading: 2 unread in 1 conversation
+      let sum = await makeRequest("GET", "/api/messages/conversations", null, t2);
+      assert.strictEqual(sum.body.totalUnreadConversations, 1);
+      assert.strictEqual(sum.body.conversations[0].unreadCount, 2);
+
+      // Edit m1 -> reply quote updates to latest text, unread count does NOT increase
+      const ed1 = await makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "First message edited", expectedEditCount: 0 }, t1);
+      assert.strictEqual(ed1.status, 200);
+      sum = await makeRequest("GET", "/api/messages/conversations", null, t2);
+      assert.strictEqual(sum.body.conversations[0].unreadCount, 2, "Edit must not increment unread count");
+
+      // Fetch cursor without marking read (offline sync baseline)
+      const preSync = await makeRequest("GET", `/api/messages/${u1}?markRead=false`, null, t2);
+      const cursor = preSync.body.cursor;
+      const replyBefore = preSync.body.messages.find(m => m.id === m2);
+      assert.strictEqual(replyBefore.replyTo.text, "First message edited");
+
+      // Unsend unread m2 (last message) -> unread drops 2 -> 1, lastMessage becomes tombstone
+      const del2 = await makeRequest("DELETE", `/api/messages/${m2}?scope=everyone&conversationWith=${u2}`, null, t1);
+      assert.strictEqual(del2.status, 200);
+      assert.strictEqual(del2.body.message.deletedForEveryone, true);
+      assert.strictEqual(del2.body.message.text, "");
+      assert.strictEqual(del2.body.lastMessage.text, "This message was deleted");
+
+      sum = await makeRequest("GET", "/api/messages/conversations", null, t2);
+      assert.strictEqual(sum.body.conversations[0].unreadCount, 1);
+      assert.strictEqual(sum.body.totalUnreadConversations, 1);
+
+      // Unsend unread m1 -> unread drops 1 -> 0, totalUnreadConversations drops to 0, reactions cleared
+      const del1 = await makeRequest("DELETE", `/api/messages/${m1}?scope=everyone&conversationWith=${u2}`, null, t1);
+      assert.strictEqual(del1.status, 200);
+      assert.deepStrictEqual(del1.body.message.reactions, {});
+      sum = await makeRequest("GET", "/api/messages/conversations", null, t2);
+      assert.strictEqual(sum.body.conversations[0].unreadCount, 0);
+      assert.strictEqual(sum.body.totalUnreadConversations, 0);
+
+      // Double unsend is idempotent
+      const del1Again = await makeRequest("DELETE", `/api/messages/${m1}?scope=everyone&conversationWith=${u2}`, null, t1);
+      assert.strictEqual(del1Again.status, 200);
+      assert.strictEqual(del1Again.body.alreadyDeleted, true);
+
+      // Offline recipient reconnects with ?since=cursor and receives tombstones
+      const synced = await makeRequest("GET", `/api/messages/${u1}?since=${encodeURIComponent(cursor)}`, null, t2);
+      assert.strictEqual(synced.status, 200);
+      const tomb1 = synced.body.messages.find(m => m.id === m1);
+      assert.ok(tomb1 && tomb1.deletedForEveryone === true && tomb1.text === "");
+
+      // Already-read message unsend does NOT decrement unread below 0
+      const s3 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "Read then unsend" }, t1);
+      const m3 = s3.body.message.id;
+      await makeRequest("GET", `/api/messages/${u1}`, null, t2); // marks read
+      const del3 = await makeRequest("DELETE", `/api/messages/${m3}?scope=everyone&conversationWith=${u2}`, null, t1);
+      assert.strictEqual(del3.status, 200);
+      assert.strictEqual(del3.body.recipientUnreadCount, 0);
+    });
+
+    test('4. Concurrency (edit vs unsend race, parallel edits, 10-edit cap) & XSS validation', async () => {
+      const { u2, t1 } = await makeFriendPair("mrace");
+      const s1 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "Race target" }, t1);
+      const m1 = s1.body.message.id;
+
+      // Edit vs Unsend race: unsend wins, edit gets 409 ALREADY_DELETED (or if edit went first, unsend still wins)
+      const [edRes, unRes] = await Promise.all([
+        makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "Edit race", expectedEditCount: 0 }, t1),
+        makeRequest("DELETE", `/api/messages/${m1}?scope=everyone&conversationWith=${u2}`, null, t1)
+      ]);
+      assert.strictEqual(unRes.status, 200);
+      assert.ok([200, 409].includes(edRes.status));
+      // Subsequent edit on deleted message MUST return 409 ALREADY_DELETED
+      const postEd = await makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "After unsend" }, t1);
+      assert.strictEqual(postEd.status, 409);
+      assert.strictEqual(postEd.body.code, "ALREADY_DELETED");
+
+      // 10-edit cap + optimistic concurrency CONFLICT + XSS/length validation
+      const s2 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "v0" }, t1);
+      const m2 = s2.body.message.id;
+      // Stale expectedEditCount -> 409 CONFLICT
+      const stale = await makeRequest("PATCH", `/api/messages/${m2}`, { conversationWith: u2, text: "v1", expectedEditCount: 5 }, t1);
+      assert.strictEqual(stale.status, 409);
+      assert.strictEqual(stale.body.code, "CONFLICT");
+      // Over-length text -> 400
+      const tooLong = await makeRequest("PATCH", `/api/messages/${m2}`, { conversationWith: u2, text: "x".repeat(501), expectedEditCount: 0 }, t1);
+      assert.strictEqual(tooLong.status, 400);
+      // Edit 10 times including XSS payload & zero-width char
+      for (let i = 1; i <= 10; i++) {
+        const payload = i === 1 ? "<script>alert(1)</script> &amp; \u200B" : `v${i}`;
+        const r = await makeRequest("PATCH", `/api/messages/${m2}`, { conversationWith: u2, text: payload, expectedEditCount: i - 1 }, t1);
+        assert.strictEqual(r.status, 200, `Edit #${i} should succeed`);
+      }
+      const overCap = await makeRequest("PATCH", `/api/messages/${m2}`, { conversationWith: u2, text: "v11", expectedEditCount: 10 }, t1);
+      assert.strictEqual(overCap.status, 400);
+      assert.strictEqual(overCap.body.code, "EDIT_LIMIT_REACHED");
+    });
+
+    test('5. Encrypted moderation evidence, admin-only access, purge script & privacy-policy notice', async () => {
+      const { u1, u2, t1, t2 } = await makeFriendPair("mevid");
+      const s1 = await makeRequest("POST", "/api/messages", { friendUsername: u2, text: "Sensitive abuse text" }, t1);
+      const m1 = s1.body.message.id;
+      await makeRequest("PATCH", `/api/messages/${m1}`, { conversationWith: u2, text: "Edited coverup", expectedEditCount: 0 }, t1);
+      await makeRequest("POST", `/api/messages/${m1}/report`, { conversationWith: u1, reason: "harassment" }, t2);
+      await makeRequest("DELETE", `/api/messages/${m1}?scope=everyone&conversationWith=${u2}`, null, t1);
+
+      // Admin login and read decrypted evidence (includes editHistory because reported)
+      const adminLogin = await makeRequest("POST", "/api/admin/login", { password: process.env.ADMIN_PASSWORD });
+      assert.strictEqual(adminLogin.status, 200);
+      const evRes = await makeRequest("GET", `/api/admin/messages/${m1}/evidence`, null, adminLogin.body.token);
+      assert.strictEqual(evRes.status, 200);
+      assert.strictEqual(evRes.body.evidence.reported, true);
+      assert.strictEqual(evRes.body.evidence.payload.text, "Edited coverup");
+      assert.ok(Array.isArray(evRes.body.evidence.payload.editHistory) && evRes.body.evidence.payload.editHistory.length === 1);
+
+      // Purge job after retention window removes expired evidence
+      const futureNow = new Date(Date.now() + 35 * 24 * 60 * 60 * 1000);
+      const purgeRes = await runPurgeJob({ dryRun: false, now: futureNow });
+      assert.ok(purgeRes.purgedEvidenceCount >= 1, "Purge script must remove expired evidence");
+      const evAfter = await makeRequest("GET", `/api/admin/messages/${m1}/evidence`, null, adminLogin.body.token);
+      assert.strictEqual(evAfter.status, 404);
+
+      // Privacy policy mentions moderation evidence retention
+      const ppHtml = fs.readFileSync(path.join(__dirname, "..", "privacy-policy.html"), "utf8");
+      assert.ok(ppHtml.includes("Moderation Evidence Retention"), "privacy-policy.html must disclose evidence retention");
+    });
+  });
 });
 
 

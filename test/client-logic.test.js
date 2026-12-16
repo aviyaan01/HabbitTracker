@@ -768,4 +768,79 @@ this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsMo
     assert.strictEqual(bodyClasses.has("drawer-open"), false, "Body scroll unlocked on close");
     assert.strictEqual(menuFocused, 1, "Focus returns to hamburger button");
   });
+
+  test('Message action menu visibility rules, edit mode draft restore, and Back/Escape close', () => {
+    const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+    const menuFnSrc = extractFunctionSource(appSource, 'function getMessageMenuActions(');
+    const enterEditSrc = extractFunctionSource(appSource, 'function enterMessageEditMode(');
+    const cancelModeSrc = extractFunctionSource(appSource, 'function cancelChatComposerMode(');
+    const updateModeSrc = extractFunctionSource(appSource, 'function updateChatComposerModeUI(');
+
+    const nowMs = new Date("2026-12-16T12:00:00.000Z").getTime();
+    const banner = { style: { display: "none" } };
+    const bannerText = { textContent: "" };
+    const sendLabel = { textContent: "Send" };
+    const input = { value: "unsent draft", focus: () => {}, setSelectionRange: () => {} };
+
+    const ctx = {
+      chatEditTarget: null,
+      chatReplyTarget: null,
+      document: {
+        getElementById(id) {
+          if (id === "chat-composer-banner") return banner;
+          if (id === "chat-composer-banner-text") return bannerText;
+          if (id === "direct-chat-send-label") return sendLabel;
+          if (id === "direct-chat-input") return input;
+          return null;
+        }
+      }
+    };
+    vm.runInNewContext(`${menuFnSrc}\n${updateModeSrc}\n${enterEditSrc}\n${cancelModeSrc}\nthis.getMessageMenuActions = getMessageMenuActions; this.enterMessageEditMode = enterMessageEditMode; this.cancelChatComposerMode = cancelChatComposerMode;`, ctx);
+
+    // Own fresh text message (12 min old -> 3m left hint on Edit, Unsend enabled, Info visible, Report hidden)
+    const ownFresh = { id: "m1", from: "alice", text: "Hi", timestamp: new Date(nowMs - 12 * 60000).toISOString(), editCount: 0, deletedForEveryone: false };
+    const a1 = ctx.getMessageMenuActions(ownFresh, "alice", nowMs, { editWindowMinutes: 15, unsendWindowMinutes: 60 });
+    const edit1 = a1.find(x => x.id === "edit");
+    const unsend1 = a1.find(x => x.id === "unsend");
+    assert.strictEqual(edit1.enabled, true);
+    assert.strictEqual(edit1.hint, "3m left");
+    assert.strictEqual(unsend1.enabled, true);
+    assert.ok(a1.some(x => x.id === "info"));
+    assert.strictEqual(a1.some(x => x.id === "report"), false);
+
+    // Own expired message (70 min old -> Edit & Unsend show Time limit passed tooltip)
+    const ownOld = { id: "m2", from: "alice", text: "Old", timestamp: new Date(nowMs - 70 * 60000).toISOString(), editCount: 0, deletedForEveryone: false };
+    const a2 = ctx.getMessageMenuActions(ownOld, "alice", nowMs, { editWindowMinutes: 15, unsendWindowMinutes: 60 });
+    assert.strictEqual(a2.find(x => x.id === "edit").enabled, false);
+    assert.strictEqual(a2.find(x => x.id === "edit").tooltip, "Time limit passed");
+    assert.strictEqual(a2.find(x => x.id === "unsend").enabled, false);
+    assert.strictEqual(a2.find(x => x.id === "unsend").tooltip, "Time limit passed");
+
+    // Received message -> Report visible, Edit/Unsend/Info hidden, Delete for me visible
+    const recv = { id: "m3", from: "bob", text: "Hey", timestamp: new Date(nowMs - 60000).toISOString(), editCount: 0, deletedForEveryone: false };
+    const a3 = ctx.getMessageMenuActions(recv, "alice", nowMs, { editWindowMinutes: 15, unsendWindowMinutes: 60 });
+    assert.ok(a3.some(x => x.id === "report"));
+    assert.ok(a3.some(x => x.id === "delete-me"));
+    assert.strictEqual(a3.some(x => x.id === "edit"), false);
+    assert.strictEqual(a3.some(x => x.id === "unsend"), false);
+
+    // Deleted tombstone -> no menu actions
+    assert.deepStrictEqual(Array.from(ctx.getMessageMenuActions({ ...ownFresh, deletedForEveryone: true }, "alice", nowMs)), []);
+
+    // Edit mode enter -> prefills text, switches button to Save, cancel restores previous draft
+    ctx.enterMessageEditMode(ownFresh);
+    assert.strictEqual(input.value, "Hi");
+    assert.strictEqual(banner.style.display, "flex");
+    assert.strictEqual(sendLabel.textContent, "✓ Save");
+    ctx.cancelChatComposerMode(true);
+    assert.strictEqual(input.value, "unsent draft", "Canceling edit mode must restore previous draft");
+    assert.strictEqual(banner.style.display, "none");
+    assert.strictEqual(sendLabel.textContent, "Send");
+
+    // Static check: popstate closes #msg-action-menu before #direct-chat-modal
+    const popIdx = appSource.indexOf("window.addEventListener('popstate'");
+    const menuCloseIdx = appSource.indexOf("closeMessageActionMenu(true)", popIdx);
+    const chatCloseIdx = appSource.indexOf("closeDirectChatModal()", popIdx);
+    assert.ok(menuCloseIdx > popIdx && menuCloseIdx < chatCloseIdx, "Android Back must close message action menu before closing chat modal");
+  });
 });
