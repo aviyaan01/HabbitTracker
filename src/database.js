@@ -47,8 +47,11 @@ class DatabaseAdapter {
       data: new Map(),
       usage: new Map(),
       webhookEvents: new Map(),
-      loginAttempts: new Map()
+      loginAttempts: new Map(),
+      messageEvidence: new Map()
     };
+    this._messagePairLocks = new Map();
+    this._nowProvider = () => new Date();
     this.isInitialized = false;
     this.writeQueue = Promise.resolve();
   }
@@ -178,6 +181,11 @@ class DatabaseAdapter {
           this.memoryCache.loginAttempts.set(k.toLowerCase(), v);
         }
       }
+      if (parsed.messageEvidence) {
+        for (const [k, v] of Object.entries(parsed.messageEvidence)) {
+          this.memoryCache.messageEvidence.set(k, v);
+        }
+      }
     } catch (err) {
       await this.persistAsync();
     }
@@ -218,6 +226,9 @@ class DatabaseAdapter {
           const loginAttemptsObj = {};
           for (const [k, v] of this.memoryCache.loginAttempts.entries()) loginAttemptsObj[k] = v;
 
+          const messageEvidenceObj = {};
+          for (const [k, v] of this.memoryCache.messageEvidence.entries()) messageEvidenceObj[k] = v;
+
           const payload = JSON.stringify({
             users: usersObj,
             sessions: sessionsObj,
@@ -226,7 +237,8 @@ class DatabaseAdapter {
             backups: backupsObj,
             usage: usageObj,
             webhookEvents: webhookEventsObj,
-            loginAttempts: loginAttemptsObj
+            loginAttempts: loginAttemptsObj,
+            messageEvidence: messageEvidenceObj
           }, null, 2);
 
           const dir = path.dirname(this.dataPath);
@@ -825,9 +837,26 @@ class DatabaseAdapter {
       const parts = pairKey.split(':');
       if (!parts.includes(oldKey)) continue;
       const newPairKey = parts.map(p => (p === oldKey ? newKey : p)).sort().join(':');
-      const rewritten = rewriteThreadMessages(thread);
+      const isArr = Array.isArray(thread);
+      const rawArr = isArr ? thread : (Array.isArray(thread?.thread) ? thread.thread : []);
+      const rewrittenArr = rewriteThreadMessages(rawArr);
       this.memoryCache.messages.delete(pairKey);
-      this.memoryCache.messages.set(newPairKey, rewritten);
+      if (isArr) {
+        this.memoryCache.messages.set(newPairKey, rewrittenArr);
+      } else {
+        const newUnread = {};
+        if (thread && thread.unreadCounts) {
+          for (const [uk, uv] of Object.entries(thread.unreadCounts)) {
+            newUnread[uk === oldKey ? newKey : uk] = uv;
+          }
+        }
+        this.memoryCache.messages.set(newPairKey, {
+          ...thread,
+          thread: rewrittenArr,
+          unreadCounts: newUnread,
+          lastMessage: this._computeLastMessage(rewrittenArr)
+        });
+      }
     }
 
     this.persistAsync();
@@ -1825,68 +1854,856 @@ class DatabaseAdapter {
   }
 
   // ==========================================
-  // DIRECT MESSAGES OPERATIONS
+  // DIRECT MESSAGES OPERATIONS (Edit, Unsend, Replies, Reactions, Unread, Evidence)
   // ==========================================
-  async getMessages(currentUsername, friendUsername, limit = 100) {
-    const curr = currentUsername.toLowerCase().trim();
-    const friend = friendUsername.toLowerCase().trim();
+  _setNowProvider(fn) {
+    this._nowProvider = (typeof fn === "function") ? fn : (() => new Date());
+  }
 
+  _getNow() {
+    return this._nowProvider ? this._nowProvider() : new Date();
+  }
+
+  getMessageEditWindowMinutes() {
+    const v = parseInt(process.env.MESSAGE_EDIT_WINDOW_MINUTES || "15", 10);
+    return (Number.isFinite(v) && v > 0) ? v : 15;
+  }
+
+  getMessageUnsendWindowMinutes() {
+    const v = parseInt(process.env.MESSAGE_UNSEND_WINDOW_MINUTES || "60", 10);
+    return (Number.isFinite(v) && v > 0) ? v : 60;
+  }
+
+  getMessageEvidenceRetentionDays() {
+    const v = parseInt(process.env.MESSAGE_EVIDENCE_RETENTION_DAYS || "30", 10);
+    return (Number.isFinite(v) && v > 0) ? v : 30;
+  }
+
+  _getEvidenceEncryptionKey() {
+    const raw = process.env.MESSAGE_EVIDENCE_KEY || process.env.SESSION_SECRET || "habbittracker-dev-evidence-key";
+    return crypto.createHash("sha256").update(String(raw)).digest();
+  }
+
+  _encryptEvidence(payloadObj) {
+    const key = this._getEvidenceEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const plaintext = Buffer.from(JSON.stringify(payloadObj), "utf8");
+    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return {
+      alg: "aes-256-gcm",
+      iv: iv.toString("base64"),
+      tag: tag.toString("base64"),
+      ciphertext: encrypted.toString("base64")
+    };
+  }
+
+  _decryptEvidence(encObj) {
+    if (!encObj || !encObj.iv || !encObj.tag || !encObj.ciphertext) return null;
+    const key = this._getEvidenceEncryptionKey();
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(encObj.iv, "base64"));
+    decipher.setAuthTag(Buffer.from(encObj.tag, "base64"));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(encObj.ciphertext, "base64")),
+      decipher.final()
+    ]);
+    return JSON.parse(decrypted.toString("utf8"));
+  }
+
+  _createMessageError(status, code, message) {
+    const err = new Error(message);
+    err.status = status;
+    err.code = code;
+    return err;
+  }
+
+  async _withPairLock(pairKey, fn) {
+    const prev = this._messagePairLocks.get(pairKey) || Promise.resolve();
+    let release;
+    const next = new Promise(resolve => { release = resolve; });
+    this._messagePairLocks.set(pairKey, prev.then(() => next));
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this._messagePairLocks.get(pairKey) === next) {
+        this._messagePairLocks.delete(pairKey);
+      }
+    }
+  }
+
+  _computeLastMessage(thread) {
+    if (!Array.isArray(thread) || thread.length === 0) return null;
+    const last = thread[thread.length - 1];
+    if (!last) return null;
+    if (last.deletedForEveryone) {
+      return {
+        id: last.id,
+        from: last.from,
+        text: "This message was deleted",
+        timestamp: last.timestamp,
+        deletedForEveryone: true,
+        deletedAt: last.deletedAt || null,
+        editedAt: null
+      };
+    }
+    return {
+      id: last.id,
+      from: last.from,
+      text: last.text || (last.habitSnapshot ? "🔥 Shared a habit snapshot" : ""),
+      timestamp: last.timestamp,
+      deletedForEveryone: false,
+      deletedAt: null,
+      editedAt: last.editedAt || null
+    };
+  }
+
+  _normalizeThreadDoc(raw) {
+    if (Array.isArray(raw)) {
+      return {
+        thread: raw,
+        unreadCounts: {},
+        lastMessage: this._computeLastMessage(raw),
+        updatedAt: raw.length ? (raw[raw.length - 1].updatedAt || raw[raw.length - 1].timestamp || null) : null
+      };
+    }
+    const thread = Array.isArray(raw?.thread) ? raw.thread : [];
+    const unreadCounts = (raw && raw.unreadCounts && typeof raw.unreadCounts === "object") ? { ...raw.unreadCounts } : {};
+    return {
+      thread,
+      unreadCounts,
+      lastMessage: raw?.lastMessage || this._computeLastMessage(thread),
+      updatedAt: raw?.updatedAt || (thread.length ? (thread[thread.length - 1].updatedAt || thread[thread.length - 1].timestamp || null) : null)
+    };
+  }
+
+  _sanitizeMessageForClient(msg, viewerKey, thread) {
+    if (!msg) return null;
+    const isDeleted = Boolean(msg.deletedForEveryone);
+    let replyTo = null;
+    if (!isDeleted && msg.replyTo && msg.replyTo.id) {
+      const target = Array.isArray(thread) ? thread.find(m => m && m.id === msg.replyTo.id) : null;
+      if (target && target.deletedForEveryone) {
+        replyTo = {
+          id: msg.replyTo.id,
+          from: target.from || msg.replyTo.from || "",
+          text: "This message was deleted",
+          deletedForEveryone: true
+        };
+      } else if (target) {
+        replyTo = {
+          id: target.id,
+          from: target.from,
+          text: target.text || (target.habitSnapshot ? "🔥 Habit Snapshot" : ""),
+          deletedForEveryone: false
+        };
+      } else {
+        replyTo = {
+          id: msg.replyTo.id,
+          from: msg.replyTo.from || "",
+          text: msg.replyTo.deletedForEveryone ? "This message was deleted" : (msg.replyTo.text || ""),
+          deletedForEveryone: Boolean(msg.replyTo.deletedForEveryone)
+        };
+      }
+    }
+
+    return {
+      id: msg.id,
+      from: msg.from,
+      to: msg.to,
+      text: isDeleted ? "" : (msg.text || ""),
+      habitSnapshot: isDeleted ? null : (msg.habitSnapshot || null),
+      replyTo,
+      reactions: isDeleted ? {} : (msg.reactions && typeof msg.reactions === "object" ? msg.reactions : {}),
+      deletedForEveryone: isDeleted,
+      deletedAt: isDeleted ? (msg.deletedAt || null) : null,
+      editedAt: isDeleted ? null : (msg.editedAt || null),
+      editCount: isDeleted ? 0 : (Number(msg.editCount) || 0),
+      deliveredAt: msg.deliveredAt || msg.timestamp || null,
+      readAt: msg.readAt || null,
+      timestamp: msg.timestamp,
+      updatedAt: msg.updatedAt || msg.timestamp
+    };
+  }
+
+  async _assertMessagingAllowed(curr, friend, { notFoundForStranger = false } = {}) {
+    const [currUser, friendUser] = await Promise.all([
+      this.getUser(curr, { includeDeleted: true }),
+      this.getUser(friend, { includeDeleted: true })
+    ]);
+    if (!currUser || currUser.isDeleted || !friendUser || friendUser.isDeleted) {
+      if (notFoundForStranger) {
+        throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      }
+      throw this._createMessageError(403, "FORBIDDEN", "You can only message active confirmed friends.");
+    }
+    const currBlocked = Array.isArray(currUser.blockedUsers) ? currUser.blockedUsers.map(u => String(u).toLowerCase()) : [];
+    const friendBlocked = Array.isArray(friendUser.blockedUsers) ? friendUser.blockedUsers.map(u => String(u).toLowerCase()) : [];
+    if (currBlocked.includes(friend) || friendBlocked.includes(curr)) {
+      throw this._createMessageError(403, "FORBIDDEN", "Messaging is blocked in this conversation.");
+    }
     const isFriend = (curr === friend) || await this.verifyFriendship(curr, friend);
     if (!isFriend) {
-      throw new Error('You can only message confirmed friends.');
+      if (notFoundForStranger) {
+        throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      }
+      throw this._createMessageError(403, "FORBIDDEN", "You can only message confirmed friends.");
     }
+    return { currUser, friendUser };
+  }
 
-    const pairKey = [curr, friend].sort().join(':');
-
-    let thread = [];
-    if (this.mode === 'firestore') {
-      const snap = await this.firestore.collection('messages').doc(pairKey).get();
-      thread = (snap.exists && Array.isArray(snap.data()?.thread)) ? snap.data().thread : [];
+  async _storeMessageEvidence(msgId, pairKey, msg, extra = {}) {
+    const now = this._getNow();
+    const retentionDays = this.getMessageEvidenceRetentionDays();
+    const expiresAt = new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000).toISOString();
+    const encrypted = this._encryptEvidence({
+      id: msg.id,
+      from: msg.from,
+      to: msg.to,
+      text: msg.text || "",
+      habitSnapshot: msg.habitSnapshot || null,
+      replyTo: msg.replyTo || null,
+      editHistory: Array.isArray(msg.editHistory) ? msg.editHistory : [],
+      timestamp: msg.timestamp,
+      capturedAt: now.toISOString(),
+      ...extra
+    });
+    const record = {
+      id: msgId,
+      pairKey,
+      sender: (msg.from || "").toLowerCase(),
+      recipient: (msg.to || "").toLowerCase(),
+      reported: Boolean(extra.reported || (Array.isArray(msg.reportedBy) && msg.reportedBy.length > 0)),
+      reason: extra.reason || (msg.deletedForEveryone ? "unsend" : "moderation"),
+      encrypted,
+      createdAt: now.toISOString(),
+      expiresAt
+    };
+    if (this.mode === "firestore" && this.firestore) {
+      await this.firestore.collection("_message_evidence").doc(msgId).set(record, { merge: true });
     } else {
-      thread = this.memoryCache.messages.get(pairKey) || [];
+      this.memoryCache.messageEvidence.set(msgId, record);
+      this.persistAsync();
+    }
+    return record;
+  }
+
+  async getMessageEvidenceForAdmin(msgId) {
+    if (!msgId) return null;
+    let rec = null;
+    if (this.mode === "firestore" && this.firestore) {
+      const snap = await this.firestore.collection("_message_evidence").doc(msgId).get();
+      rec = snap.exists ? snap.data() : null;
+    } else {
+      rec = this.memoryCache.messageEvidence.get(msgId) || null;
+    }
+    if (!rec) return null;
+    const decrypted = this._decryptEvidence(rec.encrypted);
+    return {
+      id: rec.id,
+      pairKey: rec.pairKey,
+      sender: rec.sender,
+      recipient: rec.recipient,
+      reported: Boolean(rec.reported),
+      reason: rec.reason,
+      createdAt: rec.createdAt,
+      expiresAt: rec.expiresAt,
+      payload: decrypted
+    };
+  }
+
+  async purgeExpiredMessageEvidence(options = {}) {
+    const dryRun = Boolean(options.dryRun);
+    const now = options.now ? new Date(options.now) : this._getNow();
+    const nowMs = now.getTime();
+    let purgedEvidenceCount = 0;
+
+    if (this.mode === "firestore" && this.firestore) {
+      const snap = await this.firestore.collection("_message_evidence").get();
+      const expiredRefs = [];
+      snap.forEach(doc => {
+        const data = doc.data() || {};
+        const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : 0;
+        if (!expMs || expMs <= nowMs) expiredRefs.push(doc.ref);
+      });
+      purgedEvidenceCount = expiredRefs.length;
+      if (!dryRun && expiredRefs.length > 0) {
+        const batch = this.firestore.batch();
+        expiredRefs.forEach(ref => batch.delete(ref));
+        await batch.commit();
+      }
+      return { purgedEvidenceCount };
     }
 
-    return thread.slice(-limit);
+    for (const [id, rec] of Array.from(this.memoryCache.messageEvidence.entries())) {
+      const expMs = rec && rec.expiresAt ? new Date(rec.expiresAt).getTime() : 0;
+      if (!expMs || expMs <= nowMs) {
+        purgedEvidenceCount++;
+        if (!dryRun) this.memoryCache.messageEvidence.delete(id);
+      }
+    }
+    if (!dryRun && purgedEvidenceCount > 0) this.persistAsync();
+    return { purgedEvidenceCount };
+  }
+
+  async getMessagesWithMeta(currentUsername, friendUsername, options = {}) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+    const limit = typeof options === "number" ? options : (Number(options.limit) || 100);
+    const since = (options && options.since) ? String(options.since).trim() : null;
+    const markRead = (options && options.markRead === false) ? false : true;
+
+    await this._assertMessagingAllowed(curr, friend);
+    const pairKey = [curr, friend].sort().join(":");
+    const nowIso = this._getNow().toISOString();
+
+    let docData;
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      const snap = await ref.get();
+      docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+      if (markRead && docData.thread.length > 0) {
+        let changed = false;
+        const updatedThread = docData.thread.map(m => {
+          if (m && (m.to || "").toLowerCase() === curr && !m.readAt && !m.deletedForEveryone) {
+            changed = true;
+            return { ...m, readAt: nowIso };
+          }
+          return m;
+        });
+        if (changed || (docData.unreadCounts[curr] || 0) > 0) {
+          docData.thread = updatedThread;
+          docData.unreadCounts[curr] = 0;
+          await ref.set({ thread: docData.thread, unreadCounts: docData.unreadCounts, lastMessage: docData.lastMessage, updatedAt: docData.updatedAt || nowIso }, { merge: true });
+        }
+      }
+    } else {
+      docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+      if (markRead && docData.thread.length > 0) {
+        let changed = false;
+        docData.thread = docData.thread.map(m => {
+          if (m && (m.to || "").toLowerCase() === curr && !m.readAt && !m.deletedForEveryone) {
+            changed = true;
+            return { ...m, readAt: nowIso };
+          }
+          return m;
+        });
+        if (changed || (docData.unreadCounts[curr] || 0) > 0) {
+          docData.unreadCounts[curr] = 0;
+          this.memoryCache.messages.set(pairKey, docData);
+          this.persistAsync();
+        }
+      }
+    }
+
+    const visible = docData.thread.filter(m => {
+      if (!m) return false;
+      const delFor = Array.isArray(m.deletedFor) ? m.deletedFor : [];
+      return !delFor.includes(curr);
+    });
+
+    const sliced = visible.slice(-limit);
+    let filtered = sliced;
+    if (since) {
+      const sinceMs = new Date(since).getTime();
+      if (Number.isFinite(sinceMs)) {
+        filtered = sliced.filter(m => {
+          const mUpd = new Date(m.updatedAt || m.timestamp || 0).getTime();
+          return mUpd > sinceMs;
+        });
+      }
+    }
+
+    const sanitized = filtered.map(m => this._sanitizeMessageForClient(m, curr, docData.thread));
+    let cursor = docData.updatedAt || null;
+    for (const m of sliced) {
+      const u = m.updatedAt || m.timestamp;
+      if (u && (!cursor || u > cursor)) cursor = u;
+    }
+
+    return {
+      messages: sanitized,
+      cursor,
+      lastMessage: docData.lastMessage,
+      unreadCount: Math.max(0, Number(docData.unreadCounts[curr]) || 0)
+    };
+  }
+
+  async getMessages(currentUsername, friendUsername, limit = 100) {
+    const res = await this.getMessagesWithMeta(currentUsername, friendUsername, { limit, markRead: true });
+    return res.messages;
+  }
+
+  async getConversationsSummary(currentUsername) {
+    const curr = currentUsername.toLowerCase().trim();
+    const user = await this.getUser(curr);
+    const friends = Array.isArray(user?.friends) ? user.friends.map(f => String(f).toLowerCase().trim()) : [];
+    const conversations = [];
+    let totalUnreadConversations = 0;
+
+    for (const friend of friends) {
+      const pairKey = [curr, friend].sort().join(":");
+      let raw = null;
+      if (this.mode === "firestore" && this.firestore) {
+        const snap = await this.firestore.collection("messages").doc(pairKey).get();
+        raw = snap.exists ? snap.data() : null;
+      } else {
+        raw = this.memoryCache.messages.get(pairKey) || null;
+      }
+      const docData = this._normalizeThreadDoc(raw);
+      const unreadCount = Math.max(0, Number(docData.unreadCounts[curr]) || 0);
+      if (unreadCount > 0) totalUnreadConversations++;
+      // Recompute preview excluding messages hidden only for curr
+      const visible = docData.thread.filter(m => m && !(Array.isArray(m.deletedFor) && m.deletedFor.includes(curr)));
+      const lastMessage = this._computeLastMessage(visible);
+      conversations.push({
+        friendUsername: friend,
+        unreadCount,
+        lastMessage,
+        updatedAt: docData.updatedAt
+      });
+    }
+
+    return { conversations, totalUnreadConversations };
   }
 
   async sendMessage(currentUsername, friendUsername, messageData) {
     const curr = currentUsername.toLowerCase().trim();
     const friend = friendUsername.toLowerCase().trim();
+    await this._assertMessagingAllowed(curr, friend);
 
-    const isFriend = await this.verifyFriendship(curr, friend);
-    if (!isFriend) {
-      throw new Error('You can only message confirmed friends.');
-    }
+    const pairKey = [curr, friend].sort().join(":");
+    const nowIso = this._getNow().toISOString();
+    const normalizedText = String(messageData.text || "").normalize("NFC").trim().slice(0, 500);
 
-    const pairKey = [curr, friend].sort().join(':');
-    const existing = await this.getMessages(curr, friend);
-
-    const newMsg = {
-      id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
-      from: currentUsername,
-      to: friendUsername,
-      text: (messageData.text || '').trim().slice(0, 500),
-      habitSnapshot: messageData.habitSnapshot ? {
-        completed: Number(messageData.habitSnapshot.completed) || 0,
-        total: Number(messageData.habitSnapshot.total) || 0,
-        streak: Number(messageData.habitSnapshot.streak) || 0,
-        date: (/^\d{4}-\d{2}-\d{2}$/.test(String(messageData.habitSnapshot.date || '').trim()))
-          ? String(messageData.habitSnapshot.date).trim()
-          : new Date().toISOString().split('T')[0]
-      } : null,
-      timestamp: new Date().toISOString()
+    const buildNewMsg = (thread) => {
+      let replyTo = null;
+      if (messageData.replyToId) {
+        const target = thread.find(m => m && m.id === messageData.replyToId);
+        if (target) {
+          replyTo = {
+            id: target.id,
+            from: target.from,
+            text: target.deletedForEveryone ? "This message was deleted" : (target.text || (target.habitSnapshot ? "🔥 Habit Snapshot" : "")),
+            deletedForEveryone: Boolean(target.deletedForEveryone)
+          };
+        }
+      }
+      return {
+        id: "msg_" + Date.now() + "_" + crypto.randomBytes(4).toString("hex"),
+        from: currentUsername,
+        to: friendUsername,
+        text: normalizedText,
+        habitSnapshot: messageData.habitSnapshot ? {
+          completed: Number(messageData.habitSnapshot.completed) || 0,
+          total: Number(messageData.habitSnapshot.total) || 0,
+          streak: Number(messageData.habitSnapshot.streak) || 0,
+          date: (/^\d{4}-\d{2}-\d{2}$/.test(String(messageData.habitSnapshot.date || "").trim()))
+            ? String(messageData.habitSnapshot.date).trim()
+            : nowIso.split("T")[0]
+        } : null,
+        replyTo,
+        reactions: {},
+        deletedFor: [],
+        deletedForEveryone: false,
+        deletedAt: null,
+        editedAt: null,
+        editCount: 0,
+        editHistory: [],
+        reportedBy: [],
+        deliveredAt: nowIso,
+        readAt: null,
+        timestamp: nowIso,
+        updatedAt: nowIso
+      };
     };
 
-    const thread = [...existing, newMsg].slice(-100);
-
-    if (this.mode === 'firestore') {
-      await this.firestore.collection('messages').doc(pairKey).set({ thread }, { merge: true });
-      return newMsg;
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      return await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+        const newMsg = buildNewMsg(docData.thread);
+        const thread = [...docData.thread, newMsg].slice(-100);
+        const unreadCounts = { ...docData.unreadCounts };
+        unreadCounts[friend] = Math.max(0, Number(unreadCounts[friend]) || 0) + 1;
+        const lastMessage = this._computeLastMessage(thread);
+        tx.set(ref, { thread, unreadCounts, lastMessage, updatedAt: nowIso }, { merge: true });
+        return this._sanitizeMessageForClient(newMsg, curr, thread);
+      });
     }
 
-    this.memoryCache.messages.set(pairKey, thread);
-    this.persistAsync();
-    return newMsg;
+    return await this._withPairLock(pairKey, async () => {
+      const docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+      const newMsg = buildNewMsg(docData.thread);
+      const thread = [...docData.thread, newMsg].slice(-100);
+      const unreadCounts = { ...docData.unreadCounts };
+      unreadCounts[friend] = Math.max(0, Number(unreadCounts[friend]) || 0) + 1;
+      const lastMessage = this._computeLastMessage(thread);
+      this.memoryCache.messages.set(pairKey, { thread, unreadCounts, lastMessage, updatedAt: nowIso });
+      this.persistAsync();
+      return this._sanitizeMessageForClient(newMsg, curr, thread);
+    });
+  }
+
+  async deleteMessageForMe(currentUsername, friendUsername, msgId) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+    await this._assertMessagingAllowed(curr, friend, { notFoundForStranger: true });
+    const pairKey = [curr, friend].sort().join(":");
+    const nowIso = this._getNow().toISOString();
+
+    const applyHide = (docData) => {
+      const idx = docData.thread.findIndex(m => m && m.id === msgId);
+      if (idx === -1) {
+        throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      }
+      const msg = { ...docData.thread[idx] };
+      const delFor = Array.isArray(msg.deletedFor) ? [...msg.deletedFor] : [];
+      if (!delFor.includes(curr)) delFor.push(curr);
+      msg.deletedFor = delFor;
+      const unreadCounts = { ...docData.unreadCounts };
+      if ((msg.to || "").toLowerCase() === curr && !msg.readAt && !msg.deletedForEveryone) {
+        msg.readAt = nowIso;
+        unreadCounts[curr] = Math.max(0, (Number(unreadCounts[curr]) || 0) - 1);
+      }
+      const thread = [...docData.thread];
+      thread[idx] = msg;
+      return { thread, unreadCounts, lastMessage: docData.lastMessage, updatedAt: docData.updatedAt || nowIso };
+    };
+
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+        const updated = applyHide(docData);
+        tx.set(ref, updated, { merge: true });
+      });
+      return { success: true, scope: "me", id: msgId };
+    }
+
+    return await this._withPairLock(pairKey, async () => {
+      const docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+      const updated = applyHide(docData);
+      this.memoryCache.messages.set(pairKey, updated);
+      this.persistAsync();
+      return { success: true, scope: "me", id: msgId };
+    });
+  }
+
+  async unsendMessage(currentUsername, friendUsername, msgId) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+    await this._assertMessagingAllowed(curr, friend, { notFoundForStranger: true });
+    const pairKey = [curr, friend].sort().join(":");
+    const now = this._getNow();
+    const nowIso = now.toISOString();
+    const windowMs = this.getMessageUnsendWindowMinutes() * 60 * 1000;
+
+    let evidenceSnapshot = null;
+
+    const applyUnsend = (docData) => {
+      const idx = docData.thread.findIndex(m => m && m.id === msgId);
+      if (idx === -1) {
+        throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      }
+      const msg = docData.thread[idx];
+      if ((msg.from || "").toLowerCase() !== curr) {
+        throw this._createMessageError(403, "FORBIDDEN", "Only the sender can unsend this message.");
+      }
+      // Idempotent: already unsent returns success without modifying anything
+      if (msg.deletedForEveryone) {
+        return {
+          noOp: true,
+          doc: docData,
+          sanitized: this._sanitizeMessageForClient(msg, curr, docData.thread)
+        };
+      }
+      const createdMs = new Date(msg.timestamp || 0).getTime();
+      if (!Number.isFinite(createdMs) || (now.getTime() - createdMs) > windowMs) {
+        throw this._createMessageError(403, "UNSEND_WINDOW_EXPIRED", `Messages can only be unsent within ${this.getMessageUnsendWindowMinutes()} minutes.`);
+      }
+
+      evidenceSnapshot = { ...msg };
+      const recipientKey = (msg.to || friend).toLowerCase();
+      const unreadCounts = { ...docData.unreadCounts };
+      if (!msg.readAt) {
+        unreadCounts[recipientKey] = Math.max(0, (Number(unreadCounts[recipientKey]) || 0) - 1);
+      }
+
+      const tombstone = {
+        ...msg,
+        text: "",
+        habitSnapshot: null,
+        replyTo: null,
+        reactions: {},
+        editHistory: [],
+        deletedForEveryone: true,
+        deletedAt: nowIso,
+        updatedAt: nowIso
+      };
+
+      const thread = docData.thread.map((m, i) => {
+        if (i === idx) return tombstone;
+        if (m && m.replyTo && m.replyTo.id === msgId) {
+          return {
+            ...m,
+            replyTo: { id: msgId, from: msg.from, text: "", deletedForEveryone: true },
+            updatedAt: nowIso
+          };
+        }
+        return m;
+      });
+
+      const lastMessage = this._computeLastMessage(thread);
+      const nextDoc = { thread, unreadCounts, lastMessage, updatedAt: nowIso };
+      return {
+        noOp: false,
+        doc: nextDoc,
+        sanitized: this._sanitizeMessageForClient(tombstone, curr, thread)
+      };
+    };
+
+    let outcome;
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      outcome = await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+        const res = applyUnsend(docData);
+        if (!res.noOp) {
+          tx.set(ref, res.doc, { merge: true });
+        }
+        return res;
+      });
+    } else {
+      outcome = await this._withPairLock(pairKey, async () => {
+        const docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+        const res = applyUnsend(docData);
+        if (!res.noOp) {
+          this.memoryCache.messages.set(pairKey, res.doc);
+          this.persistAsync();
+        }
+        return res;
+      });
+    }
+
+    if (evidenceSnapshot) {
+      await this._storeMessageEvidence(msgId, pairKey, evidenceSnapshot, { reason: "unsend" });
+    }
+
+    return {
+      success: true,
+      scope: "everyone",
+      alreadyDeleted: outcome.noOp,
+      message: outcome.sanitized,
+      lastMessage: outcome.doc.lastMessage,
+      recipientUnreadCount: Math.max(0, Number(outcome.doc.unreadCounts[friend]) || 0)
+    };
+  }
+
+  async editMessage(currentUsername, friendUsername, msgId, newText, expectedEditCount) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+    await this._assertMessagingAllowed(curr, friend, { notFoundForStranger: true });
+    const pairKey = [curr, friend].sort().join(":");
+    const now = this._getNow();
+    const nowIso = now.toISOString();
+    const windowMs = this.getMessageEditWindowMinutes() * 60 * 1000;
+    const MAX_EDITS = 10;
+
+    const normalized = String(newText || "").normalize("NFC").trim();
+    if (!normalized) {
+      throw this._createMessageError(400, "VALIDATION_ERROR", "Edited message cannot be empty.");
+    }
+    if (normalized.length > 500) {
+      throw this._createMessageError(400, "VALIDATION_ERROR", "Message text cannot exceed 500 characters.");
+    }
+
+    const applyEdit = (docData) => {
+      const idx = docData.thread.findIndex(m => m && m.id === msgId);
+      if (idx === -1) {
+        throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      }
+      const msg = docData.thread[idx];
+      if ((msg.from || "").toLowerCase() !== curr) {
+        throw this._createMessageError(403, "FORBIDDEN", "Only the sender can edit this message.");
+      }
+      if (msg.deletedForEveryone) {
+        throw this._createMessageError(409, "ALREADY_DELETED", "Cannot edit a deleted message.");
+      }
+      if (!msg.text && msg.habitSnapshot) {
+        throw this._createMessageError(400, "FORBIDDEN", "Only text messages can be edited.");
+      }
+      const createdMs = new Date(msg.timestamp || 0).getTime();
+      if (!Number.isFinite(createdMs) || (now.getTime() - createdMs) > windowMs) {
+        throw this._createMessageError(403, "EDIT_WINDOW_EXPIRED", `Messages can only be edited within ${this.getMessageEditWindowMinutes()} minutes.`);
+      }
+      const currentEditCount = Number(msg.editCount) || 0;
+      if (currentEditCount >= MAX_EDITS) {
+        throw this._createMessageError(400, "EDIT_LIMIT_REACHED", `Messages can be edited at most ${MAX_EDITS} times.`);
+      }
+      if (expectedEditCount !== undefined && expectedEditCount !== null && Number(expectedEditCount) !== currentEditCount) {
+        throw this._createMessageError(409, "CONFLICT", "Message was modified concurrently. Please refresh and try again.");
+      }
+      if (normalized === (msg.text || "").normalize("NFC").trim()) {
+        throw this._createMessageError(400, "NO_CHANGES", "Message text is unchanged.");
+      }
+
+      const prevHistory = Array.isArray(msg.editHistory) ? msg.editHistory : [];
+      const nextHistory = [...prevHistory, { text: msg.text || "", editedAt: nowIso }].slice(-MAX_EDITS);
+
+      const updatedMsg = {
+        ...msg,
+        text: normalized,
+        editedAt: nowIso,
+        editCount: currentEditCount + 1,
+        editHistory: nextHistory,
+        updatedAt: nowIso
+      };
+
+      const thread = docData.thread.map((m, i) => {
+        if (i === idx) return updatedMsg;
+        if (m && m.replyTo && m.replyTo.id === msgId) {
+          return {
+            ...m,
+            replyTo: { ...m.replyTo, text: normalized },
+            updatedAt: nowIso
+          };
+        }
+        return m;
+      });
+
+      const lastMessage = this._computeLastMessage(thread);
+      const nextDoc = {
+        thread,
+        unreadCounts: { ...docData.unreadCounts },
+        lastMessage,
+        updatedAt: nowIso
+      };
+      return {
+        doc: nextDoc,
+        sanitized: this._sanitizeMessageForClient(updatedMsg, curr, thread)
+      };
+    };
+
+    let outcome;
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      outcome = await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+        const res = applyEdit(docData);
+        tx.set(ref, res.doc, { merge: true });
+        return res;
+      });
+    } else {
+      outcome = await this._withPairLock(pairKey, async () => {
+        const docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+        const res = applyEdit(docData);
+        this.memoryCache.messages.set(pairKey, res.doc);
+        this.persistAsync();
+        return res;
+      });
+    }
+
+    return {
+      success: true,
+      message: outcome.sanitized,
+      lastMessage: outcome.doc.lastMessage
+    };
+  }
+
+  async reactToMessage(currentUsername, friendUsername, msgId, emoji) {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+    await this._assertMessagingAllowed(curr, friend, { notFoundForStranger: true });
+    const pairKey = [curr, friend].sort().join(":");
+    const nowIso = this._getNow().toISOString();
+
+    const applyReact = (docData) => {
+      const idx = docData.thread.findIndex(m => m && m.id === msgId);
+      if (idx === -1) throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      const msg = docData.thread[idx];
+      if (msg.deletedForEveryone) throw this._createMessageError(409, "ALREADY_DELETED", "Cannot react to a deleted message.");
+      const reactions = { ...(msg.reactions || {}) };
+      const list = Array.isArray(reactions[emoji]) ? [...reactions[emoji]] : [];
+      const pos = list.indexOf(curr);
+      if (pos >= 0) list.splice(pos, 1);
+      else list.push(curr);
+      if (list.length === 0) delete reactions[emoji];
+      else reactions[emoji] = list;
+      const updatedMsg = { ...msg, reactions, updatedAt: nowIso };
+      const thread = [...docData.thread];
+      thread[idx] = updatedMsg;
+      return { doc: { ...docData, thread, updatedAt: nowIso }, sanitized: this._sanitizeMessageForClient(updatedMsg, curr, thread) };
+    };
+
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      const res = await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+        const out = applyReact(docData);
+        tx.set(ref, out.doc, { merge: true });
+        return out;
+      });
+      return { success: true, message: res.sanitized };
+    }
+
+    return await this._withPairLock(pairKey, async () => {
+      const docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+      const out = applyReact(docData);
+      this.memoryCache.messages.set(pairKey, out.doc);
+      this.persistAsync();
+      return { success: true, message: out.sanitized };
+    });
+  }
+
+  async reportMessage(currentUsername, friendUsername, msgId, reason = "abuse") {
+    const curr = currentUsername.toLowerCase().trim();
+    const friend = friendUsername.toLowerCase().trim();
+    await this._assertMessagingAllowed(curr, friend, { notFoundForStranger: true });
+    const pairKey = [curr, friend].sort().join(":");
+    let targetMsg = null;
+
+    const applyReport = (docData) => {
+      const idx = docData.thread.findIndex(m => m && m.id === msgId);
+      if (idx === -1) throw this._createMessageError(404, "NOT_FOUND", "Message not found.");
+      const msg = { ...docData.thread[idx] };
+      const reportedBy = Array.isArray(msg.reportedBy) ? [...msg.reportedBy] : [];
+      if (!reportedBy.includes(curr)) reportedBy.push(curr);
+      msg.reportedBy = reportedBy;
+      targetMsg = msg;
+      const thread = [...docData.thread];
+      thread[idx] = msg;
+      return { ...docData, thread };
+    };
+
+    if (this.mode === "firestore" && this.firestore) {
+      const ref = this.firestore.collection("messages").doc(pairKey);
+      await this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const docData = this._normalizeThreadDoc(snap.exists ? snap.data() : null);
+        const out = applyReport(docData);
+        tx.set(ref, out, { merge: true });
+      });
+    } else {
+      await this._withPairLock(pairKey, async () => {
+        const docData = this._normalizeThreadDoc(this.memoryCache.messages.get(pairKey));
+        const out = applyReport(docData);
+        this.memoryCache.messages.set(pairKey, out);
+        this.persistAsync();
+      });
+    }
+
+    if (targetMsg) {
+      await this._storeMessageEvidence(msgId, pairKey, targetMsg, { reported: true, reason: String(reason || "abuse").slice(0, 120), reportedBy: curr });
+    }
+    return { success: true, id: msgId };
   }
 
   // ==========================================

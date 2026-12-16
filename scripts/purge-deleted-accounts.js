@@ -36,6 +36,10 @@ async function runPurgeJob(options = {}) {
     ? await dbAdapter.purgeExpiredSessions({ dryRun: isDryRun, now })
     : { purgedSessionsCount: 0 };
 
+  const evidenceResult = typeof dbAdapter.purgeExpiredMessageEvidence === "function"
+    ? await dbAdapter.purgeExpiredMessageEvidence({ dryRun: isDryRun, now })
+    : { purgedEvidenceCount: 0 };
+
   if (isDryRun) {
     logger.info(`[Purge Job (Dry-Run)] Identified ${result.purgedCount} expired user(s) and ${sessionResult.purgedSessionsCount} expired session(s) eligible for permanent deletion`, {
       purgedUsers: result.purgedUsers,
@@ -52,7 +56,7 @@ async function runPurgeJob(options = {}) {
     console.log(`[Purge Job] Successfully deleted ${sessionResult.purgedSessionsCount} expired/invalid session(s).`);
   }
 
-  return { ...result, purgedSessionsCount: sessionResult.purgedSessionsCount };
+  return { ...result, purgedSessionsCount: sessionResult.purgedSessionsCount, purgedEvidenceCount: evidenceResult.purgedEvidenceCount };
 }
 
 if (require.main === module) {

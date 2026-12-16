@@ -654,6 +654,27 @@ const messageRateLimiter = createRateLimiter({
   keyGenerator: (req) => `msg:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
 });
 
+// Per-user message edit/unsend limiter: 20 mutations per minute
+const messageMutationUserLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 20,
+  message: "Too many message edits or unsends. Please slow down.",
+  keyGenerator: (req) => `msgmut_u:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
+});
+
+// Per-conversation message edit/unsend limiter: 20 mutations per minute
+const messageMutationConvLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 20,
+  message: "Too many message changes in this conversation. Please wait a moment.",
+  keyGenerator: (req) => {
+    const u = req.user ? req.user.toLowerCase() : getClientIp(req);
+    const peer = String((req.body && req.body.conversationWith) || (req.query && req.query.conversationWith) || "").toLowerCase().trim();
+    const pair = [u, peer].sort().join(":");
+    return `msgmut_c:${pair}`;
+  }
+});
+
 // AI Coach burst limiter: 10 requests per minute per user (prevents burst spamming of Gemini API)
 const aiCoachBurstLimiter = createRateLimiter({
   windowMs: 60 * 1000,
@@ -1004,14 +1025,32 @@ const NudgeInputSchema = z.object({
 });
 
 const SendMessageInputSchema = z.object({
-  friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
-  text: z.string().max(500, 'Message text cannot exceed 500 characters.').optional(),
+  friendUsername: z.string().trim().min(1, "Friend username is required").max(30),
+  text: z.string().max(500, "Message text cannot exceed 500 characters.").optional(),
+  replyToId: z.string().trim().min(1).max(80).optional(),
   habitSnapshot: z.object({
     completed: z.number().or(z.string().regex(/^\d+$/)).optional(),
     total: z.number().or(z.string().regex(/^\d+$/)).optional(),
     streak: z.number().or(z.string().regex(/^\d+$/)).optional(),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?$/, 'Date must be in YYYY-MM-DD or ISO 8601 format').optional()
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?$/, "Date must be in YYYY-MM-DD or ISO 8601 format").optional()
   }).optional()
+});
+
+const EditMessageInputSchema = z.object({
+  conversationWith: z.string().trim().min(1, "conversationWith is required").max(30),
+  text: z.string().min(1, "Edited message cannot be empty.").max(500, "Message text cannot exceed 500 characters."),
+  expectedEditCount: z.number().int().min(0).max(100).optional()
+});
+
+const ALLOWED_MESSAGE_REACTIONS = ["👍", "❤️", "🔥", "🎉", "😂", "👏"];
+const ReactMessageInputSchema = z.object({
+  conversationWith: z.string().trim().min(1).max(30),
+  emoji: z.string().refine(v => ALLOWED_MESSAGE_REACTIONS.includes(v), { message: "Unsupported reaction emoji." })
+});
+
+const ReportMessageInputSchema = z.object({
+  conversationWith: z.string().trim().min(1).max(30),
+  reason: z.string().trim().min(1).max(120).optional()
 });
 
 const AICoachInputSchema = z.object({
@@ -2596,61 +2635,204 @@ app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
 });
 
 // =============================================
-// DIRECT MESSAGING & CHAT API (Phase X)
+// DIRECT MESSAGING & CHAT API (Phase X + Edit/Unsend/SSE)
 // =============================================
+const messageSseClients = new Map(); // usernameLower -> Set<res>
 
-// Fetch conversation thread between authenticated user and a confirmed friend
-app.get('/api/messages/:friendUsername', requireAuth, async (req, res) => {
+function emitMessageEvent(usernames, eventType, payload) {
+  const targets = Array.from(new Set((usernames || []).map(u => String(u || "").toLowerCase().trim()).filter(Boolean)));
+  const frame = `event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const u of targets) {
+    const set = messageSseClients.get(u);
+    if (!set) continue;
+    for (const res of set) {
+      try { res.write(frame); } catch (_) {}
+    }
+  }
+}
+
+// Controllable clock hook for deterministic time-window tests
+app._setMessageClock = (fn) => {
+  if (typeof dbAdapter._setNowProvider === "function") dbAdapter._setNowProvider(fn);
+};
+
+// Conversation list summary (unread counters + lastMessage previews + topbar badge count)
+app.get("/api/messages/conversations", requireAuth, async (req, res) => {
   try {
-    const currentUsername = req.user;
-    const friendUsername = req.params.friendUsername;
-
-    if (!friendUsername) {
-      return res.status(400).json({ error: 'Friend username is required.' });
-    }
-
-    const messages = await dbAdapter.getMessages(currentUsername, friendUsername);
-    res.json({
-      success: true,
-      friendUsername,
-      messages
-    });
+    const summary = await dbAdapter.getConversationsSummary(req.user);
+    res.json({ success: true, ...summary });
   } catch (err) {
-    if (err.message && err.message.includes('confirmed friends')) {
-      return res.status(403).json({ error: err.message });
-    }
-    logger.error('Fetch messages error', { error: err.message || 'Unknown fetch messages error' });
-    res.status(500).json({ error: 'Failed to retrieve messages.' });
+    logger.error("Conversations summary error", { error: err.message });
+    res.status(500).json({ error: "Failed to load conversations." });
   }
 });
 
-// Send a direct message or progress snapshot to a confirmed friend
-app.post('/api/messages', requireAuth, messageRateLimiter, validateBody(SendMessageInputSchema), async (req, res) => {
+// Real-time SSE stream for message.new, message.edited, message.deleted, message.reacted
+app.get("/api/messages/events", requireAuth, (req, res) => {
+  const userKey = req.user.toLowerCase().trim();
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders && res.flushHeaders();
+  res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+
+  if (!messageSseClients.has(userKey)) messageSseClients.set(userKey, new Set());
+  messageSseClients.get(userKey).add(res);
+
+  const hb = setInterval(() => {
+    try { res.write(": keepalive\n\n"); } catch (_) {}
+  }, 25000);
+
+  req.on("close", () => {
+    clearInterval(hb);
+    const set = messageSseClients.get(userKey);
+    if (set) {
+      set.delete(res);
+      if (set.size === 0) messageSseClients.delete(userKey);
+    }
+  });
+});
+
+// Fetch conversation thread between authenticated user and a confirmed friend (supports ?since=<iso>&markRead=false)
+app.get("/api/messages/:friendUsername", requireAuth, async (req, res) => {
   try {
     const currentUsername = req.user;
-    const { friendUsername, text, habitSnapshot } = req.body;
-
+    const friendUsername = req.params.friendUsername;
     if (!friendUsername) {
-      return res.status(400).json({ error: 'Friend username is required.' });
+      return res.status(400).json({ error: "Friend username is required." });
     }
+    const since = req.query.since ? String(req.query.since) : null;
+    const markRead = String(req.query.markRead || "true").toLowerCase() !== "false";
+    const result = await dbAdapter.getMessagesWithMeta(currentUsername, friendUsername, { since, markRead });
+    res.json({
+      success: true,
+      friendUsername,
+      messages: result.messages,
+      cursor: result.cursor,
+      lastMessage: result.lastMessage,
+      unreadCount: result.unreadCount,
+      editWindowMinutes: dbAdapter.getMessageEditWindowMinutes(),
+      unsendWindowMinutes: dbAdapter.getMessageUnsendWindowMinutes()
+    });
+  } catch (err) {
+    if (err.status && err.code) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    if (err.message && err.message.includes("confirmed friends")) {
+      return res.status(403).json({ error: err.message, code: "FORBIDDEN" });
+    }
+    logger.error("Fetch messages error", { error: err.message || "Unknown fetch messages error" });
+    res.status(500).json({ error: "Failed to retrieve messages." });
+  }
+});
 
-    const rawText = (text || '').trim().slice(0, 500);
+// Send a direct message, reply, or progress snapshot to a confirmed friend
+app.post("/api/messages", requireAuth, messageRateLimiter, validateBody(SendMessageInputSchema), async (req, res) => {
+  try {
+    const currentUsername = req.user;
+    const { friendUsername, text, habitSnapshot, replyToId } = req.body;
+    if (!friendUsername) {
+      return res.status(400).json({ error: "Friend username is required." });
+    }
+    const rawText = String(text || "").normalize("NFC").trim().slice(0, 500);
     if (!rawText && !habitSnapshot) {
-      return res.status(400).json({ error: 'Message cannot be empty.' });
+      return res.status(400).json({ error: "Message cannot be empty." });
     }
-
     try {
-      const message = await dbAdapter.sendMessage(currentUsername, friendUsername, { text: rawText, habitSnapshot });
-      res.json({
-        success: true,
-        message
-      });
+      const message = await dbAdapter.sendMessage(currentUsername, friendUsername, { text: rawText, habitSnapshot, replyToId });
+      emitMessageEvent([currentUsername, friendUsername], "message.new", { friendUsername, from: currentUsername, message });
+      res.json({ success: true, message });
     } catch (opErr) {
-      return res.status(403).json({ error: opErr.message });
+      const status = opErr.status || 403;
+      return res.status(status).json({ error: opErr.message, code: opErr.code || "FORBIDDEN" });
     }
   } catch (err) {
-    logger.error('Send message error', { error: err.message || 'Unknown send message error' });
-    res.status(500).json({ error: 'Failed to send message.' });
+    logger.error("Send message error", { error: err.message || "Unknown send message error" });
+    res.status(500).json({ error: "Failed to send message." });
+  }
+});
+
+// Edit an existing text message (sender-only, within edit window, max 10 edits, optimistic concurrency)
+app.patch("/api/messages/:id", requireAuth, messageMutationUserLimiter, messageMutationConvLimiter, validateBody(EditMessageInputSchema), async (req, res) => {
+  try {
+    const msgId = String(req.params.id || "").trim();
+    if (!msgId) return res.status(400).json({ error: "Message id is required.", code: "VALIDATION_ERROR" });
+    const { conversationWith, text, expectedEditCount } = req.body;
+    const result = await dbAdapter.editMessage(req.user, conversationWith, msgId, text, expectedEditCount);
+    emitMessageEvent([req.user, conversationWith], "message.edited", {
+      conversationWith,
+      from: req.user,
+      message: result.message,
+      lastMessage: result.lastMessage
+    });
+    res.json(result);
+  } catch (err) {
+    if (err.status && err.code) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    logger.error("Edit message error", { error: err.message });
+    res.status(500).json({ error: "Failed to edit message." });
+  }
+});
+
+// Delete for me (scope=me) OR Unsend / Delete for everyone (scope=everyone)
+app.delete("/api/messages/:id", requireAuth, messageMutationUserLimiter, messageMutationConvLimiter, async (req, res) => {
+  try {
+    const msgId = String(req.params.id || "").trim();
+    const scope = String(req.query.scope || "").toLowerCase().trim();
+    const conversationWith = String(req.query.conversationWith || "").trim();
+    if (!msgId || !conversationWith || (scope !== "me" && scope !== "everyone")) {
+      return res.status(400).json({ error: "Valid scope (me|everyone) and conversationWith are required.", code: "VALIDATION_ERROR" });
+    }
+    if (scope === "me") {
+      const result = await dbAdapter.deleteMessageForMe(req.user, conversationWith, msgId);
+      return res.json(result);
+    }
+    const result = await dbAdapter.unsendMessage(req.user, conversationWith, msgId);
+    emitMessageEvent([req.user, conversationWith], "message.deleted", {
+      conversationWith,
+      from: req.user,
+      id: msgId,
+      message: result.message,
+      lastMessage: result.lastMessage,
+      recipientUnreadCount: result.recipientUnreadCount
+    });
+    return res.json(result);
+  } catch (err) {
+    if (err.status && err.code) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    logger.error("Delete/unsend message error", { error: err.message });
+    res.status(500).json({ error: "Failed to delete message." });
+  }
+});
+
+// Toggle reaction on a message
+app.post("/api/messages/:id/react", requireAuth, messageMutationUserLimiter, validateBody(ReactMessageInputSchema), async (req, res) => {
+  try {
+    const msgId = String(req.params.id || "").trim();
+    const { conversationWith, emoji } = req.body;
+    const result = await dbAdapter.reactToMessage(req.user, conversationWith, msgId, emoji);
+    emitMessageEvent([req.user, conversationWith], "message.reacted", { conversationWith, message: result.message });
+    res.json(result);
+  } catch (err) {
+    if (err.status && err.code) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error("React message error", { error: err.message });
+    res.status(500).json({ error: "Failed to react to message." });
+  }
+});
+
+// Report a message for moderation evidence retention
+app.post("/api/messages/:id/report", requireAuth, messageMutationUserLimiter, validateBody(ReportMessageInputSchema), async (req, res) => {
+  try {
+    const msgId = String(req.params.id || "").trim();
+    const { conversationWith, reason } = req.body;
+    const result = await dbAdapter.reportMessage(req.user, conversationWith, msgId, reason);
+    res.json(result);
+  } catch (err) {
+    if (err.status && err.code) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error("Report message error", { error: err.message });
+    res.status(500).json({ error: "Failed to report message." });
   }
 });
 
@@ -3235,6 +3417,22 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
 });
 
 // Admin stats: Protected with requireAdmin middleware (paginated with limit & startAfter cursor)
+// Admin moderation evidence viewer (encrypted at rest; decrypted only for authenticated admins)
+app.get("/api/admin/messages/:id/evidence", requireAdmin, async (req, res) => {
+  try {
+    const evidence = await dbAdapter.getMessageEvidenceForAdmin(String(req.params.id || "").trim());
+    if (!evidence) return res.status(404).json({ error: "Evidence record not found.", code: "NOT_FOUND" });
+    // Expose editHistory only for reported messages
+    if (!evidence.reported && evidence.payload) {
+      delete evidence.payload.editHistory;
+    }
+    res.json({ success: true, evidence });
+  } catch (err) {
+    logger.error("Admin evidence read error", { error: err.message });
+    res.status(500).json({ error: "Failed to read evidence." });
+  }
+});
+
 app.get('/api/admin/stats', requireAdmin, async (req, res) => {
   const limit = req.query.limit ? parseInt(req.query.limit, 10) : 50;
   const startAfter = req.query.startAfter ? String(req.query.startAfter).trim() : null;

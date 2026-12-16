@@ -328,5 +328,14 @@
 
 </main>
 
+    <div class="section" id="messaging-evidence-retention">
+      <div class="section-header">
+        <div class="section-num">★</div>
+        <h3>Direct Message Unsend &amp; Moderation Evidence Retention</h3>
+      </div>
+      <p>When you unsend (&ldquo;Delete for everyone&rdquo;) a direct message within the allowed time window, its content is immediately cleared from the live conversation and replaced with a deletion notice. Please note that recipients may have already seen or copied the message before it was unsent.</p>
+      <p>To prevent abuse and support safety investigations for reported messages, HabbitTracker retains an encrypted-at-rest copy of unsent or reported messages (and edit history for reported messages only) in a restricted server-only collection for up to <strong>30 days</strong> (configurable via server policy). This evidence is inaccessible to normal users, readable only by authorized administrators during moderation review, and automatically purged once the retention window expires.</p>
+    </div>
+  </div>
 </body>
 </html>
