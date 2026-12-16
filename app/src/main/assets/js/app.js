@@ -1535,6 +1535,76 @@
           }
         }
 
+        let lastMessagesOpener = null;
+
+        function renderMessagesHubContent() {
+          const body = document.getElementById('messages-hub-body');
+          if (!body) return;
+
+          if (!currentUser) {
+            body.innerHTML = `<div class="empty" style="padding:24px 8px;">Sign in to message your habit partners.</div>`;
+            return;
+          }
+
+          if (!cachedFriends || cachedFriends.length === 0) {
+            body.innerHTML = `
+              <div style="text-align:center;padding:24px 12px;display:flex;flex-direction:column;align-items:center;gap:12px;">
+                <div style="font-size:36px;">💬</div>
+                <div style="font-size:15px;font-weight:800;color:var(--ink);">No conversations yet</div>
+                <div style="font-size:13px;color:var(--muted);line-height:1.5;max-width:300px;">Add a friend first to exchange encouragement messages and habit snapshots.</div>
+                <button type="button" class="btn btn-primary" data-action="open-find-friends-from-hub" style="min-height:44px;padding:0 20px;border-radius:var(--radius-xl);font-weight:800;">
+                  👥 Find Friends
+                </button>
+              </div>
+            `;
+            return;
+          }
+
+          body.innerHTML = cachedFriends.map(f => {
+            const initial = (f.username || 'U').charAt(0).toUpperCase();
+            const avatar = renderAvatarHtml(f.photo, f.username, 'width:100%;height:100%;object-fit:cover;', initial);
+            const streak = Number(f.highestStreak) || 0;
+            return `
+              <button type="button" class="messages-hub-item" data-action="open-chat-from-hub" data-username="${esc(f.username)}">
+                <div class="messages-hub-avatar">${avatar}</div>
+                <div class="messages-hub-meta">
+                  <div class="messages-hub-name">${esc(f.fullName || f.username)}</div>
+                  <div class="messages-hub-sub">@${esc(f.username)} • 🔥 ${streak}d streak</div>
+                </div>
+                <span style="font-size:13px;font-weight:800;color:var(--ember);white-space:nowrap;">Chat ›</span>
+              </button>
+            `;
+          }).join('');
+        }
+
+        function openMessagesHub(openerEl) {
+          lastMessagesOpener = openerEl || document.activeElement;
+          const modal = document.getElementById('messages-hub-modal');
+          if (!modal) return;
+          renderMessagesHubContent();
+          modal.classList.add('open');
+          modal.style.display = 'flex';
+          modal.setAttribute('aria-hidden', 'false');
+          const closeBtn = document.getElementById('messages-hub-close-btn');
+          if (closeBtn) closeBtn.focus();
+          if (currentUser && (!cachedFriends || cachedFriends.length === 0)) {
+            loadFriendsList().then(() => {
+              if (modal.classList.contains('open')) renderMessagesHubContent();
+            }).catch(() => {});
+          }
+        }
+
+        function closeMessagesHub(restoreFocus = true) {
+          const modal = document.getElementById('messages-hub-modal');
+          if (!modal) return;
+          modal.classList.remove('open');
+          modal.style.display = 'none';
+          modal.setAttribute('aria-hidden', 'true');
+          if (restoreFocus && lastMessagesOpener && typeof lastMessagesOpener.focus === 'function') {
+            lastMessagesOpener.focus();
+          }
+        }
+
         // =============================================
         // DATE HELPERS
         // =============================================
@@ -6985,6 +7055,11 @@
 
         document.addEventListener('keydown', (e) => {
           if (e.key === 'Escape') {
+            const messagesModal = document.getElementById('messages-hub-modal');
+            if (messagesModal && messagesModal.classList.contains('open')) {
+              closeMessagesHub(true);
+              return;
+            }
             const settingsModal = document.getElementById('settings-modal');
             if (settingsModal && settingsModal.classList.contains('open')) {
               closeSettingsModal(true);
@@ -7195,6 +7270,16 @@
             case 'cancel-friend-request': handleCancelRequest(target, target.getAttribute('data-username')); break;
             case 'retry-friend-search': executeFriendSearch(friendSearchQuery); break;
             case 'clear-inline-friend-search': clearInlineFriendSearch(); break;
+            case 'open-messages-hub': openMessagesHub(target); break;
+            case 'close-messages-hub': closeMessagesHub(true); break;
+            case 'close-messages-hub-backdrop': if (e.target && e.target.id === 'messages-hub-modal') closeMessagesHub(true); break;
+            case 'open-chat-from-hub': {
+              const targetUser = target.getAttribute('data-username');
+              closeMessagesHub(false);
+              if (targetUser) openDirectChat(targetUser);
+              break;
+            }
+            case 'open-find-friends-from-hub': closeMessagesHub(false); openFindFriendsModal(); break;
             case 'open-settings-modal': openSettingsModal(target); break;
             case 'close-settings-modal': closeSettingsModal(true); break;
             case 'close-settings-backdrop': if (e.target && e.target.id === 'settings-modal') closeSettingsModal(true); break;
