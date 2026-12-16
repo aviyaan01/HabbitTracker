@@ -246,7 +246,7 @@
       box-shadow: 0 0 10px rgba(2, 132, 199, 0.5);
     }
     [data-theme="daylight"] .tab {
-      color: #64748b;
+      color: #334155 !important;
     }
     [data-theme="daylight"] .tab.active {
       color: #0f172a;
@@ -382,8 +382,46 @@
       color: #0f172a;
     }
     [data-theme="daylight"] .add-btn {
-      background: #0284c7;
+      background: #0369a1;
       color: #ffffff;
+    }
+    [data-theme="daylight"] .brand h1 {
+      background: linear-gradient(to right, #0f172a, #0369a1);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    [data-theme="daylight"] .profile-hero {
+      background: #ffffff !important;
+      border-color: rgba(15, 23, 42, 0.1) !important;
+      box-shadow: 0 10px 30px -8px rgba(15, 23, 42, 0.08) !important;
+    }
+    [data-theme="daylight"] .profile-action-btn,
+    [data-theme="daylight"] .data-btn {
+      background: #f1f5f9 !important;
+      color: #0f172a !important;
+      border-color: rgba(15, 23, 42, 0.14) !important;
+    }
+    [data-theme="daylight"] .leaderboard-container,
+    [data-theme="daylight"] .friend-card,
+    [data-theme="daylight"] .cloud-control-card,
+    [data-theme="daylight"] .dash-stat-tile {
+      background: #ffffff !important;
+      border-color: rgba(15, 23, 42, 0.1) !important;
+      color: #0f172a !important;
+      box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.07) !important;
+    }
+    [data-theme="daylight"] .podium-card,
+    [data-theme="daylight"] .leaderboard-row {
+      background: #f8fafc !important;
+      border-color: rgba(15, 23, 42, 0.08) !important;
+      color: #0f172a !important;
+    }
+    [data-theme="daylight"] .count-badge,
+    [data-theme="daylight"] .habits-count-badge {
+      background: #e0f2fe !important;
+      color: #0369a1 !important;
+      border-color: rgba(3, 105, 161, 0.25) !important;
     }
     [data-theme="daylight"] .empty-state-btn {
       background: linear-gradient(135deg, #0284c7, #38bdf8);
@@ -1446,7 +1484,7 @@
 
     .add-btn {
       background: var(--ember);
-      color: #FBF3EA;
+      color: #120E0C;
       border: none;
       border-radius: var(--radius-2xl);
       padding: 0 20px;

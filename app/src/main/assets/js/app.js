@@ -390,11 +390,11 @@
         const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
         const VISUAL_THEMES = [
           { id: 'default', name: 'Ember & Tide', icon: '🔥', bg: '#171210', accent: '#ff5a36', desc: 'Roasted Charcoal & Ember Glow' },
-          { id: 'daylight', name: 'Daylight ☀️', icon: '☀️', bg: '#f8fafc', accent: '#0284c7', desc: 'Soft Porcelain & Sky Blue Glow' },
-          { id: 'sakura', name: 'Sakura 🌸', icon: '🌸', bg: '#1a0a1a', accent: '#f472b6', desc: 'Nocturnal Pink & Violet' },
-          { id: 'ocean', name: 'Ocean 🌊', icon: '🌊', bg: '#030d1a', accent: '#38bdf8', desc: 'Abyss Navy & Celestial Blue' },
-          { id: 'sunset', name: 'Sunset 🌅', icon: '🌅', bg: '#1c0a00', accent: '#fb923c', desc: 'Warm Amber & Horizon' },
-          { id: 'matrix', name: 'Matrix 💻', icon: '💻', bg: '#000d00', accent: '#22c55e', desc: 'Terminal Cyber & Emerald' }
+          { id: 'daylight', name: 'Daylight', icon: '☀️', bg: '#f8fafc', accent: '#0284c7', desc: 'Soft Porcelain & Sky Blue Glow' },
+          { id: 'sakura', name: 'Sakura', icon: '🌸', bg: '#1a0a1a', accent: '#f472b6', desc: 'Nocturnal Pink & Violet' },
+          { id: 'ocean', name: 'Ocean', icon: '🌊', bg: '#030d1a', accent: '#38bdf8', desc: 'Abyss Navy & Celestial Blue' },
+          { id: 'sunset', name: 'Sunset', icon: '🌅', bg: '#1c0a00', accent: '#fb923c', desc: 'Warm Amber & Horizon' },
+          { id: 'matrix', name: 'Matrix', icon: '💻', bg: '#000d00', accent: '#22c55e', desc: 'Terminal Cyber & Emerald' }
         ];
 
         // Restore saved theme on startup
