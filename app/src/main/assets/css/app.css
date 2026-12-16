@@ -58,6 +58,13 @@
       --line-active: rgba(255, 90, 54, 0.35);
       --track: rgba(235, 224, 220, 0.06);
 
+      /* Spacing Scale (4/8/12/16/24px) */
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-6: 24px;
+
       /* Typography & Content */
       --ink: #ebe0dc;
       --muted: #e3beb6;
@@ -6575,3 +6582,93 @@
       background: linear-gradient(90deg, var(--ember), var(--gold));
       transition: width 0.25s linear;
     }
+
+
+/* ===== STEP 5: SPACING SCALE, 44PX TOUCH TARGETS & PROFILE HERO FIX ===== */
+button:focus-visible,
+a:focus-visible,
+[role="tab"]:focus-visible,
+[data-action]:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
+.icon-btn {
+  min-width: 44px !important;
+  min-height: 44px !important;
+  width: 44px !important;
+  height: 44px !important;
+}
+
+.nav-btn,
+.bell-btn,
+.topbar-icon-btn {
+  min-width: 44px !important;
+  min-height: 44px !important;
+}
+
+.add-btn,
+.profile-action-btn,
+.data-btn,
+.cloud-action-btn,
+.danger-action-btn,
+.friend-add-btn,
+.chat-snapshot-share-btn,
+.topbar-theme-btn,
+.topbar-user-pill,
+.profile-upcoming-btn {
+  min-height: 44px;
+}
+
+.tabs {
+  gap: var(--space-2) !important;
+}
+
+.tabs .tab {
+  min-height: 44px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.profile-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.profile-badge-row > span {
+  white-space: nowrap;
+}
+
+.profile-actions-bar {
+  gap: var(--space-2) !important;
+  margin-top: var(--space-4) !important;
+}
+
+.cloud-btn-group {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) !important;
+}
+
+@media (max-width: 640px) {
+  .profile-hero-top {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: var(--space-3) !important;
+  }
+  .profile-hero-top .profile-upcoming-btn {
+    align-self: flex-start;
+  }
+  .profile-info h2 {
+    word-break: break-word;
+    line-height: 1.3;
+  }
+  .cloud-btn-group {
+    grid-template-columns: 1fr;
+  }
+}
+

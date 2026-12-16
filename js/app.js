@@ -4583,9 +4583,7 @@
               Weekly leaderboard ranked by habit streaks, completion rate, and consistency.
             </div>
           </div>
-          <button data-action="refresh-leaderboard" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
-            🔄 Refresh
-          </button>
+
         </div>
 
         ${top3.length > 0 ? `<div class="leaderboard-podium" style="display:flex;gap:8px;margin-bottom:12px;width:100%;box-sizing:border-box;">${podiumHtml}</div>` : ''}
@@ -5640,9 +5638,6 @@
               <span>👥 My Friends</span>
               <span style="font-size:12px;color:var(--muted);font-weight:600;">(${cachedFriends.length})</span>
             </div>
-            <button data-action="refresh-friends-list" style="background:none;border:none;color:var(--ember);font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
-              🔄 Refresh
-            </button>
           </div>
 
           ${isSocialLoading && cachedFriends.length === 0 ? `
@@ -7111,7 +7106,7 @@
             case 'retry-friend-search': executeFriendSearch(friendSearchQuery); break;
             case 'clear-inline-friend-search': clearInlineFriendSearch(); break;
             case 'open-privacy-info': openPrivacyInfoModal(); break;
-            case 'refresh-friends-list': loadFriendsList(); showToast('🔄 Friends list updated!'); break;
+            case 'refresh-friends-list': loadFriendsList(); loadLeaderboard(); showToast('🔄 Friends & Leaderboard updated!'); break;
             case 'execute-inline-friend-search': executeInlineFriendSearch(document.getElementById('inline-friend-search-input')?.value || ''); break;
             case 'load-friends-list': loadFriendsList(); break;
             case 'add-friend': handleAddFriend(target, target.getAttribute('data-username')); break;

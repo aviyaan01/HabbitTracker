@@ -457,3 +457,22 @@ html, body {
         padding-bottom: 6px !important;
       }
     }
+
+
+/* ===== STEP 5: 44PX TOUCH TARGETS & FOCUS STATES ===== */
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #ff5a36;
+  outline-offset: 2px;
+}
+#help-btn,
+#toggle-password-btn,
+#forgot-password-btn,
+#toggle-auth-mode-btn {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
