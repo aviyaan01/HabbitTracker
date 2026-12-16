@@ -705,6 +705,14 @@
 
           <!-- Chat Footer & Controls -->
           <div class="chat-footer-controls">
+            <div id="chat-undo-snackbar" class="chat-undo-snackbar" role="status" aria-live="polite" style="display:none;">
+              <span id="chat-undo-snackbar-text">Message hidden for you</span>
+              <button type="button" class="chat-undo-btn" data-action="undo-delete-for-me">Undo</button>
+            </div>
+            <div id="chat-composer-banner" class="chat-composer-banner" style="display:none;">
+              <div class="chat-composer-banner-text" id="chat-composer-banner-text">Editing message</div>
+              <button type="button" class="chat-composer-cancel-btn" data-action="cancel-chat-composer-mode" aria-label="Cancel">✕</button>
+            </div>
             <button type="button" class="chat-snapshot-share-btn" data-action="share-today-snapshot">
               <span>🔥 Share Today's Progress Snapshot</span>
             </button>
@@ -712,8 +720,8 @@
               <input type="text" id="direct-chat-input" class="chat-input"
                 placeholder="Type an encouraging message to your habit partner..."
                 data-keydown-action="send-direct-message-enter" autocomplete="off" maxlength="500" />
-              <button type="button" class="chat-send-btn" data-action="send-direct-message">
-                <span>Send</span>
+              <button type="button" id="direct-chat-send-btn" class="chat-send-btn" data-action="send-direct-message">
+                <span id="direct-chat-send-label">Send</span>
                 <svg style="width:14px;height:14px;" fill="none" stroke="currentColor" stroke-width="2.2"
                   viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
@@ -1018,6 +1026,45 @@
               <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Press Escape (or Android Back) to close the drawer, Settings, or Messages sheet first. Pressing Back from another tab returns to Daily before exiting.</p>
             </section>
           </div>
+        </div>
+      </div>
+
+      <!-- Message Action Menu Sheet (Keyboard, Long-press & Right-click) -->
+      <div class="modal-overlay msg-menu-overlay" id="msg-action-menu" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Message actions" data-action="close-msg-menu-backdrop">
+        <div class="modal-card msg-action-sheet" role="menu" data-stop-propagation="true">
+          <div class="msg-action-sheet-header">
+            <span class="msg-action-sheet-title">Message Actions</span>
+            <button type="button" class="sheet-close-btn" id="msg-action-menu-close-btn" data-action="close-msg-menu" aria-label="Close message actions">✕</button>
+          </div>
+          <div id="msg-action-menu-body" class="msg-action-sheet-body"></div>
+        </div>
+      </div>
+
+      <!-- Unsend (Delete for Everyone) Confirmation Modal -->
+      <div class="modal-overlay" id="msg-unsend-confirm-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-unsend-title" data-action="close-unsend-confirm-backdrop">
+        <div class="modal-card settings-sheet-card" style="max-width:380px;" data-stop-propagation="true">
+          <div class="settings-sheet-header">
+            <h2 id="msg-unsend-title" class="settings-sheet-title">🗑️ Delete for everyone?</h2>
+            <button type="button" class="sheet-close-btn" id="msg-unsend-close-btn" data-action="close-unsend-confirm" aria-label="Cancel">✕</button>
+          </div>
+          <div class="settings-sheet-body">
+            <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--muted);">Delete for everyone? The message will be removed from this chat. People may have already seen or copied it.</p>
+            <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+              <button type="button" class="btn btn-secondary" style="min-height:44px;padding:0 18px;" data-action="close-unsend-confirm">Cancel</button>
+              <button type="button" class="btn btn-primary" id="msg-unsend-confirm-btn" style="min-height:44px;padding:0 18px;background:var(--danger);border-color:var(--danger);color:#fff;" data-action="confirm-unsend-message">Delete for everyone</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Message Info Modal -->
+      <div class="modal-overlay" id="msg-info-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-info-title" data-action="close-msg-info-backdrop">
+        <div class="modal-card settings-sheet-card" style="max-width:380px;" data-stop-propagation="true">
+          <div class="settings-sheet-header">
+            <h2 id="msg-info-title" class="settings-sheet-title">ℹ️ Message Info</h2>
+            <button type="button" class="sheet-close-btn" id="msg-info-close-btn" data-action="close-msg-info" aria-label="Close message info">✕</button>
+          </div>
+          <div class="settings-sheet-body" id="msg-info-body"></div>
         </div>
       </div>
 

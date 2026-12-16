@@ -1632,9 +1632,19 @@
                 <div class="messages-hub-avatar">${avatar}</div>
                 <div class="messages-hub-meta">
                   <div class="messages-hub-name">${esc(f.fullName || f.username)}</div>
-                  <div class="messages-hub-sub">@${esc(f.username)} • 🔥 ${streak}d streak</div>
+                  <div class="messages-hub-sub">${(() => {
+                    const conv = cachedConversationsMap[(f.username || "").toLowerCase()];
+                    if (conv && conv.lastMessage && conv.lastMessage.text) {
+                      return esc(conv.lastMessage.deletedForEveryone ? "🚫 This message was deleted" : conv.lastMessage.text);
+                    }
+                    return `@${esc(f.username)} • 🔥 ${streak}d streak`;
+                  })()}</div>
                 </div>
-                <span style="font-size:13px;font-weight:800;color:var(--ember);white-space:nowrap;">Chat ›</span>
+                ${(() => {
+                  const conv = cachedConversationsMap[(f.username || "").toLowerCase()];
+                  const u = conv ? (Number(conv.unreadCount) || 0) : 0;
+                  return u > 0 ? `<span class="messages-hub-unread" aria-label="${u} unread">${u}</span>` : `<span style="font-size:13px;font-weight:800;color:var(--ember);white-space:nowrap;">Chat ›</span>`;
+                })()}
               </button>
             `;
           }).join('');
@@ -1976,7 +1986,31 @@
             });
             if (alive) requestAnimationFrame(update);
             else ctx.clearRect(0, 0, canvas.width, canvas.height);
-          })();
+          
+        // Right-click & long-press (touch) message action menu listeners
+        document.addEventListener("contextmenu", (e) => {
+          const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
+          if (!row) return;
+          const mid = row.getAttribute("data-msg-id");
+          const msg = activeChatMessages.find(m => m && m.id === mid);
+          if (!msg || msg.deletedForEveryone) return;
+          e.preventDefault();
+          openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
+        });
+
+        let msgLongPressTimer = null;
+        document.addEventListener("touchstart", (e) => {
+          const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
+          if (!row) return;
+          const mid = row.getAttribute("data-msg-id");
+          msgLongPressTimer = setTimeout(() => {
+            msgLongPressTimer = null;
+            openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
+          }, 500);
+        }, { passive: true });
+        document.addEventListener("touchend", () => { if (msgLongPressTimer) { clearTimeout(msgLongPressTimer); msgLongPressTimer = null; } }, { passive: true });
+        document.addEventListener("touchmove", () => { if (msgLongPressTimer) { clearTimeout(msgLongPressTimer); msgLongPressTimer = null; } }, { passive: true });
+})();
         }
 
         function habitWeekPercent(habitId, dates) {
@@ -3444,6 +3478,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
               </svg>
+              ${(cachedUnreadConversations > 0) ? `<span class="topbar-icon-badge" id="topbar-messages-unread-badge" aria-label="${cachedUnreadConversations} conversations with unread messages">${cachedUnreadConversations}</span>` : ""}
             </button>
             <button type="button" class="topbar-icon-btn" id="topbar-settings-btn" data-action="open-settings-modal" aria-label="Settings" aria-expanded="false" aria-controls="settings-modal" title="Settings">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -5072,8 +5107,13 @@
             clearInterval(directChatInterval);
             directChatInterval = null;
           }
+          flushPendingDeleteForMe();
+          cancelChatComposerMode(false);
+          closeMessageActionMenu(false);
+          closeUnsendConfirmModal(false);
+          closeMessageInfoModal();
           activeChatFriend = null;
-          lastRenderedChatKey = '';
+          lastRenderedChatKey = "";
         }
 
         function openPrivacyInfoModal() {
@@ -5364,40 +5404,422 @@
         }
 
 
+        let activeChatMessages = [];
+        let activeChatEditWindowMin = 15;
+        let activeChatUnsendWindowMin = 60;
+        let chatEditTarget = null; // { id, originalText, editCount, savedDraft }
+        let chatReplyTarget = null; // { id, from, text }
+        let activeMsgMenuTargetId = null;
+        let lastMsgMenuOpener = null;
+        let pendingUnsendMsgId = null;
+        let pendingDeleteForMe = null; // { msgId, friendUsername, timer, hiddenMsg }
+        let cachedConversationsMap = {};
+        let cachedUnreadConversations = 0;
+
+        function getMessageMenuActions(msg, meUsername, nowMs = Date.now(), cfg = {}) {
+          if (!msg || msg.deletedForEveryone) return [];
+          const isMe = String(msg.from || "").toLowerCase() === String(meUsername || "").toLowerCase();
+          const editWinMin = Number(cfg.editWindowMinutes) || 15;
+          const unsendWinMin = Number(cfg.unsendWindowMinutes) || 60;
+          const createdMs = new Date(msg.timestamp || 0).getTime();
+          const elapsedMs = Math.max(0, nowMs - createdMs);
+          const editRemMin = Math.ceil((editWinMin * 60000 - elapsedMs) / 60000);
+          const unsendRemMin = Math.ceil((unsendWinMin * 60000 - elapsedMs) / 60000);
+          const isTextMsg = Boolean(msg.text && String(msg.text).trim().length > 0);
+          const editLimitReached = (Number(msg.editCount) || 0) >= 10;
+
+          const items = [
+            { id: "reply", label: "↩️ Reply", enabled: true },
+            { id: "copy", label: "📋 Copy", enabled: isTextMsg, hidden: !isTextMsg },
+            { id: "react", label: "😊 React", enabled: true }
+          ];
+
+          if (isMe && isTextMsg) {
+            const editOk = editRemMin > 0 && !editLimitReached;
+            items.push({
+              id: "edit",
+              label: "✏️ Edit",
+              enabled: editOk,
+              hint: editOk ? (editRemMin < 5 ? `${editRemMin}m left` : "") : (editLimitReached ? "Edit limit reached" : "Time limit passed"),
+              tooltip: editOk ? "" : (editLimitReached ? "Edit limit reached" : "Time limit passed")
+            });
+          }
+
+          items.push({ id: "delete-me", label: "🙈 Delete for me", enabled: true });
+
+          if (isMe) {
+            const unsendOk = unsendRemMin > 0;
+            items.push({
+              id: "unsend",
+              label: "🗑️ Delete for everyone",
+              danger: true,
+              enabled: unsendOk,
+              hint: unsendOk ? "" : "Time limit passed",
+              tooltip: unsendOk ? "" : "Time limit passed"
+            });
+            items.push({ id: "info", label: "ℹ️ Info", enabled: true });
+          } else {
+            items.push({ id: "report", label: "🚩 Report", danger: true, enabled: true });
+          }
+
+          return items.filter(it => !it.hidden);
+        }
+
+        async function refreshConversationsSummary() {
+          if (!currentUser || !getAuthToken()) return;
+          try {
+            const res = await apiFetch("/api/messages/conversations");
+            if (!res.ok) return;
+            const data = await res.json();
+            const map = {};
+            for (const c of (data.conversations || [])) {
+              map[(c.friendUsername || "").toLowerCase()] = c;
+            }
+            cachedConversationsMap = map;
+            cachedUnreadConversations = Number(data.totalUnreadConversations) || 0;
+            const btn = document.getElementById("topbar-messages-btn");
+            if (btn) {
+              const existing = btn.querySelector("#topbar-messages-unread-badge");
+              if (cachedUnreadConversations > 0) {
+                if (existing) {
+                  existing.textContent = String(cachedUnreadConversations);
+                } else {
+                  const sp = document.createElement("span");
+                  sp.id = "topbar-messages-unread-badge";
+                  sp.className = "topbar-icon-badge";
+                  sp.setAttribute("aria-label", `${cachedUnreadConversations} conversations with unread messages`);
+                  sp.textContent = String(cachedUnreadConversations);
+                  btn.appendChild(sp);
+                }
+              } else if (existing) {
+                existing.remove();
+              }
+            }
+            const hub = document.getElementById("messages-hub-modal");
+            if (hub && hub.classList.contains("open")) renderMessagesHubContent();
+          } catch (_) {}
+        }
+
+        function updateChatComposerModeUI() {
+          const banner = document.getElementById("chat-composer-banner");
+          const bannerText = document.getElementById("chat-composer-banner-text");
+          const sendLabel = document.getElementById("direct-chat-send-label");
+          if (!banner || !bannerText) return;
+          if (chatEditTarget) {
+            banner.style.display = "flex";
+            bannerText.textContent = "✏️ Editing message";
+            if (sendLabel) sendLabel.textContent = "✓ Save";
+          } else if (chatReplyTarget) {
+            banner.style.display = "flex";
+            bannerText.textContent = `↩️ Replying to @${chatReplyTarget.from}: ${(chatReplyTarget.text || "").slice(0, 60)}`;
+            if (sendLabel) sendLabel.textContent = "Send";
+          } else {
+            banner.style.display = "none";
+            if (sendLabel) sendLabel.textContent = "Send";
+          }
+        }
+
+        function enterMessageEditMode(msg) {
+          if (!msg || msg.deletedForEveryone) return;
+          const input = document.getElementById("direct-chat-input");
+          const savedDraft = (input && !chatEditTarget) ? input.value : (chatEditTarget ? chatEditTarget.savedDraft : "");
+          chatReplyTarget = null;
+          chatEditTarget = { id: msg.id, originalText: msg.text || "", editCount: Number(msg.editCount) || 0, savedDraft };
+          updateChatComposerModeUI();
+          if (input) {
+            input.value = msg.text || "";
+            input.focus();
+            try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
+          }
+        }
+
+        function cancelChatComposerMode(restoreDraft = true) {
+          const input = document.getElementById("direct-chat-input");
+          if (chatEditTarget && restoreDraft && input) {
+            input.value = chatEditTarget.savedDraft || "";
+          }
+          chatEditTarget = null;
+          chatReplyTarget = null;
+          updateChatComposerModeUI();
+        }
+
+        function enterMessageReplyMode(msg) {
+          if (!msg || msg.deletedForEveryone) return;
+          chatEditTarget = null;
+          chatReplyTarget = { id: msg.id, from: msg.from, text: msg.text || (msg.habitSnapshot ? "🔥 Habit Snapshot" : "") };
+          updateChatComposerModeUI();
+          const input = document.getElementById("direct-chat-input");
+          if (input) input.focus();
+        }
+
+        function openMessageActionMenu(msgId, openerEl) {
+          const msg = activeChatMessages.find(m => m && m.id === msgId);
+          if (!msg || msg.deletedForEveryone) return;
+          activeMsgMenuTargetId = msgId;
+          lastMsgMenuOpener = openerEl || document.activeElement;
+          if (openerEl && openerEl.setAttribute) openerEl.setAttribute("aria-expanded", "true");
+
+          const menu = document.getElementById("msg-action-menu");
+          const body = document.getElementById("msg-action-menu-body");
+          if (!menu || !body) return;
+
+          const actions = getMessageMenuActions(msg, currentUser, Date.now(), {
+            editWindowMinutes: activeChatEditWindowMin,
+            unsendWindowMinutes: activeChatUnsendWindowMin
+          });
+
+          const reactEmojis = ["👍", "❤️", "🔥", "🎉", "😂", "👏"];
+          const reactBar = `<div class="msg-quick-react-bar" role="group" aria-label="Quick reactions">${reactEmojis.map(em => `<button type="button" class="msg-react-btn" data-action="msg-menu-react" data-emoji="${em}" aria-label="React ${em}">${em}</button>`).join("")}</div>`;
+
+          const rows = actions.filter(a => a.id !== "react").map(a => {
+            const cls = `msg-menu-item${a.danger ? " danger" : ""}${!a.enabled ? " expired" : ""}`;
+            const disabledAttr = a.enabled ? "" : "disabled aria-disabled=\"true\"";
+            const titleAttr = a.tooltip ? `title="${esc(a.tooltip)}"` : "";
+            return `<button type="button" role="menuitem" class="${cls}" data-action="msg-menu-exec" data-menu-cmd="${esc(a.id)}" ${disabledAttr} ${titleAttr}><span>${a.label}</span>${a.hint ? `<span class="msg-menu-hint">${esc(a.hint)}</span>` : ""}</button>`;
+          }).join("");
+
+          body.innerHTML = reactBar + rows;
+          menu.classList.add("open");
+          menu.style.display = "flex";
+          menu.setAttribute("aria-hidden", "false");
+          if (typeof history !== "undefined" && history.pushState && (!history.state || history.state.sheet !== "msg-menu")) {
+            try { history.pushState({ tab: activeTab, sheet: "msg-menu" }, "", window.location.href); } catch (_) {}
+          }
+          const closeBtn = document.getElementById("msg-action-menu-close-btn");
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function closeMessageActionMenu(restoreFocus = true) {
+          const menu = document.getElementById("msg-action-menu");
+          if (!menu) return;
+          menu.classList.remove("open");
+          menu.style.display = "none";
+          menu.setAttribute("aria-hidden", "true");
+          if (lastMsgMenuOpener && lastMsgMenuOpener.setAttribute) lastMsgMenuOpener.setAttribute("aria-expanded", "false");
+          if (restoreFocus && lastMsgMenuOpener && typeof lastMsgMenuOpener.focus === "function") {
+            lastMsgMenuOpener.focus();
+          }
+        }
+
+        function openUnsendConfirmModal(msgId) {
+          pendingUnsendMsgId = msgId;
+          const modal = document.getElementById("msg-unsend-confirm-modal");
+          if (!modal) return;
+          modal.classList.add("open");
+          modal.style.display = "flex";
+          modal.setAttribute("aria-hidden", "false");
+          const btn = document.getElementById("msg-unsend-confirm-btn");
+          if (btn) btn.focus();
+        }
+
+        function closeUnsendConfirmModal(restoreFocus = true) {
+          pendingUnsendMsgId = null;
+          const modal = document.getElementById("msg-unsend-confirm-modal");
+          if (!modal) return;
+          modal.classList.remove("open");
+          modal.style.display = "none";
+          modal.setAttribute("aria-hidden", "true");
+          if (restoreFocus && lastMsgMenuOpener && typeof lastMsgMenuOpener.focus === "function") lastMsgMenuOpener.focus();
+        }
+
+        function openMessageInfoModal(msg) {
+          const modal = document.getElementById("msg-info-modal");
+          const body = document.getElementById("msg-info-body");
+          if (!modal || !body || !msg) return;
+          const fmtTs = (iso) => iso ? new Date(iso).toLocaleString() : "—";
+          body.innerHTML = `
+            <div class="settings-section">
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--muted);">Sent</span><strong>${esc(fmtTs(msg.timestamp))}</strong></div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--muted);">Delivered</span><strong>${esc(fmtTs(msg.deliveredAt || msg.timestamp))}</strong></div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--muted);">Read</span><strong>${esc(msg.readAt ? fmtTs(msg.readAt) : "Not yet read")}</strong></div>
+              ${msg.editedAt ? `<div style="display:flex;justify-content:space-between;font-size:13px;"><span style="color:var(--muted);">Edited (${Number(msg.editCount) || 1}x)</span><strong>${esc(fmtTs(msg.editedAt))}</strong></div>` : ""}
+            </div>`;
+          modal.classList.add("open");
+          modal.style.display = "flex";
+          modal.setAttribute("aria-hidden", "false");
+          const closeBtn = document.getElementById("msg-info-close-btn");
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function closeMessageInfoModal() {
+          const modal = document.getElementById("msg-info-modal");
+          if (!modal) return;
+          modal.classList.remove("open");
+          modal.style.display = "none";
+          modal.setAttribute("aria-hidden", "true");
+        }
+
+        async function flushPendingDeleteForMe() {
+          if (!pendingDeleteForMe) return;
+          const job = pendingDeleteForMe;
+          pendingDeleteForMe = null;
+          clearTimeout(job.timer);
+          const bar = document.getElementById("chat-undo-snackbar");
+          if (bar) bar.style.display = "none";
+          try {
+            const res = await apiFetch(`/api/messages/${encodeURIComponent(job.msgId)}?scope=me&conversationWith=${encodeURIComponent(job.friendUsername)}`, { method: "DELETE" });
+            if (!res.ok) {
+              if (job.hiddenMsg) {
+                activeChatMessages = [...activeChatMessages, job.hiddenMsg].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+                lastRenderedChatKey = "";
+                renderDirectMessages(activeChatMessages);
+              }
+              showToast("❌ Could not hide message.");
+            }
+          } catch (_) {
+            showToast("❌ Network error hiding message.");
+          }
+        }
+
+        function startDeleteForMeWithUndo(msgId) {
+          if (!activeChatFriend) return;
+          if (pendingDeleteForMe) flushPendingDeleteForMe();
+          const hiddenMsg = activeChatMessages.find(m => m && m.id === msgId);
+          if (!hiddenMsg) return;
+          activeChatMessages = activeChatMessages.filter(m => m && m.id !== msgId);
+          lastRenderedChatKey = "";
+          renderDirectMessages(activeChatMessages);
+          const bar = document.getElementById("chat-undo-snackbar");
+          if (bar) bar.style.display = "flex";
+          const friendSnap = activeChatFriend;
+          const timer = setTimeout(() => { flushPendingDeleteForMe(); }, 5000);
+          pendingDeleteForMe = { msgId, friendUsername: friendSnap, timer, hiddenMsg };
+        }
+
+        function undoDeleteForMe() {
+          if (!pendingDeleteForMe) return;
+          const job = pendingDeleteForMe;
+          pendingDeleteForMe = null;
+          clearTimeout(job.timer);
+          const bar = document.getElementById("chat-undo-snackbar");
+          if (bar) bar.style.display = "none";
+          if (job.hiddenMsg) {
+            activeChatMessages = [...activeChatMessages, job.hiddenMsg].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+            lastRenderedChatKey = "";
+            renderDirectMessages(activeChatMessages);
+          }
+          showToast("↩️ Message restored.");
+        }
+
+        async function executeUnsendMessage(msgId) {
+          if (!activeChatFriend || !msgId) return;
+          const idx = activeChatMessages.findIndex(m => m && m.id === msgId);
+          const prevSnapshot = idx >= 0 ? { ...activeChatMessages[idx] } : null;
+          // Optimistic tombstone update
+          if (idx >= 0) {
+            activeChatMessages[idx] = {
+              ...activeChatMessages[idx],
+              text: "",
+              habitSnapshot: null,
+              replyTo: null,
+              reactions: {},
+              deletedForEveryone: true,
+              deletedAt: new Date().toISOString()
+            };
+            lastRenderedChatKey = "";
+            renderDirectMessages(activeChatMessages);
+          }
+          try {
+            const res = await apiFetch(`/api/messages/${encodeURIComponent(msgId)}?scope=everyone&conversationWith=${encodeURIComponent(activeChatFriend)}`, { method: "DELETE" });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              if (idx >= 0 && prevSnapshot) {
+                activeChatMessages[idx] = prevSnapshot;
+                lastRenderedChatKey = "";
+                renderDirectMessages(activeChatMessages);
+              }
+              showToast(`❌ ${data.error || "Could not unsend message."}`);
+              return;
+            }
+            if (data.message && idx >= 0) {
+              activeChatMessages[idx] = data.message;
+              lastRenderedChatKey = "";
+              renderDirectMessages(activeChatMessages);
+            }
+            refreshConversationsSummary();
+          } catch (_) {
+            if (idx >= 0 && prevSnapshot) {
+              activeChatMessages[idx] = prevSnapshot;
+              lastRenderedChatKey = "";
+              renderDirectMessages(activeChatMessages);
+            }
+            showToast("❌ Network error unsending message.");
+          }
+        }
+
+        async function executeToggleReaction(msgId, emoji) {
+          if (!activeChatFriend || !msgId || !emoji) return;
+          try {
+            const res = await apiFetch(`/api/messages/${encodeURIComponent(msgId)}/react`, {
+              method: "POST",
+              body: JSON.stringify({ conversationWith: activeChatFriend, emoji })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              const idx = activeChatMessages.findIndex(m => m && m.id === msgId);
+              if (idx >= 0 && data.message) {
+                activeChatMessages[idx] = data.message;
+                lastRenderedChatKey = "";
+                renderDirectMessages(activeChatMessages);
+              }
+            }
+          } catch (_) {}
+        }
+
+        async function executeReportMessage(msgId) {
+          if (!activeChatFriend || !msgId) return;
+          try {
+            const res = await apiFetch(`/api/messages/${encodeURIComponent(msgId)}/report`, {
+              method: "POST",
+              body: JSON.stringify({ conversationWith: activeChatFriend, reason: "user_report" })
+            });
+            if (res.ok) showToast("🚩 Message reported for moderation review.");
+            else showToast("❌ Could not report message.");
+          } catch (_) {
+            showToast("❌ Network error reporting message.");
+          }
+        }
+
         async function fetchDirectMessages(friendUsername, isSilent = false) {
           try {
             const res = await apiFetch(`/api/messages/${encodeURIComponent(friendUsername)}`);
             if (res.ok) {
               const data = await res.json();
-              renderDirectMessages(data.messages || []);
+              if (data.editWindowMinutes) activeChatEditWindowMin = Number(data.editWindowMinutes) || 15;
+              if (data.unsendWindowMinutes) activeChatUnsendWindowMin = Number(data.unsendWindowMinutes) || 60;
+              const incoming = Array.isArray(data.messages) ? data.messages : [];
+              const hiddenId = pendingDeleteForMe ? pendingDeleteForMe.msgId : null;
+              activeChatMessages = hiddenId ? incoming.filter(m => m && m.id !== hiddenId) : incoming;
+              renderDirectMessages(activeChatMessages);
+              if (!isSilent) refreshConversationsSummary();
             } else if (!isSilent) {
               const errData = await res.json().catch(() => ({}));
-              const container = document.getElementById('direct-chat-messages');
+              const container = document.getElementById("direct-chat-messages");
               if (container) {
-                container.innerHTML = `<div style="text-align:center;padding:24px;color:var(--danger);font-size:12.5px;">⚠️ ${esc(errData.error || 'Could not load messages.')}</div>`;
+                container.innerHTML = `<div style="text-align:center;padding:24px;color:var(--danger);font-size:12.5px;">⚠️ ${esc(errData.error || "Could not load messages.")}</div>`;
               }
             }
           } catch (err) {
-            if (!isSilent) console.error('Fetch direct messages error:', err);
+            if (!isSilent) console.error("Fetch direct messages error:", err);
           }
         }
 
         function renderDirectMessages(messages) {
-          const container = document.getElementById('direct-chat-messages');
+          const container = document.getElementById("direct-chat-messages");
           if (!container) return;
 
-          const currentChatKey = `${(messages || []).length}_${messages?.[messages.length - 1]?.id || ''}_${messages?.[messages.length - 1]?.text || ''}`;
-          if (currentChatKey === lastRenderedChatKey && container.children.length > 0) {
+          const sig = (messages || []).map(m => `${m.id}:${m.editCount || 0}:${m.deletedForEveryone ? 1 : 0}:${m.text || ""}:${JSON.stringify(m.reactions || {})}:${m.replyTo?.text || ""}`).join("|");
+          if (sig === lastRenderedChatKey && container.children.length > 0) {
             return;
           }
-          lastRenderedChatKey = currentChatKey;
+          lastRenderedChatKey = sig;
 
           if (!messages || messages.length === 0) {
             container.innerHTML = `
         <div style="text-align:center;padding:36px 16px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:8px;">
           <div style="font-size:36px;">💬</div>
           <div style="font-weight:700;color:var(--ink);font-size:14px;">No messages yet</div>
-          <div style="font-size:12px;line-height:1.5;max-width:280px;">Say hello or share your progress snapshot with @${esc(activeChatFriend || 'friend')}!</div>
+          <div style="font-size:12px;line-height:1.5;max-width:280px;">Say hello or share your progress snapshot with @${esc(activeChatFriend || "friend")}!</div>
         </div>`;
             return;
           }
@@ -5405,42 +5827,74 @@
           const wasScrolledToBottom = container.scrollHeight - container.clientHeight <= container.scrollTop + 40;
 
           container.innerHTML = messages.map(msg => {
-            const isMe = msg.from.toLowerCase() === (currentUser || '').toLowerCase();
-            let timeStr = '';
+            const isMe = (msg.from || "").toLowerCase() === (currentUser || "").toLowerCase();
+            let timeStr = "";
             if (msg.timestamp) {
               const d = new Date(msg.timestamp);
-              timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
             }
 
-            let snapshotHtml = '';
+            if (msg.deletedForEveryone) {
+              const tombText = isMe ? "You deleted this message" : "🚫 This message was deleted";
+              return `
+        <div class="chat-msg-row ${isMe ? "me" : "them"}" data-msg-id="${esc(msg.id)}">
+          <div class="chat-bubble ${isMe ? "me" : "them"} chat-tombstone">${tombText}</div>
+          <div class="chat-msg-time">${esc(timeStr)}</div>
+        </div>`;
+            }
+
+            let replyHtml = "";
+            if (msg.replyTo && msg.replyTo.id) {
+              const qText = msg.replyTo.deletedForEveryone ? "This message was deleted" : (msg.replyTo.text || "");
+              replyHtml = `
+          <div class="chat-reply-quote">
+            <div class="chat-reply-quote-author">@${esc(msg.replyTo.from || "")}</div>
+            <div class="chat-reply-quote-text">${esc(qText)}</div>
+          </div>`;
+            }
+
+            let snapshotHtml = "";
             if (msg.habitSnapshot) {
               const s = msg.habitSnapshot;
               snapshotHtml = `
           <div class="chat-snapshot-badge">
-            <div class="chat-snapshot-title" style="color:var(--gold);">
-              <span>🔥 Daily Habit Snapshot</span>
-            </div>
-            <div style="font-size:12.5px;color:var(--ink);">
-              Completed <b>${esc(s.completed)}</b> of <b>${esc(s.total)}</b> habits
-            </div>
-            <div style="font-size:11.5px;color:var(--ember);font-weight:700;">
-              Active Streak: ${esc(s.streak)} days
-            </div>
-            <div style="font-size:10px;color:var(--muted);font-family:var(--mono);">
-              Date: ${esc(s.date)}
-            </div>
+            <div class="chat-snapshot-title" style="color:var(--gold);"><span>🔥 Daily Habit Snapshot</span></div>
+            <div style="font-size:12.5px;color:var(--ink);">Completed <b>${esc(s.completed)}</b> of <b>${esc(s.total)}</b> habits</div>
+            <div style="font-size:11.5px;color:var(--ember);font-weight:700;">Active Streak: ${esc(s.streak)} days</div>
+            <div style="font-size:10px;color:var(--muted);font-family:var(--mono);">Date: ${esc(s.date)}</div>
           </div>`;
             }
 
+            let editedTag = "";
+            if (msg.editedAt) {
+              const edTime = new Date(msg.editedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+              editedTag = `<span class="chat-edited-tag" aria-label="edited at ${esc(edTime)}">edited</span>`;
+            }
+
+            let reactionsHtml = "";
+            const reactEntries = Object.entries(msg.reactions || {}).filter(([, users]) => Array.isArray(users) && users.length > 0);
+            if (reactEntries.length > 0) {
+              const meLower = (currentUser || "").toLowerCase();
+              reactionsHtml = `<div class="chat-reactions-row">${reactEntries.map(([em, users]) => {
+                const mine = users.includes(meLower);
+                return `<button type="button" class="chat-reaction-chip ${mine ? "mine" : ""}" data-action="toggle-msg-reaction" data-msg-id="${esc(msg.id)}" data-emoji="${esc(em)}">${esc(em)} <span>${users.length}</span></button>`;
+              }).join("")}</div>`;
+            }
+
             return `
-        <div class="chat-msg-row ${isMe ? 'me' : 'them'}">
-          <div class="chat-bubble ${isMe ? 'me' : 'them'}">
-            ${msg.text ? `<div>${esc(msg.text)}</div>` : ''}
-            ${snapshotHtml}
+        <div class="chat-msg-row ${isMe ? "me" : "them"}" data-msg-id="${esc(msg.id)}">
+          <div class="chat-msg-bubble-wrap">
+            <div class="chat-bubble ${isMe ? "me" : "them"}">
+              ${replyHtml}
+              ${msg.text ? `<div>${esc(msg.text)}${editedTag}</div>` : ""}
+              ${snapshotHtml}
+            </div>
+            <button type="button" class="chat-msg-more-btn" data-action="open-msg-menu" data-msg-id="${esc(msg.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Message actions">⋯</button>
           </div>
-          <div class="chat-msg-time">${timeStr}</div>
+          ${reactionsHtml}
+          <div class="chat-msg-time">${esc(timeStr)}</div>
         </div>`;
-          }).join('');
+          }).join("");
 
           if (wasScrolledToBottom) {
             container.scrollTop = container.scrollHeight;
@@ -5449,31 +5903,82 @@
 
         async function handleSendDirectMessage() {
           if (!activeChatFriend) return;
-          const input = document.getElementById('direct-chat-input');
+          const input = document.getElementById("direct-chat-input");
           if (!input) return;
           const text = input.value.trim();
           if (!text) return;
 
-          input.value = '';
-          try {
-            const res = await apiFetch('/api/messages', {
-              method: 'POST',
-              body: JSON.stringify({
-                friendUsername: activeChatFriend,
-                text
-              })
-            });
+          // EDIT MODE SAVE
+          if (chatEditTarget) {
+            const target = chatEditTarget;
+            const idx = activeChatMessages.findIndex(m => m && m.id === target.id);
+            const prevSnap = idx >= 0 ? { ...activeChatMessages[idx] } : null;
+            // Optimistic update
+            if (idx >= 0) {
+              activeChatMessages[idx] = { ...activeChatMessages[idx], text, editedAt: new Date().toISOString(), editCount: target.editCount + 1 };
+              lastRenderedChatKey = "";
+              renderDirectMessages(activeChatMessages);
+            }
+            try {
+              const res = await apiFetch(`/api/messages/${encodeURIComponent(target.id)}`, {
+                method: "PATCH",
+                body: JSON.stringify({ conversationWith: activeChatFriend, text, expectedEditCount: target.editCount })
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                if (idx >= 0 && prevSnap) {
+                  activeChatMessages[idx] = prevSnap;
+                  lastRenderedChatKey = "";
+                  renderDirectMessages(activeChatMessages);
+                }
+                // Keep user text in input so it is not lost if window expired
+                showToast(`❌ ${data.error || "Could not edit message."}`);
+                return;
+              }
+              if (data.message && idx >= 0) {
+                activeChatMessages[idx] = data.message;
+                lastRenderedChatKey = "";
+                renderDirectMessages(activeChatMessages);
+              }
+              const draftToRestore = target.savedDraft || "";
+              chatEditTarget = null;
+              updateChatComposerModeUI();
+              input.value = draftToRestore;
+              refreshConversationsSummary();
+            } catch (_) {
+              if (idx >= 0 && prevSnap) {
+                activeChatMessages[idx] = prevSnap;
+                lastRenderedChatKey = "";
+                renderDirectMessages(activeChatMessages);
+              }
+              showToast("❌ Network error while saving edit.");
+            }
+            return;
+          }
 
+          const replyToId = chatReplyTarget ? chatReplyTarget.id : undefined;
+          input.value = "";
+          chatReplyTarget = null;
+          updateChatComposerModeUI();
+          try {
+            const payload = { friendUsername: activeChatFriend, text };
+            if (replyToId) payload.replyToId = replyToId;
+            const res = await apiFetch("/api/messages", {
+              method: "POST",
+              body: JSON.stringify(payload)
+            });
             if (res.ok) {
               await fetchDirectMessages(activeChatFriend, true);
-              const container = document.getElementById('direct-chat-messages');
+              const container = document.getElementById("direct-chat-messages");
               if (container) container.scrollTop = container.scrollHeight;
             } else {
               const data = await res.json().catch(() => ({}));
-              showToast(`❌ ${data.error || 'Failed to send message.'}`);
+              input.value = text;
+              showToast(`❌ ${data.error || "Failed to send message."}`);
             }
           } catch (err) {
-            showToast('❌ Network error while sending message.');
+            input.value = text;
+            showToast("❌ Network error while sending message.");
           }
         }
 
@@ -7290,6 +7795,21 @@
 
         // Android Back button (via WebView history.goBack -> popstate): close open sheets first, then return to Daily
         window.addEventListener('popstate', (e) => {
+          const msgMenu = document.getElementById("msg-action-menu");
+          if (msgMenu && msgMenu.classList.contains("open")) {
+            closeMessageActionMenu(true);
+            return;
+          }
+          const unsendModal = document.getElementById("msg-unsend-confirm-modal");
+          if (unsendModal && unsendModal.classList.contains("open")) {
+            closeUnsendConfirmModal(true);
+            return;
+          }
+          const infoModal = document.getElementById("msg-info-modal");
+          if (infoModal && infoModal.classList.contains("open")) {
+            closeMessageInfoModal();
+            return;
+          }
           const navDrawer = document.getElementById("nav-drawer");
           if (navDrawer && navDrawer.classList.contains("open")) {
             closeNavDrawer(true);
@@ -7360,6 +7880,25 @@
             }
           }
           if (e.key === 'Escape') {
+            const msgMenu = document.getElementById("msg-action-menu");
+            if (msgMenu && msgMenu.classList.contains("open")) {
+              closeMessageActionMenu(true);
+              return;
+            }
+            const unsendModal = document.getElementById("msg-unsend-confirm-modal");
+            if (unsendModal && unsendModal.classList.contains("open")) {
+              closeUnsendConfirmModal(true);
+              return;
+            }
+            const infoModal = document.getElementById("msg-info-modal");
+            if (infoModal && infoModal.classList.contains("open")) {
+              closeMessageInfoModal();
+              return;
+            }
+            if (chatEditTarget || chatReplyTarget) {
+              cancelChatComposerMode(true);
+              return;
+            }
             const navDrawer = document.getElementById("nav-drawer");
             if (navDrawer && navDrawer.classList.contains("open")) {
               closeNavDrawer(true);
@@ -7642,6 +8181,45 @@
             case 'add-friend': handleAddFriend(target, target.getAttribute('data-username')); break;
             case 'send-nudge': sendNudgeAction(target.getAttribute('data-username'), target.getAttribute('data-emoji'), target.getAttribute('data-uid')); break;
             case 'open-direct-chat': openDirectChatModal(target.getAttribute('data-username')); break;
+            case 'open-msg-menu': openMessageActionMenu(target.getAttribute('data-msg-id'), target); break;
+            case 'close-msg-menu': closeMessageActionMenu(true); break;
+            case 'close-msg-menu-backdrop': if (e.target && e.target.id === 'msg-action-menu') closeMessageActionMenu(true); break;
+            case 'msg-menu-react': {
+              const em = target.getAttribute('data-emoji');
+              const mid = activeMsgMenuTargetId;
+              closeMessageActionMenu(true);
+              if (mid && em) executeToggleReaction(mid, em);
+              break;
+            }
+            case 'msg-menu-exec': {
+              const cmd = target.getAttribute('data-menu-cmd');
+              const mid = activeMsgMenuTargetId;
+              const msgObj = activeChatMessages.find(m => m && m.id === mid);
+              closeMessageActionMenu(false);
+              if (!msgObj) break;
+              if (cmd === 'reply') enterMessageReplyMode(msgObj);
+              else if (cmd === 'copy') {
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msgObj.text || '').then(() => showToast('📋 Copied message')).catch(() => {});
+              } else if (cmd === 'edit') enterMessageEditMode(msgObj);
+              else if (cmd === 'delete-me') startDeleteForMeWithUndo(msgObj.id);
+              else if (cmd === 'unsend') openUnsendConfirmModal(msgObj.id);
+              else if (cmd === 'info') openMessageInfoModal(msgObj);
+              else if (cmd === 'report') executeReportMessage(msgObj.id);
+              break;
+            }
+            case 'toggle-msg-reaction': executeToggleReaction(target.getAttribute('data-msg-id'), target.getAttribute('data-emoji')); break;
+            case 'cancel-chat-composer-mode': cancelChatComposerMode(true); break;
+            case 'undo-delete-for-me': undoDeleteForMe(); break;
+            case 'close-unsend-confirm': closeUnsendConfirmModal(true); break;
+            case 'close-unsend-confirm-backdrop': if (e.target && e.target.id === 'msg-unsend-confirm-modal') closeUnsendConfirmModal(true); break;
+            case 'confirm-unsend-message': {
+              const idToUnsend = pendingUnsendMsgId;
+              closeUnsendConfirmModal(false);
+              if (idToUnsend) executeUnsendMessage(idToUnsend);
+              break;
+            }
+            case 'close-msg-info': closeMessageInfoModal(); break;
+            case 'close-msg-info-backdrop': if (e.target && e.target.id === 'msg-info-modal') closeMessageInfoModal(); break;
             case 'remove-friend': removeFriendAction(target.getAttribute('data-username')); break;
             case 'open-edit-profile': openEditProfileModal(); break;
             case 'open-find-friends': openFindFriendsModal(); break;
