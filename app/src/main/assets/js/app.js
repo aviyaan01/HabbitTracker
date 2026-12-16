@@ -1643,28 +1643,37 @@
 
         function openMessagesHub(openerEl) {
           lastMessagesOpener = openerEl || document.activeElement;
-          const modal = document.getElementById('messages-hub-modal');
+          const modal = document.getElementById("messages-hub-modal");
           if (!modal) return;
           renderMessagesHubContent();
-          modal.classList.add('open');
-          modal.style.display = 'flex';
-          modal.setAttribute('aria-hidden', 'false');
-          const closeBtn = document.getElementById('messages-hub-close-btn');
+          modal.classList.add("open");
+          modal.style.display = "flex";
+          modal.setAttribute("aria-hidden", "false");
+          const openerBtn = document.getElementById("topbar-messages-btn");
+          if (openerBtn) openerBtn.setAttribute("aria-expanded", "true");
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (typeof history !== "undefined" && history.pushState && (!history.state || history.state.sheet !== "messages")) {
+            try { history.pushState({ tab: activeTab, sheet: "messages" }, "", window.location.href); } catch (_) {}
+          }
+          const closeBtn = document.getElementById("messages-hub-close-btn");
           if (closeBtn) closeBtn.focus();
           if (currentUser && (!cachedFriends || cachedFriends.length === 0)) {
             loadFriendsList().then(() => {
-              if (modal.classList.contains('open')) renderMessagesHubContent();
+              if (modal.classList.contains("open")) renderMessagesHubContent();
             }).catch(() => {});
           }
         }
 
         function closeMessagesHub(restoreFocus = true) {
-          const modal = document.getElementById('messages-hub-modal');
+          const modal = document.getElementById("messages-hub-modal");
           if (!modal) return;
-          modal.classList.remove('open');
-          modal.style.display = 'none';
-          modal.setAttribute('aria-hidden', 'true');
-          if (restoreFocus && lastMessagesOpener && typeof lastMessagesOpener.focus === 'function') {
+          modal.classList.remove("open");
+          modal.style.display = "none";
+          modal.setAttribute("aria-hidden", "true");
+          const openerBtn = document.getElementById("topbar-messages-btn");
+          if (openerBtn) openerBtn.setAttribute("aria-expanded", "false");
+          if (typeof syncBodyScrollLock === "function") syncBodyScrollLock();
+          if (restoreFocus && lastMessagesOpener && typeof lastMessagesOpener.focus === "function") {
             lastMessagesOpener.focus();
           }
         }
@@ -7172,6 +7181,11 @@
               trapDialogFocus(e, settingsModal);
               return;
             }
+            const messagesModal = document.getElementById("messages-hub-modal");
+            if (messagesModal && messagesModal.classList.contains("open")) {
+              trapDialogFocus(e, messagesModal);
+              return;
+            }
           }
           if (e.key === 'Escape') {
             const messagesModal = document.getElementById('messages-hub-modal');
@@ -7395,7 +7409,7 @@
             case 'open-chat-from-hub': {
               const targetUser = target.getAttribute('data-username');
               closeMessagesHub(false);
-              if (targetUser) openDirectChat(targetUser);
+              if (targetUser) openDirectChatModal(targetUser);
               break;
             }
             case 'open-find-friends-from-hub': closeMessagesHub(false); openFindFriendsModal(); break;
