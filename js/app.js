@@ -375,8 +375,7 @@
           { id: 'daily', label: 'Daily', icon: '📅' },
           { id: 'weekly', label: 'Weekly', icon: '📊' },
           { id: 'monthly', label: 'Monthly', icon: '🗓️' },
-          { id: 'friends', label: 'Friends', icon: '👥' },
-          { id: 'account', label: 'Profile', icon: '👤' }
+          { id: 'friends', label: 'Friends', icon: '👥' }
         ];
 
         function resolveInitialTab(searchStr) {
@@ -3298,10 +3297,15 @@
         // =============================================
         function updateTabIndicator(tabName = activeTab, smooth = true) {
           const container = document.getElementById('main-tabs');
-          const activeKey = (tabName === 'friends' || tabName === 'analytics' || tabName === 'history') ? 'account' : tabName;
+          const activeKey = (tabName === 'leaderboard') ? 'friends' : tabName;
           const activeTabEl = document.getElementById(`tab-${activeKey}`);
           const indicator = document.getElementById('main-tab-indicator');
-          if (!container || !activeTabEl || !indicator) return;
+          if (!container || !indicator) return;
+          if (!activeTabEl) {
+            indicator.style.opacity = '0';
+            return;
+          }
+          indicator.style.opacity = '';
 
           const left = activeTabEl.offsetLeft;
           const width = activeTabEl.offsetWidth;

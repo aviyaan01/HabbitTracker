@@ -581,7 +581,7 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
     assert.strictEqual(/<div class="success-sub">\$\{sub\}<\/div>/.test(appSource), false, 'success-sub must be escaped');
   });
 
-  test('Navigation config (NAV_TABS) has 5 icon+label tabs and resolveInitialTab maps ?tab= URLs safely', () => {
+  test('Navigation config (NAV_TABS) has 4 icon+label tabs and resolveInitialTab maps ?tab= URLs safely', () => {
     const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
     const navMatch = appSource.match(/const NAV_TABS = \[([\s\S]*?)\];/);
     assert.ok(navMatch, 'NAV_TABS config must exist in js/app.js');
@@ -592,8 +592,8 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
 ${resolveSrc}
 this.NAV_TABS = NAV_TABS; this.resolveInitialTab = resolveInitialTab;`, ctx);
 
-    assert.strictEqual(ctx.NAV_TABS.length, 5, 'Bottom/main nav must have at most 5 tabs');
-    assert.deepStrictEqual(Array.from(ctx.NAV_TABS, t => t.id), ['daily', 'weekly', 'monthly', 'friends', 'account']);
+    assert.strictEqual(ctx.NAV_TABS.length, 4, 'Bottom/main nav must have 4 tabs (Profile lives in side drawer)');
+    assert.deepStrictEqual(Array.from(ctx.NAV_TABS, t => t.id), ['daily', 'weekly', 'monthly', 'friends']);
     for (const t of ctx.NAV_TABS) {
       assert.ok(t.icon && t.label, `Tab ${t.id} must have both icon and label`);
     }
@@ -683,5 +683,89 @@ this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsMo
     assert.strictEqual(messagesModal.classList.contains('open'), false);
     assert.strictEqual(messagesModal.attrs['aria-hidden'], 'true');
     assert.strictEqual(openerFocused, 2);
+  });
+
+  test('Left side drawer opens, locks scroll, updates aria-expanded, returns focus, and excludes Delete Account', () => {
+    const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+    const openDrawerSrc = extractFunctionSource(appSource, 'function openNavDrawer(');
+    const closeDrawerSrc = extractFunctionSource(appSource, 'function closeNavDrawer(');
+    const renderDrawerSrc = extractFunctionSource(appSource, 'function renderNavDrawerContent(');
+
+    const drawerClasses = new Set();
+    const bodyClasses = new Set();
+    const drawerAttrs = {};
+    const menuBtnAttrs = {};
+    let closeFocused = 0;
+    let menuFocused = 0;
+    const drawerBody = { innerHTML: "" };
+
+    const drawerEl = {
+      classList: {
+        add: c => drawerClasses.add(c),
+        remove: c => drawerClasses.delete(c),
+        contains: c => drawerClasses.has(c)
+      },
+      setAttribute(k, v) { drawerAttrs[k] = v; }
+    };
+    const menuBtn = {
+      setAttribute(k, v) { menuBtnAttrs[k] = v; },
+      focus() { menuFocused++; }
+    };
+    const closeBtn = { focus() { closeFocused++; } };
+
+    const ctx = {
+      currentUser: "alice",
+      userProfile: { fullName: "Alice Tester", photo: "" },
+      currentPlan: "free",
+      activeTab: "daily",
+      cachedFriendRequests: [{ from: "bob" }],
+      habits: [],
+      isPro: () => false,
+      fmtDate: () => "2026-12-16",
+      isScheduledFor: () => false,
+      isDone: () => false,
+      taskList: () => [],
+      esc: s => String(s ?? ""),
+      renderAvatarHtml: () => "A",
+      syncBodyScrollLock: () => {},
+      lastDrawerOpener: null,
+      document: {
+        activeElement: menuBtn,
+        body: {
+          classList: {
+            add: c => bodyClasses.add(c),
+            remove: c => bodyClasses.delete(c),
+            contains: c => bodyClasses.has(c)
+          }
+        },
+        getElementById(id) {
+          if (id === "nav-drawer") return drawerEl;
+          if (id === "nav-drawer-body") return drawerBody;
+          if (id === "nav-drawer-close-btn") return closeBtn;
+          if (id === "topbar-menu-btn") return menuBtn;
+          return null;
+        }
+      }
+    };
+
+    vm.runInNewContext(`${renderDrawerSrc}\n${openDrawerSrc}\n${closeDrawerSrc}\nthis.openNavDrawer = openNavDrawer; this.closeNavDrawer = closeNavDrawer;`, ctx);
+
+    ctx.openNavDrawer(menuBtn);
+    assert.strictEqual(drawerClasses.has("open"), true, "Drawer opens");
+    assert.strictEqual(drawerAttrs["aria-hidden"], "false");
+    assert.strictEqual(menuBtnAttrs["aria-expanded"], "true");
+    assert.strictEqual(bodyClasses.has("drawer-open"), true, "Body scroll locked while drawer open");
+    assert.strictEqual(closeFocused, 1, "Focus moves to drawer close button");
+    assert.ok(drawerBody.innerHTML.includes("Alarms &amp; Notifications"), "Drawer includes Alarms & Notifications");
+    assert.ok(drawerBody.innerHTML.includes("privacy-policy.html"), "Drawer includes Privacy Policy");
+    assert.ok(drawerBody.innerHTML.includes("Log out"), "Drawer includes Log out");
+    assert.strictEqual(drawerBody.innerHTML.includes("handle-delete-account"), false, "Delete Account must NOT be in the drawer");
+
+    ctx.closeNavDrawer(true);
+    assert.strictEqual(drawerClasses.has("open"), false, "Drawer closes");
+    assert.strictEqual(drawerAttrs["aria-hidden"], "true");
+    assert.strictEqual(menuBtnAttrs["aria-expanded"], "false");
+    assert.strictEqual(bodyClasses.has("drawer-open"), false, "Body scroll unlocked on close");
+    assert.strictEqual(menuFocused, 1, "Focus returns to hamburger button");
   });
 });
