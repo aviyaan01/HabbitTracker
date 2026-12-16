@@ -2356,7 +2356,7 @@ class DatabaseAdapter {
         const timeoutPromise = new Promise((_, reject) =>
           setTimeout(() => reject(new Error('Firestore health probe timed out after 3000ms')), 3000)
         );
-        const probePromise = this.firestore.collection('_private').doc('__health_probe__').get();
+        const probePromise = this.firestore.collection('_private').doc('health_probe').get();
         await Promise.race([probePromise, timeoutPromise]);
         return { healthy: true };
       } catch (err) {
