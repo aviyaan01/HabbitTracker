@@ -1438,7 +1438,101 @@
           isThemeMenuOpen = false;
           render();
           const activeObj = VISUAL_THEMES.find(t => t.id === themeId);
+          const sm = document.getElementById('settings-modal');
+          if (sm && sm.classList.contains('open')) renderSettingsModalContent();
           showToast(`${activeObj ? activeObj.icon : '🎨'} Theme applied: ${activeObj ? activeObj.name : themeId}`, 1500);
+        }
+
+        let lastSettingsOpener = null;
+
+        function renderSettingsModalContent() {
+          const body = document.getElementById('settings-modal-body');
+          if (!body) return;
+          const syncText = localStorage.getItem('cloud_account_last_sync')
+            ? 'Synced: ' + esc(localStorage.getItem('cloud_account_last_sync'))
+            : 'Cloud Sync: Ready';
+
+          const themesHtml = VISUAL_THEMES.map(t => {
+            const isActive = currentTheme === t.id;
+            return `<button type="button" class="settings-theme-pill ${isActive ? 'active' : ''}" data-action="set-theme" data-theme-id="${t.id}" aria-pressed="${isActive}">
+              <span>${t.icon}</span>
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.name)}</span>
+              ${isActive ? '<span style="font-size:11px;font-weight:800;color:var(--ember);">✓</span>' : ''}
+            </button>`;
+          }).join('');
+
+          body.innerHTML = `
+            <section class="settings-section" aria-label="Appearance">
+              <h3 class="settings-section-title">🎨 Appearance (6 Themes)</h3>
+              <div class="settings-theme-grid">${themesHtml}</div>
+            </section>
+            <section class="settings-section" aria-label="Alarms and Notifications">
+              <h3 class="settings-section-title">🔔 Alarms &amp; Notifications</h3>
+              <div class="settings-action-stack">
+                <button type="button" class="settings-row-btn" data-action="open-ringtone-from-settings">
+                  <span>🎵 Alarm Ringtone, 30s Trimmer &amp; Vibration</span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              </div>
+            </section>
+            <section class="settings-section" aria-label="Backup and Data">
+              <h3 class="settings-section-title">🛡️ Cloud Backup &amp; Local Data (${syncText})</h3>
+              <div class="settings-action-stack">
+                <button type="button" class="settings-row-btn" data-action="backup-cloud">
+                  <span>☁️ Backup to Cloud Account</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn" data-action="restore-cloud">
+                  <span>📥 Restore from Cloud Account</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn" data-action="export-backup">
+                  <span>💾 Export Backup JSON</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn" data-action="import-backup">
+                  <span>📂 Import Backup JSON</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn danger" data-action="clear-all-data">
+                  <span>🧹 Clear All Local Habit Data</span><span aria-hidden="true">›</span>
+                </button>
+              </div>
+            </section>
+            <section class="settings-section" aria-label="Account and Privacy">
+              <h3 class="settings-section-title">🔐 Account &amp; Privacy</h3>
+              <div class="settings-action-stack">
+                <button type="button" class="settings-row-btn" data-action="open-privacy-info">
+                  <span>🔒 Privacy &amp; Data Protection Info</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn" data-action="handle-logout">
+                  <span>🚪 Log Out (${esc(currentUser || 'Guest')})</span><span aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="settings-row-btn danger" data-action="handle-delete-account">
+                  <span>🗑️ Delete Account &amp; All Data</span><span aria-hidden="true">›</span>
+                </button>
+              </div>
+            </section>
+          `;
+        }
+
+        function openSettingsModal(openerEl) {
+          lastSettingsOpener = openerEl || document.activeElement;
+          const modal = document.getElementById('settings-modal');
+          if (!modal) return;
+          renderSettingsModalContent();
+          modal.classList.add('open');
+          modal.style.display = 'flex';
+          modal.setAttribute('aria-hidden', 'false');
+          const closeBtn = document.getElementById('settings-modal-close-btn');
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function closeSettingsModal(restoreFocus = true) {
+          const modal = document.getElementById('settings-modal');
+          if (!modal) return;
+          modal.classList.remove('open');
+          modal.style.display = 'none';
+          modal.setAttribute('aria-hidden', 'true');
+          if (restoreFocus && lastSettingsOpener && typeof lastSettingsOpener.focus === 'function') {
+            lastSettingsOpener.focus();
+          }
         }
 
         // =============================================
@@ -6325,17 +6419,6 @@
   </div>
   <div class="card section">
     <h2 class="stitle">Top Habits This Month</h2>${rankHtml}
-  </div>
-  <div class="card section">
-    <h2 class="stitle">Data Management</h2>
-    <div class="data-actions">
-      <button class="data-btn export-btn" data-action="export-backup" aria-label="Export data">${downloadIcon()} Export JSON</button>
-      <button class="data-btn import-btn" data-action="import-backup" aria-label="Import data">${uploadIcon()} Import JSON</button>
-    </div>
-    <div class="data-hint">Export to keep a backup or use on another device.</div>
-  </div>
-  <div class="card section">
-    <button class="clear-btn" style="width:100%;justify-content:center;padding:10px;" data-action="clear-all-data" aria-label="Delete all data">${trashIcon()} Clear All Data</button>
   </div>`;
         }
 
@@ -6901,8 +6984,15 @@
         });
 
         document.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape' && isThemeMenuOpen) {
-            closeThemeMenu();
+          if (e.key === 'Escape') {
+            const settingsModal = document.getElementById('settings-modal');
+            if (settingsModal && settingsModal.classList.contains('open')) {
+              closeSettingsModal(true);
+              return;
+            }
+            if (isThemeMenuOpen) {
+              closeThemeMenu();
+            }
           }
         });
 
@@ -7105,6 +7195,10 @@
             case 'cancel-friend-request': handleCancelRequest(target, target.getAttribute('data-username')); break;
             case 'retry-friend-search': executeFriendSearch(friendSearchQuery); break;
             case 'clear-inline-friend-search': clearInlineFriendSearch(); break;
+            case 'open-settings-modal': openSettingsModal(target); break;
+            case 'close-settings-modal': closeSettingsModal(true); break;
+            case 'close-settings-backdrop': if (e.target && e.target.id === 'settings-modal') closeSettingsModal(true); break;
+            case 'open-ringtone-from-settings': closeSettingsModal(false); handleBellClick(); break;
             case 'open-privacy-info': openPrivacyInfoModal(); break;
             case 'refresh-friends-list': loadFriendsList(); loadLeaderboard(); showToast('🔄 Friends & Leaderboard updated!'); break;
             case 'execute-inline-friend-search': executeInlineFriendSearch(document.getElementById('inline-friend-search-input')?.value || ''); break;
