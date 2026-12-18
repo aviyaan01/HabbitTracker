@@ -1,0 +1,56 @@
+# Security Risk Register
+
+Status legend:
+- `VERIFIED-EXISTING`: Existing control attacked & mutated to confirm real protection.
+- `FIXED`: Vulnerability reproduced with red attack test -> fixed -> re-tested with 5+ bypass variations.
+- `NEEDS-MANUAL`: Requires user action in external console (Firebase / Render / GitHub / GCP). Documented in `docs/security/manual-checklist.md`.
+- `UNVERIFIED`: Not fully verified (must explain gap).
+- `OPEN`: Baseline pending verification.
+
+## Part A: Video Top-11 Risks (V1–V11)
+| ID | Risk | Severity | Baseline Status | Proof / Test | Commit |
+|---|---|---|---|---|---|
+| V1 | Unprotected `/admin` page & admin APIs by URL guessing | High | OPEN | — | — |
+| V2 | IDOR (sequential/guessable IDs leaking other users' data) | Critical | OPEN | — | — |
+| V3 | Price tampering (client modifies amount/plan in payment flow) | Critical | OPEN | — | — |
+| V4 | Coupon/promo abuse (unlimited/race redemptions) | High | OPEN | — | — |
+| V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | OPEN | — | — |
+| V6 | OTP / password brute force (missing rate limit / lockout) | High | OPEN | — | — |
+| V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
+| V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | OPEN | — | — |
+| V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | OPEN | — | — |
+| V10 | Exposed `/.env`, `/.git/*`, DB/rules files, hardcoded/weak secrets, history leaks | Critical | OPEN | — | — |
+| V11 | SQL/NoSQL injection & exposed DB consoles (`/adminer`, `/console`, operator injection) | High | OPEN | — | — |
+
+## Part A.2: Additional Security & Privacy Risks
+| ID | Risk | Severity | Step | Status | Proof | Commit |
+|---|---|---|---|---|---|---|
+| A2-01 | Sequential / guessable object IDs | Medium | Step 2 | OPEN | — | — |
+| A2-02 | Missing function-level authorization & spoofed headers | High | Step 2 | OPEN | — | — |
+| A2-03 | Prototype pollution & unsafe object lookups | High | Step 3 | OPEN | — | — |
+| A2-04 | Client-trusted streaks / completions / leaderboard cheating | Medium | Step 11 | OPEN | — | — |
+| A2-05 | Plan & habit-limit bypass across sync/backup/import/restore | High | Step 11 | OPEN | — | — |
+| A2-06 | Username / friend / message race conditions & TOCTOU | High | Step 11 | OPEN | — | — |
+| A2-07 | Webhook replay, currency/amount mismatch & missing refund handling | Critical | Step 4 | OPEN | — | — |
+| A2-08 | Path traversal (`%2e%2e`, double encoding, null byte, backslash) | High | Step 1/6 | OPEN | — | — |
+| A2-09 | Command injection / `eval` / `Function` usage | High | Step 6 | OPEN | — | — |
+| A2-10 | SSRF & unsafe external avatar/URL fetching | Medium | Step 6/8 | OPEN | — | — |
+| A2-11 | Open redirect on login/query params | Medium | Step 6 | OPEN | — | — |
+| A2-12 | Log injection & PII/token leakage in logs | Medium | Step 6/12 | OPEN | — | — |
+| A2-13 | ReDoS & huge/deep JSON / HPP parameter pollution | Medium | Step 6/10 | OPEN | — | — |
+| A2-14 | Weak passwords, common-password list, inconsistent trimming & timing side-channels | High | Step 5 | OPEN | — | — |
+| A2-15 | Username/email/password-reset enumeration | Medium | Step 5 | OPEN | — | — |
+| A2-16 | Session fixation & tokens surviving password change / logout | High | Step 5 | OPEN | — | — |
+| A2-17 | Admin account lockout, TOTP 2FA option & admin audit logging | High | Step 2 | OPEN | — | — |
+| A2-18 | Over-exposed API fields & stranger PII leaks (`uid`, `email`, `bloodGroup`) | High | Step 12 | OPEN | — | — |
+| A2-19 | Minors' data privacy (school `className` field, privacy defaults, COPPA/GDPR-K) | Medium | Step 12 | OPEN | — | — |
+| A2-20 | AI data sharing disclosure & PII exclusion in prompts | Medium | Step 9/12 | OPEN | — | — |
+| A2-21 | Denial-of-wallet (AI caps, SSE connection caps, Firestore scans, GCP budget alerts) | High | Step 10 | OPEN | — | — |
+| A2-22 | Fake-account spam & missing registration/APP-Check/CAPTCHA guidance | Medium | Step 10 | OPEN | — | — |
+| A2-23 | Secrets in git history & missing CI secret scanning | High | Step 1 | OPEN | — | — |
+| A2-24 | Unpinned GitHub Actions & CI dependency audit gates | Medium | Step 14 | OPEN | — | — |
+| A2-25 | Branch protection, 2FA & disabling dead Vercel/GitHub Pages deploys | High | Step 14 | OPEN | — | — |
+| A2-26 | Firebase API key restrictions, App Check, TTL & PITR backups | High | Step 14 | OPEN | — | — |
+| A2-27 | Android keystore hygiene, exported components, deep links & WebView security | High | Step 14 | OPEN | — | — |
+| A2-28 | Missing security monitoring, CSP reports, kill switches & restore drills | Medium | Step 15 | OPEN | — | — |
+| A2-29 | Security headers (`CSP`, `HSTS`, `no-store`, `CORS Origin: null`, error masking) | High | Step 13 | OPEN | — | — |

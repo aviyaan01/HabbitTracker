@@ -55,6 +55,9 @@ jobs:
       - name: Run unit & integration tests
         run: npm test
 
+      - name: Run adversarial security tests
+        run: npm run test:adversarial
+
       - name: Run Firestore rules tests
         run: npm run test:rules
         env:
@@ -69,3 +72,4 @@ jobs:
         run: |
           sha256sum index.html app/src/main/assets/index.html
           cmp --silent index.html app/src/main/assets/index.html || exit 1
+          npm run check:sync
