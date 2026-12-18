@@ -82,9 +82,13 @@ class DatabaseAdapter {
       webhookEvents: new Map(),
       loginAttempts: new Map(),
       messageEvidence: new Map(),
-      adminAudit: []
+      adminAudit: [],
+      orders: new Map(),
+      coupons: new Map()
     };
     this._messagePairLocks = new Map();
+    this._couponLocks = new Map();
+    this._webhookClaimLocks = new Map();
     this._nowProvider = () => new Date();
     this.isInitialized = false;
     this.writeQueue = Promise.resolve();
@@ -223,6 +227,16 @@ class DatabaseAdapter {
       if (Array.isArray(parsed.adminAudit)) {
         this.memoryCache.adminAudit = parsed.adminAudit.slice(-1000);
       }
+      if (parsed.orders) {
+        for (const [k, v] of Object.entries(parsed.orders)) {
+          this.memoryCache.orders.set(k, v);
+        }
+      }
+      if (parsed.coupons) {
+        for (const [k, v] of Object.entries(parsed.coupons)) {
+          this.memoryCache.coupons.set(k.toUpperCase(), v);
+        }
+      }
     } catch (err) {
       await this.persistAsync();
     }
@@ -270,6 +284,12 @@ class DatabaseAdapter {
             ? this.memoryCache.adminAudit.slice(-1000)
             : [];
 
+          const ordersObj = {};
+          for (const [k, v] of this.memoryCache.orders.entries()) ordersObj[k] = v;
+
+          const couponsObj = {};
+          for (const [k, v] of this.memoryCache.coupons.entries()) couponsObj[k] = v;
+
           const payload = JSON.stringify({
             users: usersObj,
             sessions: sessionsObj,
@@ -280,7 +300,9 @@ class DatabaseAdapter {
             webhookEvents: webhookEventsObj,
             loginAttempts: loginAttemptsObj,
             messageEvidence: messageEvidenceObj,
-            adminAudit: adminAuditArr
+            adminAudit: adminAuditArr,
+            orders: ordersObj,
+            coupons: couponsObj
           }, null, 2);
 
           const dir = path.dirname(this.dataPath);
@@ -3156,6 +3178,243 @@ class DatabaseAdapter {
     this.memoryCache.webhookEvents.set(docId, record);
     await this.persistAsync();
     return record;
+  }
+
+  // Atomic claim for webhook event idempotency (prevents concurrent replay races)
+  async claimWebhookEvent(eventId, ttlDays = 30) {
+    await this.init();
+    const docId = crypto.createHash('sha256').update(String(eventId)).digest('hex');
+    const now = Date.now();
+    const record = {
+      eventId: String(eventId).slice(0, 256),
+      processedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + ttlDays * 24 * 60 * 60 * 1000).toISOString()
+    };
+
+    if (this.mode === 'firestore') {
+      const ref = this.firestore.collection('_webhook_events').doc(docId);
+      return this.firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists) {
+          const data = snap.data() || {};
+          if (!data.expiresAt || new Date(data.expiresAt).getTime() >= now) {
+            return { claimed: false, existing: data };
+          }
+        }
+        tx.set(ref, record);
+        return { claimed: true, record };
+      });
+    }
+
+    const prevLock = this._webhookClaimLocks.get(docId) || Promise.resolve();
+    let release;
+    const nextLock = new Promise(resolve => { release = resolve; });
+    this._webhookClaimLocks.set(docId, prevLock.then(() => nextLock));
+    await prevLock;
+    try {
+      const existing = this.memoryCache.webhookEvents.get(docId);
+      if (existing && (!existing.expiresAt || new Date(existing.expiresAt).getTime() >= now)) {
+        return { claimed: false, existing };
+      }
+      this.memoryCache.webhookEvents.set(docId, record);
+      await this.persistAsync();
+      return { claimed: true, record };
+    } finally {
+      release();
+    }
+  }
+
+  // =============================================
+  // SERVER-PERSISTED ORDERS (_orders)
+  // =============================================
+  async createPaymentOrder(order) {
+    await this.init();
+    if (!order || !order.orderId) throw new Error('orderId is required');
+    const orderId = String(order.orderId).trim();
+    const normalized = {
+      orderId,
+      username: String(order.username || '').toLowerCase().trim(),
+      itemId: String(order.itemId || '').trim(),
+      itemType: String(order.itemType || 'plan').trim(),
+      amountCents: Number.isSafeInteger(order.amountCents) ? order.amountCents : 0,
+      currency: String(order.currency || 'USD').toUpperCase().trim(),
+      couponCode: order.couponCode ? String(order.couponCode).toUpperCase().trim() : null,
+      status: String(order.status || 'pending'),
+      createdAt: order.createdAt || new Date().toISOString(),
+      expiresAt: order.expiresAt || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+    };
+    if (this.mode === 'firestore') {
+      await this.firestore.collection('_orders').doc(orderId).set(normalized);
+      return normalized;
+    }
+    this.memoryCache.orders.set(orderId, normalized);
+    await this.persistAsync();
+    return normalized;
+  }
+
+  async getPaymentOrder(orderId) {
+    await this.init();
+    if (!orderId) return null;
+    const key = String(orderId).trim();
+    if (this.mode === 'firestore') {
+      const snap = await this.firestore.collection('_orders').doc(key).get();
+      return snap.exists ? snap.data() : null;
+    }
+    return this.memoryCache.orders.get(key) || null;
+  }
+
+  async updatePaymentOrder(orderId, patch = {}) {
+    await this.init();
+    if (!orderId) return null;
+    const key = String(orderId).trim();
+    const updatedPatch = { ...patch, updatedAt: new Date().toISOString() };
+    if (this.mode === 'firestore') {
+      const ref = this.firestore.collection('_orders').doc(key);
+      await ref.set(updatedPatch, { merge: true });
+      const snap = await ref.get();
+      return snap.exists ? snap.data() : null;
+    }
+    const existing = this.memoryCache.orders.get(key);
+    if (!existing) return null;
+    const next = { ...existing, ...updatedPatch };
+    this.memoryCache.orders.set(key, next);
+    await this.persistAsync();
+    return next;
+  }
+
+  // =============================================
+  // TRANSACTIONAL PROMO / COUPON REDEMPTION (_coupons)
+  // =============================================
+  async createCoupon({ code, discountCents = 0, discountPercent = 0, maxPerUser = 1, maxGlobalUses = null, expiresAt = null, active = true } = {}) {
+    await this.init();
+    const normCode = String(code || '').toUpperCase().trim();
+    if (!normCode || !/^[A-Z0-9_-]{2,40}$/.test(normCode)) {
+      throw new Error('Invalid coupon code format.');
+    }
+    const intDiscountCents = Number(discountCents) || 0;
+    const intDiscountPercent = Number(discountPercent) || 0;
+    if (!Number.isSafeInteger(intDiscountCents) || intDiscountCents < 0 || intDiscountCents > 10000000) {
+      throw new Error('discountCents must be an integer between 0 and 10000000.');
+    }
+    if (!Number.isSafeInteger(intDiscountPercent) || intDiscountPercent < 0 || intDiscountPercent > 100) {
+      throw new Error('discountPercent must be an integer between 0 and 100.');
+    }
+    const intMaxPerUser = (maxPerUser === null || maxPerUser === undefined) ? 1 : Number(maxPerUser);
+    if (!Number.isSafeInteger(intMaxPerUser) || intMaxPerUser < 1 || intMaxPerUser > 1000) {
+      throw new Error('maxPerUser must be a safe positive integer.');
+    }
+    const intMaxGlobal = (maxGlobalUses === null || maxGlobalUses === undefined) ? null : Number(maxGlobalUses);
+    if (intMaxGlobal !== null && (!Number.isSafeInteger(intMaxGlobal) || intMaxGlobal < 1 || intMaxGlobal > 10000000)) {
+      throw new Error('maxGlobalUses must be null or a safe positive integer.');
+    }
+
+    const couponDoc = {
+      code: normCode,
+      discountCents: intDiscountCents,
+      discountPercent: intDiscountPercent,
+      maxPerUser: intMaxPerUser,
+      maxGlobalUses: intMaxGlobal,
+      globalUses: 0,
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      active: Boolean(active),
+      redemptions: {},
+      createdAt: new Date().toISOString()
+    };
+
+    if (this.mode === 'firestore') {
+      const { redemptions, ...firestoreMeta } = couponDoc;
+      await this.firestore.collection('_coupons').doc(normCode).set(firestoreMeta);
+      return couponDoc;
+    }
+    this.memoryCache.coupons.set(normCode, couponDoc);
+    await this.persistAsync();
+    return couponDoc;
+  }
+
+  async redeemCoupon({ code, username, basePriceCents } = {}) {
+    await this.init();
+    const normCode = String(code || '').toUpperCase().trim();
+    const normUser = String(username || '').toLowerCase().trim();
+    if (!normCode || !normUser || !Number.isSafeInteger(basePriceCents) || basePriceCents < 0 || basePriceCents > 10000000) {
+      return { ok: false, status: 400, code: 'INVALID_COUPON_REQUEST', error: 'Invalid coupon or integer price amount.' };
+    }
+
+    const computeAndValidate = (coupon, userUseCount) => {
+      if (!coupon) {
+        return { ok: false, status: 404, code: 'COUPON_NOT_FOUND', error: 'Coupon code not found.' };
+      }
+      if (!coupon.active) {
+        return { ok: false, status: 409, code: 'COUPON_INACTIVE', error: 'This coupon is no longer active.' };
+      }
+      if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() <= Date.now()) {
+        return { ok: false, status: 409, code: 'COUPON_EXPIRED', error: 'This coupon has expired.' };
+      }
+      const maxPerUser = Number.isSafeInteger(coupon.maxPerUser) ? coupon.maxPerUser : 1;
+      if (userUseCount >= maxPerUser) {
+        return { ok: false, status: 409, code: 'COUPON_ALREADY_REDEEMED', error: 'You have already redeemed this coupon the maximum number of times.' };
+      }
+      if (coupon.maxGlobalUses !== null && coupon.maxGlobalUses !== undefined && (coupon.globalUses || 0) >= coupon.maxGlobalUses) {
+        return { ok: false, status: 409, code: 'COUPON_EXHAUSTED', error: 'This coupon has reached its global redemption limit.' };
+      }
+      let discount = 0;
+      if (Number.isSafeInteger(coupon.discountPercent) && coupon.discountPercent > 0) {
+        discount += Math.floor((basePriceCents * coupon.discountPercent) / 100);
+      }
+      if (Number.isSafeInteger(coupon.discountCents) && coupon.discountCents > 0) {
+        discount += coupon.discountCents;
+      }
+      const discountAppliedCents = Math.min(basePriceCents, Math.max(0, discount));
+      const finalPriceCents = Math.max(0, basePriceCents - discountAppliedCents);
+      return { ok: true, discountAppliedCents, finalPriceCents };
+    };
+
+    if (this.mode === 'firestore') {
+      const couponRef = this.firestore.collection('_coupons').doc(normCode);
+      const userRedeemRef = couponRef.collection('redemptions').doc(normUser);
+      return this.firestore.runTransaction(async (tx) => {
+        const [cSnap, uSnap] = await Promise.all([tx.get(couponRef), tx.get(userRedeemRef)]);
+        const coupon = cSnap.exists ? cSnap.data() : null;
+        const userCount = uSnap.exists ? (Number(uSnap.data().count) || 0) : 0;
+        const check = computeAndValidate(coupon, userCount);
+        if (!check.ok) return check;
+        const nowIso = new Date().toISOString();
+        tx.update(couponRef, { globalUses: (coupon.globalUses || 0) + 1, updatedAt: nowIso });
+        tx.set(userRedeemRef, { username: normUser, count: userCount + 1, lastRedeemedAt: nowIso });
+        return {
+          ok: true,
+          couponCode: normCode,
+          discountAppliedCents: check.discountAppliedCents,
+          finalPriceCents: check.finalPriceCents
+        };
+      });
+    }
+
+    const prevLock = this._couponLocks.get(normCode) || Promise.resolve();
+    let release;
+    const nextLock = new Promise(resolve => { release = resolve; });
+    this._couponLocks.set(normCode, prevLock.then(() => nextLock));
+    await prevLock;
+    try {
+      const coupon = this.memoryCache.coupons.get(normCode) || null;
+      const redemptions = (coupon && coupon.redemptions && typeof coupon.redemptions === 'object') ? coupon.redemptions : {};
+      const userCount = Number(redemptions[normUser]?.count) || 0;
+      const check = computeAndValidate(coupon, userCount);
+      if (!check.ok) return check;
+
+      coupon.globalUses = (coupon.globalUses || 0) + 1;
+      redemptions[normUser] = { username: normUser, count: userCount + 1, lastRedeemedAt: new Date().toISOString() };
+      coupon.redemptions = redemptions;
+      this.memoryCache.coupons.set(normCode, coupon);
+      await this.persistAsync();
+      return {
+        ok: true,
+        couponCode: normCode,
+        discountAppliedCents: check.discountAppliedCents,
+        finalPriceCents: check.finalPriceCents
+      };
+    } finally {
+      release();
+    }
   }
 
   // =============================================

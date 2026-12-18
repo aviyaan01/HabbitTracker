@@ -12,8 +12,8 @@ Status legend:
 |---|---|---|---|---|---|
 | V1 | Unprotected `/admin` page & admin APIs by URL guessing | High | VERIFIED-EXISTING / FIXED | `test/adversarial/step2-authz.test.js` (`requireAdmin` verified; added `X-Robots-Tag: noindex`, `no-store`) | Step 2 |
 | V2 | IDOR (sequential/guessable IDs leaking other users' data) | Critical | FIXED | `test/adversarial/step2-authz.test.js` (closed `/api/friends/:username` existence oracle 404 vs 403 + verified all IDOR routes) | Step 2 |
-| V3 | Price tampering (client modifies amount/plan in payment flow) | Critical | OPEN | — | — |
-| V4 | Coupon/promo abuse (unlimited/race redemptions) | High | OPEN | — | — |
+| V3 | Price tampering (client modifies amount/plan in payment flow) | Critical | FIXED | `test/adversarial/step4-payments.test.js` (`CreateOrderInputSchema.strict()`, persisted `_orders`, integer minor-unit verification) | Step 4 |
+| V4 | Coupon/promo abuse (unlimited/race redemptions) | High | FIXED | `test/adversarial/step4-payments.test.js` (transactional `_coupons` + 20x concurrency race + global/per-user limits + `docs/security/payments.md`) | Step 4 |
 | V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | FIXED | `test/adversarial/step3-mass-assignment.test.js` (`.strict()` on all Zod schemas, removed `.passthrough()`/`z.any()`, centralized `PROTECTED_USER_FIELDS`) | Step 3 |
 | V6 | OTP / password brute force (missing rate limit / lockout) | High | OPEN | — | — |
 | V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
@@ -31,7 +31,7 @@ Status legend:
 | A2-04 | Client-trusted streaks / completions / leaderboard cheating | Medium | Step 11 | OPEN | — | — |
 | A2-05 | Plan & habit-limit bypass across sync/backup/import/restore | High | Step 11 | OPEN | — | — |
 | A2-06 | Username / friend / message race conditions & TOCTOU | High | Step 11 | OPEN | — | — |
-| A2-07 | Webhook replay, currency/amount mismatch & missing refund handling | Critical | Step 4 | OPEN | — | — |
+| A2-07 | Webhook replay, currency/amount mismatch & missing refund handling | Critical | Step 4 | FIXED | `test/adversarial/step4-payments.test.js` (atomic `claimWebhookEvent`, order/currency/amount binding, `charge.refunded`/`dispute` revocation) | Step 4 |
 | A2-08 | Path traversal (`%2e%2e`, double encoding, null byte, backslash) | High | Step 1/6 | FIXED | Early URL decode/dotfile/backslash/null-byte guard + `test/adversarial/step1-secrets.test.js` (uniform 404) | Step 1 |
 | A2-09 | Command injection / `eval` / `Function` usage | High | Step 6 | OPEN | — | — |
 | A2-10 | SSRF & unsafe external avatar/URL fetching | Medium | Step 6/8 | OPEN | — | — |

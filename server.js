@@ -721,6 +721,14 @@ const friendActionRateLimiter = createRateLimiter({
   keyGenerator: (req) => `friend:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
 });
 
+// Coupon limiter: 25 redemptions/attempts per minute per user
+const couponRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 25,
+  message: 'Too many promo code attempts. Please wait a moment.',
+  keyGenerator: (req) => `coupon:${req.user ? req.user.toLowerCase() : getClientIp(req)}`
+});
+
 // Message limiter: 30 messages per minute per user (prevents chat spam)
 const messageRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
@@ -3231,10 +3239,22 @@ function verifyWebhookSignature(rawBodyBuffer, signatureHeader, secret, timestam
   }
 }
 
-// Create Order (Server-Authoritative Price Calculation)
-// Rejects and ignores client-side price tampering completely
-app.post('/api/payments/create-order', requireAuth, (req, res) => {
-  const { planId, challengeId } = req.body || {};
+const CreateOrderInputSchema = z.object({
+  planId: z.string().trim().min(1).max(64).optional(),
+  challengeId: z.string().trim().min(1).max(64).optional(),
+  couponCode: z.string().trim().min(2).max(40).optional()
+}).strict();
+
+const CouponRedeemInputSchema = z.object({
+  code: z.string().trim().min(2, 'Coupon code is required.').max(40),
+  planId: z.string().trim().min(1).max(64).optional(),
+  challengeId: z.string().trim().min(1).max(64).optional()
+}).strict();
+
+// Create Order (Server-Authoritative Price Calculation & Persistence)
+// Rejects client-supplied price/amount/currency fields completely
+app.post('/api/payments/create-order', requireAuth, validateBody(CreateOrderInputSchema), async (req, res) => {
+  const { planId, challengeId, couponCode } = req.body || {};
   const username = req.user;
 
   let item = null;
@@ -3262,10 +3282,39 @@ app.post('/api/payments/create-order', requireAuth, (req, res) => {
     return res.status(400).json({ error: 'Either planId or challengeId is required.' });
   }
 
-  // Server independently determines the price - client cannot tamper with amount
-  const authoritativeAmount = item.priceCents;
-  const orderId = `ord_${crypto.randomBytes(12).toString('hex')}`;
+  // Server independently calculates integer cents price - client cannot tamper with amount
+  let authoritativeAmount = Number.isSafeInteger(item.priceCents) ? item.priceCents : 0;
+  let appliedCoupon = null;
+  let discountAppliedCents = 0;
+
+  if (couponCode) {
+    const promoResult = await dbAdapter.redeemCoupon({
+      code: couponCode,
+      username,
+      basePriceCents: authoritativeAmount
+    });
+    if (!promoResult.ok) {
+      return res.status(promoResult.status || 400).json({ error: promoResult.error, code: promoResult.code });
+    }
+    authoritativeAmount = promoResult.finalPriceCents;
+    discountAppliedCents = promoResult.discountAppliedCents;
+    appliedCoupon = promoResult.couponCode;
+  }
+
+  const orderId = `ord_${crypto.randomUUID()}`;
   const timestamp = Date.now();
+  const currency = item.currency || 'USD';
+
+  await dbAdapter.createPaymentOrder({
+    orderId,
+    username,
+    itemId: item.id,
+    itemType,
+    amountCents: authoritativeAmount,
+    currency,
+    couponCode: appliedCoupon,
+    status: 'pending'
+  });
 
   const orderToken = crypto.createHmac('sha256', SESSION_SECRET)
     .update(`${orderId}:${authoritativeAmount}:${item.id}:${username}:${timestamp}`)
@@ -3280,14 +3329,52 @@ app.post('/api/payments/create-order', requireAuth, (req, res) => {
       type: itemType
     },
     authoritativePriceCents: authoritativeAmount,
-    currency: item.currency || 'USD',
+    discountAppliedCents,
+    couponCode: appliedCoupon,
+    currency,
     timestamp,
     orderToken
   });
 });
 
+// Transactional Promo/Coupon Redemption Endpoint (V4)
+app.post('/api/coupons/redeem', requireAuth, couponRateLimiter, validateBody(CouponRedeemInputSchema), async (req, res) => {
+  const { code, planId, challengeId } = req.body;
+  let basePriceCents = PLAN_CATALOG.pro.priceCents;
+  if (planId) {
+    const planItem = PLAN_CATALOG[planId];
+    if (!planItem) return res.status(400).json({ error: 'Invalid plan selected.', code: 'INVALID_PLAN' });
+    basePriceCents = planItem.priceCents;
+  } else if (challengeId) {
+    const pack = CHALLENGE_PACKS.find(p => p.id === challengeId);
+    if (!pack) return res.status(404).json({ error: 'Challenge pack not found.', code: 'CHALLENGE_NOT_FOUND' });
+    basePriceCents = Math.round(pack.price * 100);
+  }
+
+  const promoResult = await dbAdapter.redeemCoupon({
+    code,
+    username: req.user,
+    basePriceCents
+  });
+  if (!promoResult.ok) {
+    return res.status(promoResult.status || 409).json({
+      error: promoResult.error,
+      code: promoResult.code
+    });
+  }
+
+  res.json({
+    success: true,
+    couponCode: promoResult.couponCode,
+    basePriceCents,
+    discountAppliedCents: promoResult.discountAppliedCents,
+    finalPriceCents: promoResult.finalPriceCents,
+    currency: 'USD'
+  });
+});
+
 // Secure Payment Webhook Endpoint
-// Verifies HMAC signature strictly against raw HTTP body, defends against replay attacks, and enforces idempotency
+// Verifies HMAC signature against raw HTTP body, binds to stored order/currency/amount, handles refunds, and claims eventId atomically
 app.post('/api/payments/webhook', async (req, res) => {
   const signature = req.headers['x-webhook-signature'] || req.headers['stripe-signature'];
   const timestampHeader = req.headers['x-webhook-timestamp'];
@@ -3298,7 +3385,7 @@ app.post('/api/payments/webhook', async (req, res) => {
 
   // Strictly use RAW request body buffer to prevent serialization discrepancies
   const rawPayload = req.rawBody || Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
-  const secret = process.env.PAYMENT_WEBHOOK_SECRET;
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
 
   if (!secret) {
     return res.status(500).json({ error: 'Payment webhook secret is not configured on server.', code: 'CONFIG_ERROR' });
@@ -3322,9 +3409,9 @@ app.post('/api/payments/webhook', async (req, res) => {
   }
 
   const { eventType, data, id: eventId } = event || {};
-
-  // Idempotency: Reject duplicate activations of already-processed event IDs (persisted in _webhook_events)
   const deduplicationId = eventId || (data && (data.orderId || data.transactionId)) || crypto.createHash('sha256').update(rawPayload).digest('hex');
+
+  // Fast idempotency check prior to mutation
   if (await dbAdapter.hasProcessedWebhookEvent(deduplicationId)) {
     return res.status(200).json({
       success: true,
@@ -3337,6 +3424,7 @@ app.post('/api/payments/webhook', async (req, res) => {
     const username = (data && data.username) ? String(data.username).trim().toLowerCase() : null;
     const planId = data && data.planId;
     const challengeId = data && data.challengeId;
+    const orderId = data && data.orderId ? String(data.orderId).trim() : null;
 
     if (!username) {
       return res.status(400).json({ error: 'Missing username in payment event data.' });
@@ -3347,23 +3435,79 @@ app.post('/api/payments/webhook', async (req, res) => {
       return res.status(404).json({ error: 'User does not exist.' });
     }
 
-    const webhookUpdates = {};
-    if (planId && PLAN_CATALOG[planId]) {
-      webhookUpdates.plan = planId;
+    // Bind webhook payload to stored order when orderId is provided
+    let storedOrder = null;
+    if (orderId) {
+      storedOrder = await dbAdapter.getPaymentOrder(orderId);
+      if (!storedOrder) {
+        return res.status(404).json({ error: 'Order record not found.', code: 'ORDER_NOT_FOUND' });
+      }
+      if (storedOrder.username !== username) {
+        return res.status(400).json({ error: 'Order username mismatch.', code: 'ORDER_USER_MISMATCH' });
+      }
+      const expectedItem = storedOrder.itemType === 'plan' ? planId : challengeId;
+      if (expectedItem && expectedItem !== storedOrder.itemId) {
+        return res.status(400).json({ error: 'Order item mismatch.', code: 'ORDER_ITEM_MISMATCH' });
+      }
     }
 
-    if (challengeId) {
+    // Validate amountCents & currency strictly when supplied or order-bound
+    const rawCurrency = (data && data.currency !== undefined) ? String(data.currency).trim().toUpperCase() : null;
+    const expectedCurrency = storedOrder ? storedOrder.currency : 'USD';
+    if (rawCurrency && rawCurrency !== expectedCurrency) {
+      return res.status(400).json({ error: `Currency mismatch: expected ${expectedCurrency}.`, code: 'CURRENCY_MISMATCH' });
+    }
+
+    if (data && (data.amountCents !== undefined || data.amount !== undefined)) {
+      const paidCents = data.amountCents !== undefined ? data.amountCents : data.amount;
+      if (!Number.isSafeInteger(paidCents) || paidCents < 0) {
+        return res.status(400).json({ error: 'Invalid integer minor-unit amountCents.', code: 'INVALID_AMOUNT' });
+      }
+      let expectedCents = null;
+      if (storedOrder) {
+        expectedCents = storedOrder.amountCents;
+      } else if (planId && PLAN_CATALOG[planId]) {
+        expectedCents = PLAN_CATALOG[planId].priceCents;
+      } else if (challengeId) {
+        const pack = CHALLENGE_PACKS.find(p => p.id === challengeId);
+        if (pack) expectedCents = Math.round(pack.price * 100);
+      }
+      if (expectedCents !== null && paidCents !== expectedCents) {
+        if (orderId) {
+          await dbAdapter.updatePaymentOrder(orderId, { status: 'tampered_rejected', lastEventId: deduplicationId });
+        }
+        return res.status(400).json({ error: 'Payment amount mismatch against authoritative price.', code: 'AMOUNT_MISMATCH' });
+      }
+    }
+
+    // Atomically claim event BEFORE applying entitlement (prevents parallel duplicate webhook races)
+    const claim = await dbAdapter.claimWebhookEvent(deduplicationId);
+    if (!claim.claimed) {
+      return res.status(200).json({
+        success: true,
+        message: 'Event already processed (idempotent response).',
+        eventId: deduplicationId
+      });
+    }
+
+    const webhookUpdates = {};
+    const targetPlanId = planId || (storedOrder && storedOrder.itemType === 'plan' ? storedOrder.itemId : null);
+    if (targetPlanId && PLAN_CATALOG[targetPlanId]) {
+      webhookUpdates.plan = targetPlanId;
+    }
+
+    const targetChallengeId = challengeId || (storedOrder && storedOrder.itemType === 'challenge' ? storedOrder.itemId : null);
+    if (targetChallengeId) {
       const nextChallenges = Array.isArray(user.activeChallenges) ? [...user.activeChallenges] : [];
-      if (!nextChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
-        nextChallenges.push({ id: challengeId, startedAt: Date.now() });
+      if (!nextChallenges.some(c => (typeof c === 'string' ? c === targetChallengeId : c.id === targetChallengeId))) {
+        nextChallenges.push({ id: targetChallengeId, startedAt: Date.now() });
       }
       webhookUpdates.activeChallenges = nextChallenges;
 
-      // Authoritatively persist active challenge in userData for client synchronization
       const userData = (await dbAdapter.getUserData(username)) || {};
       if (!userData.activeChallenges) userData.activeChallenges = [];
-      if (!userData.activeChallenges.some(c => (typeof c === 'string' ? c === challengeId : c.id === challengeId))) {
-        userData.activeChallenges.push({ id: challengeId, startedAt: Date.now() });
+      if (!userData.activeChallenges.some(c => (typeof c === 'string' ? c === targetChallengeId : c.id === targetChallengeId))) {
+        userData.activeChallenges.push({ id: targetChallengeId, startedAt: Date.now() });
       }
       await dbAdapter.saveUserData(username, userData);
     }
@@ -3371,7 +3515,10 @@ app.post('/api/payments/webhook', async (req, res) => {
     if (Object.keys(webhookUpdates).length > 0) {
       await dbAdapter.saveUser(username, webhookUpdates);
     }
-    await dbAdapter.markWebhookEventProcessed(deduplicationId);
+    if (orderId) {
+      await dbAdapter.updatePaymentOrder(orderId, { status: 'paid', eventId: deduplicationId });
+    }
+    await invalidateLeaderboardCacheForUserAndFriends(username);
 
     return res.json({
       success: true,
@@ -3380,7 +3527,80 @@ app.post('/api/payments/webhook', async (req, res) => {
     });
   }
 
-  await dbAdapter.markWebhookEventProcessed(deduplicationId);
+  // Handle refunds & chargebacks: atomically claim event and revoke entitlements
+  if (eventType === 'charge.refunded' || eventType === 'payment.refunded' || eventType === 'charge.dispute.created') {
+    const orderId = data && data.orderId ? String(data.orderId).trim() : null;
+    let storedOrder = null;
+    if (orderId) {
+      storedOrder = await dbAdapter.getPaymentOrder(orderId);
+      if (!storedOrder) {
+        return res.status(404).json({ error: 'Order record not found for refund.', code: 'ORDER_NOT_FOUND' });
+      }
+    }
+    const username = ((data && data.username) ? String(data.username).trim().toLowerCase() : null) ||
+      (storedOrder ? storedOrder.username : null);
+    if (!username) {
+      return res.status(400).json({ error: 'Missing username or orderId for refund event.' });
+    }
+    const user = await dbAdapter.getUser(username);
+    if (!user) {
+      return res.status(404).json({ error: 'User does not exist.' });
+    }
+
+    const claim = await dbAdapter.claimWebhookEvent(deduplicationId);
+    if (!claim.claimed) {
+      return res.status(200).json({
+        success: true,
+        message: 'Event already processed (idempotent response).',
+        eventId: deduplicationId
+      });
+    }
+
+    const refundUpdates = {};
+    const refundedPlanId = (data && data.planId) || (storedOrder && storedOrder.itemType === 'plan' ? storedOrder.itemId : null);
+    if (refundedPlanId) {
+      refundUpdates.plan = 'free';
+    }
+    const refundedChallengeId = (data && data.challengeId) || (storedOrder && storedOrder.itemType === 'challenge' ? storedOrder.itemId : null);
+    if (refundedChallengeId) {
+      const filteredUserCh = (Array.isArray(user.activeChallenges) ? user.activeChallenges : [])
+        .filter(c => (typeof c === 'string' ? c !== refundedChallengeId : c.id !== refundedChallengeId));
+      refundUpdates.activeChallenges = filteredUserCh;
+
+      const userData = (await dbAdapter.getUserData(username)) || {};
+      if (Array.isArray(userData.activeChallenges)) {
+        userData.activeChallenges = userData.activeChallenges
+          .filter(c => (typeof c === 'string' ? c !== refundedChallengeId : c.id !== refundedChallengeId));
+        await dbAdapter.saveUserData(username, userData);
+      }
+    }
+
+    if (Object.keys(refundUpdates).length > 0) {
+      await dbAdapter.saveUser(username, refundUpdates);
+    }
+    if (orderId) {
+      await dbAdapter.updatePaymentOrder(orderId, {
+        status: eventType === 'charge.dispute.created' ? 'disputed' : 'refunded',
+        refundEventId: deduplicationId
+      });
+    }
+    await invalidateLeaderboardCacheForUserAndFriends(username);
+
+    return res.json({
+      success: true,
+      message: 'Refund/dispute processed and entitlement revoked.',
+      eventId: deduplicationId
+    });
+  }
+
+  const claimOther = await dbAdapter.claimWebhookEvent(deduplicationId);
+  if (!claimOther.claimed) {
+    return res.status(200).json({
+      success: true,
+      message: 'Event already processed (idempotent response).',
+      eventId: deduplicationId
+    });
+  }
   res.json({ received: true, eventId: deduplicationId });
 });
 
