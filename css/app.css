@@ -7282,26 +7282,63 @@ body.drawer-open {
   flex-direction: row-reverse;
 }
 .chat-msg-more-btn {
+  position: relative;
   min-width: 44px;
   min-height: 44px;
   width: 44px;
   height: 44px;
+  padding: 0;
+  border: none;
   border-radius: var(--radius-full);
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
   color: var(--muted);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  isolation: isolate;
+  touch-action: manipulation;
+  opacity: 0.85;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+.chat-msg-more-btn::before {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  z-index: -1;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-msg-more-btn {
+    opacity: 0;
+  }
+  .chat-msg-row:hover .chat-msg-more-btn,
+  .chat-msg-row:focus-within .chat-msg-more-btn,
+  .chat-msg-more-btn[aria-expanded="true"] {
+    opacity: 1;
+  }
 }
 .chat-msg-more-btn:hover,
-.chat-msg-more-btn:focus-visible {
+.chat-msg-more-btn:focus-visible,
+.chat-msg-more-btn[aria-expanded="true"] {
+  opacity: 1;
   color: var(--ink);
+  outline: none;
+}
+.chat-msg-more-btn:hover::before,
+.chat-msg-more-btn:focus-visible::before,
+.chat-msg-more-btn[aria-expanded="true"]::before {
   border-color: var(--ember);
+  background: rgba(255, 90, 54, 0.14);
+}
+.chat-msg-more-btn:focus-visible::before {
   outline: 2px solid var(--ember);
   outline-offset: 2px;
 }
@@ -7597,10 +7634,16 @@ body.drawer-open {
 }
 [data-theme="daylight"] .msg-menu-item,
 [data-theme="daylight"] .msg-react-btn,
-[data-theme="daylight"] .chat-msg-more-btn,
 [data-theme="daylight"] .chat-composer-cancel-btn {
   background: #f1f5f9;
   color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+[data-theme="daylight"] .chat-msg-more-btn {
+  color: #0f172a;
+}
+[data-theme="daylight"] .chat-msg-more-btn::before {
+  background: #f1f5f9;
   border-color: rgba(15, 23, 42, 0.14);
 }
 [data-theme="daylight"] .msg-menu-item.danger {

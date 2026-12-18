@@ -1999,17 +1999,74 @@
         });
 
         let msgLongPressTimer = null;
+        let msgLongPressStart = null;
+        let isPointerDownOnMsgAction = false;
+        let pointerDownClearTimer = null;
+        let deferredChatRenderNeeded = false;
+
+        function clearMsgLongPress() {
+          if (msgLongPressTimer) {
+            clearTimeout(msgLongPressTimer);
+            msgLongPressTimer = null;
+          }
+          msgLongPressStart = null;
+        }
+
+        document.addEventListener("pointerdown", (e) => {
+          const moreBtn = e.target && e.target.closest ? e.target.closest(".chat-msg-more-btn") : null;
+          if (!moreBtn) return;
+          isPointerDownOnMsgAction = true;
+          if (pointerDownClearTimer) clearTimeout(pointerDownClearTimer);
+          pointerDownClearTimer = setTimeout(() => {
+            isPointerDownOnMsgAction = false;
+            pointerDownClearTimer = null;
+            if (deferredChatRenderNeeded && activeChatFriend) {
+              deferredChatRenderNeeded = false;
+              renderDirectMessages(activeChatMessages);
+            }
+          }, 450);
+        }, true);
+
+        const finishMsgPointer = () => {
+          if (!isPointerDownOnMsgAction) return;
+          setTimeout(() => {
+            isPointerDownOnMsgAction = false;
+            if (pointerDownClearTimer) { clearTimeout(pointerDownClearTimer); pointerDownClearTimer = null; }
+            if (deferredChatRenderNeeded && activeChatFriend) {
+              deferredChatRenderNeeded = false;
+              renderDirectMessages(activeChatMessages);
+            }
+          }, 80);
+        };
+        document.addEventListener("pointerup", finishMsgPointer, true);
+        document.addEventListener("pointercancel", finishMsgPointer, true);
+
         document.addEventListener("touchstart", (e) => {
+          if (e.target && e.target.closest && e.target.closest(".chat-msg-more-btn, .chat-reaction-chip, button, a, input")) {
+            clearMsgLongPress();
+            return;
+          }
           const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
           if (!row) return;
+          const t = e.touches && e.touches[0];
+          msgLongPressStart = t ? { x: t.clientX, y: t.clientY } : null;
           const mid = row.getAttribute("data-msg-id");
+          clearMsgLongPress();
           msgLongPressTimer = setTimeout(() => {
             msgLongPressTimer = null;
+            msgLongPressStart = null;
             openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
           }, 500);
         }, { passive: true });
-        document.addEventListener("touchend", () => { if (msgLongPressTimer) { clearTimeout(msgLongPressTimer); msgLongPressTimer = null; } }, { passive: true });
-        document.addEventListener("touchmove", () => { if (msgLongPressTimer) { clearTimeout(msgLongPressTimer); msgLongPressTimer = null; } }, { passive: true });
+        document.addEventListener("touchend", clearMsgLongPress, { passive: true });
+        document.addEventListener("touchcancel", clearMsgLongPress, { passive: true });
+        document.addEventListener("touchmove", (e) => {
+          if (!msgLongPressTimer) return;
+          const t = e.touches && e.touches[0];
+          if (!t || !msgLongPressStart || Math.hypot(t.clientX - msgLongPressStart.x, t.clientY - msgLongPressStart.y) > 8) {
+            clearMsgLongPress();
+          }
+        }, { passive: true });
 })();
         }
 
@@ -5059,6 +5116,23 @@
       </div>`;
         }
 
+        let popStateClosingDepth = 0;
+        let pendingPopSuppressCount = 0;
+
+        function popSheetHistoryIfOnTop(sheetName) {
+          if (popStateClosingDepth > 0) return;
+          if (typeof history === "undefined" || !history.state || history.state.sheet !== sheetName || !history.back) return;
+          pendingPopSuppressCount++;
+          try {
+            history.back();
+            setTimeout(() => {
+              if (pendingPopSuppressCount > 0) pendingPopSuppressCount--;
+            }, 150);
+          } catch (_) {
+            if (pendingPopSuppressCount > 0) pendingPopSuppressCount--;
+          }
+        }
+
         async function openDirectChatModal(friendUsername) {
           if (!currentUser) {
             showToast('Please sign in to chat with friends.');
@@ -5082,6 +5156,9 @@
           modal.style.display = 'flex';
           modal.classList.add('active');
           modal.setAttribute('aria-hidden', 'false');
+          if (typeof history !== 'undefined' && history.pushState && (!history.state || history.state.sheet !== 'chat')) {
+            try { history.pushState({ tab: activeTab, sheet: 'chat' }, '', window.location.href); } catch (_) {}
+          }
 
           await fetchDirectMessages(friendUsername);
 
@@ -5109,9 +5186,10 @@
           }
           flushPendingDeleteForMe();
           cancelChatComposerMode(false);
-          closeMessageActionMenu(false);
-          closeUnsendConfirmModal(false);
-          closeMessageInfoModal();
+          closeMessageActionMenu(false, { skipHistoryPop: true });
+          closeUnsendConfirmModal(false, { skipHistoryPop: true });
+          closeMessageInfoModal(false, { skipHistoryPop: true });
+          popSheetHistoryIfOnTop('chat');
           activeChatFriend = null;
           lastRenderedChatKey = "";
         }
@@ -5747,13 +5825,17 @@
           if (firstItem) firstItem.focus();
         }
 
-        function closeMessageActionMenu(restoreFocus = true) {
+        function closeMessageActionMenu(restoreFocus = true, opts = {}) {
           detachMsgPopoverListeners();
           const menu = document.getElementById("msg-action-menu");
           if (!menu) return;
+          const wasOpen = menu.classList.contains("open");
           menu.classList.remove("open", "sheet-mode", "popover-mode");
           menu.style.display = "none";
           menu.setAttribute("aria-hidden", "true");
+          if (wasOpen && !opts.skipHistoryPop && !opts.keepHistoryForSubSheet) {
+            popSheetHistoryIfOnTop("msg-menu");
+          }
           if (lastMsgMenuOpener && lastMsgMenuOpener.setAttribute) lastMsgMenuOpener.setAttribute("aria-expanded", "false");
           if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") {
             lastMsgMenuOpener.focus();
@@ -5767,18 +5849,29 @@
           modal.classList.add("open");
           modal.style.display = "flex";
           modal.setAttribute("aria-hidden", "false");
+          if (typeof history !== "undefined") {
+            try {
+              if (history.state && history.state.sheet === "msg-menu" && history.replaceState) {
+                history.replaceState({ tab: activeTab, sheet: "msg-unsend" }, "", window.location.href);
+              } else if (history.pushState && (!history.state || history.state.sheet !== "msg-unsend")) {
+                history.pushState({ tab: activeTab, sheet: "msg-unsend" }, "", window.location.href);
+              }
+            } catch (_) {}
+          }
           const btn = document.getElementById("msg-unsend-confirm-btn");
           if (btn) btn.focus();
         }
 
-        function closeUnsendConfirmModal(restoreFocus = true) {
+        function closeUnsendConfirmModal(restoreFocus = true, opts = {}) {
           pendingUnsendMsgId = null;
           const modal = document.getElementById("msg-unsend-confirm-modal");
           if (!modal) return;
+          const wasOpen = modal.classList.contains("open");
           modal.classList.remove("open");
           modal.style.display = "none";
           modal.setAttribute("aria-hidden", "true");
-          if (restoreFocus && lastMsgMenuOpener && typeof lastMsgMenuOpener.focus === "function") lastMsgMenuOpener.focus();
+          if (wasOpen && !opts.skipHistoryPop) popSheetHistoryIfOnTop("msg-unsend");
+          if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") lastMsgMenuOpener.focus();
         }
 
         function openMessageInfoModal(msg) {
@@ -5796,16 +5889,28 @@
           modal.classList.add("open");
           modal.style.display = "flex";
           modal.setAttribute("aria-hidden", "false");
+          if (typeof history !== "undefined") {
+            try {
+              if (history.state && history.state.sheet === "msg-menu" && history.replaceState) {
+                history.replaceState({ tab: activeTab, sheet: "msg-info" }, "", window.location.href);
+              } else if (history.pushState && (!history.state || history.state.sheet !== "msg-info")) {
+                history.pushState({ tab: activeTab, sheet: "msg-info" }, "", window.location.href);
+              }
+            } catch (_) {}
+          }
           const closeBtn = document.getElementById("msg-info-close-btn");
           if (closeBtn) closeBtn.focus();
         }
 
-        function closeMessageInfoModal() {
+        function closeMessageInfoModal(restoreFocus = true, opts = {}) {
           const modal = document.getElementById("msg-info-modal");
           if (!modal) return;
+          const wasOpen = modal.classList.contains("open");
           modal.classList.remove("open");
           modal.style.display = "none";
           modal.setAttribute("aria-hidden", "true");
+          if (wasOpen && !opts.skipHistoryPop) popSheetHistoryIfOnTop("msg-info");
+          if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") lastMsgMenuOpener.focus();
         }
 
         async function flushPendingDeleteForMe() {
@@ -5967,13 +6072,23 @@
           const container = document.getElementById("direct-chat-messages");
           if (!container) return;
 
+          if (isPointerDownOnMsgAction) {
+            deferredChatRenderNeeded = true;
+            return;
+          }
+
           const sig = (messages || []).map(m => `${m.id}:${m.editCount || 0}:${m.deletedForEveryone ? 1 : 0}:${m.text || ""}:${JSON.stringify(m.reactions || {})}:${m.replyTo?.text || ""}`).join("|");
           if (sig === lastRenderedChatKey && container.children.length > 0) {
             return;
           }
           lastRenderedChatKey = sig;
 
+          const menuEl = document.getElementById("msg-action-menu");
+          const isMenuOpen = Boolean(menuEl && menuEl.classList.contains("open"));
+          const prevScrollTop = container.scrollTop;
+
           if (!messages || messages.length === 0) {
+            if (isMenuOpen) closeMessageActionMenu(false);
             container.innerHTML = `
         <div style="text-align:center;padding:36px 16px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:8px;">
           <div style="font-size:36px;">💬</div>
@@ -6048,15 +6163,34 @@
               ${msg.text ? `<div>${esc(msg.text)}${editedTag}</div>` : ""}
               ${snapshotHtml}
             </div>
-            <button type="button" class="chat-msg-more-btn" data-action="open-msg-menu" data-msg-id="${esc(msg.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Message actions">⋯</button>
+            <button type="button" class="chat-msg-more-btn" data-action="open-msg-menu" data-msg-id="${esc(msg.id)}" aria-haspopup="menu" aria-expanded="${isMenuOpen && activeMsgMenuTargetId === msg.id ? "true" : "false"}" aria-label="Message actions">⋯</button>
           </div>
           ${reactionsHtml}
           <div class="chat-msg-time">${esc(timeStr)}</div>
         </div>`;
           }).join("");
 
-          if (wasScrolledToBottom) {
+          if (isMenuOpen) {
+            container.scrollTop = prevScrollTop;
+            const targetMsg = activeMsgMenuTargetId ? (messages || []).find(m => m && m.id === activeMsgMenuTargetId) : null;
+            if (!targetMsg || targetMsg.deletedForEveryone) {
+              closeMessageActionMenu(false);
+            } else {
+              const safeId = (typeof CSS !== "undefined" && CSS.escape) ? CSS.escape(targetMsg.id) : String(targetMsg.id).replace(/["\\]/g, "\\$&");
+              const freshBtn = container.querySelector(`.chat-msg-row[data-msg-id="${safeId}"] .chat-msg-more-btn`)
+                || container.querySelector(`.chat-msg-row[data-msg-id="${safeId}"]`);
+              if (freshBtn) {
+                lastMsgMenuOpener = freshBtn;
+                if (freshBtn.setAttribute) freshBtn.setAttribute("aria-expanded", "true");
+                if (!positionMessageActionMenu(targetMsg.id, freshBtn)) closeMessageActionMenu(false);
+              } else {
+                closeMessageActionMenu(false);
+              }
+            }
+          } else if (wasScrolledToBottom) {
             container.scrollTop = container.scrollHeight;
+          } else {
+            container.scrollTop = prevScrollTop;
           }
         }
 
@@ -7954,51 +8088,60 @@
 
         // Android Back button (via WebView history.goBack -> popstate): close open sheets first, then return to Daily
         window.addEventListener('popstate', (e) => {
-          const msgMenu = document.getElementById("msg-action-menu");
-          if (msgMenu && msgMenu.classList.contains("open")) {
-            closeMessageActionMenu(true);
+          if (pendingPopSuppressCount > 0) {
+            pendingPopSuppressCount--;
             return;
           }
-          const unsendModal = document.getElementById("msg-unsend-confirm-modal");
-          if (unsendModal && unsendModal.classList.contains("open")) {
-            closeUnsendConfirmModal(true);
-            return;
-          }
-          const infoModal = document.getElementById("msg-info-modal");
-          if (infoModal && infoModal.classList.contains("open")) {
-            closeMessageInfoModal();
-            return;
-          }
-          const navDrawer = document.getElementById("nav-drawer");
-          if (navDrawer && navDrawer.classList.contains("open")) {
-            closeNavDrawer(true);
-            return;
-          }
-          const helpModal = document.getElementById("help-modal");
-          if (helpModal && helpModal.classList.contains("open")) {
-            closeHelpModal(true);
-            return;
-          }
-          const messagesModal = document.getElementById('messages-hub-modal');
-          if (messagesModal && messagesModal.classList.contains('open')) {
-            closeMessagesHub(true);
-            return;
-          }
-          const settingsModal = document.getElementById('settings-modal');
-          if (settingsModal && settingsModal.classList.contains('open')) {
-            closeSettingsModal(true);
-            return;
-          }
-          const directChat = document.getElementById('direct-chat-modal');
-          if (directChat && directChat.style.display === 'flex') {
-            closeDirectChatModal();
-            return;
-          }
-          const targetTab = (e.state && e.state.tab) ? e.state.tab : resolveInitialTab(window.location.search);
-          if (activeTab !== 'daily' && targetTab !== activeTab) {
-            setTab(targetTab || 'daily', { fromPopState: true });
-          } else if (activeTab !== 'daily') {
-            setTab('daily', { fromPopState: true });
+          popStateClosingDepth++;
+          try {
+            const msgMenu = document.getElementById("msg-action-menu");
+            if (msgMenu && msgMenu.classList.contains("open")) {
+              closeMessageActionMenu(true);
+              return;
+            }
+            const unsendModal = document.getElementById("msg-unsend-confirm-modal");
+            if (unsendModal && unsendModal.classList.contains("open")) {
+              closeUnsendConfirmModal(true);
+              return;
+            }
+            const infoModal = document.getElementById("msg-info-modal");
+            if (infoModal && infoModal.classList.contains("open")) {
+              closeMessageInfoModal();
+              return;
+            }
+            const navDrawer = document.getElementById("nav-drawer");
+            if (navDrawer && navDrawer.classList.contains("open")) {
+              closeNavDrawer(true);
+              return;
+            }
+            const helpModal = document.getElementById("help-modal");
+            if (helpModal && helpModal.classList.contains("open")) {
+              closeHelpModal(true);
+              return;
+            }
+            const messagesModal = document.getElementById('messages-hub-modal');
+            if (messagesModal && messagesModal.classList.contains('open')) {
+              closeMessagesHub(true);
+              return;
+            }
+            const settingsModal = document.getElementById('settings-modal');
+            if (settingsModal && settingsModal.classList.contains('open')) {
+              closeSettingsModal(true);
+              return;
+            }
+            const directChat = document.getElementById('direct-chat-modal');
+            if (directChat && directChat.style.display === 'flex') {
+              closeDirectChatModal();
+              return;
+            }
+            const targetTab = (e.state && e.state.tab) ? e.state.tab : resolveInitialTab(window.location.search);
+            if (activeTab !== 'daily' && targetTab !== activeTab) {
+              setTab(targetTab || 'daily', { fromPopState: true });
+            } else if (activeTab !== 'daily') {
+              setTab('daily', { fromPopState: true });
+            }
+          } finally {
+            popStateClosingDepth = Math.max(0, popStateClosingDepth - 1);
           }
         });
 
@@ -8016,7 +8159,35 @@
         }
 
         document.addEventListener('keydown', (e) => {
+          const msgMenuOpenEl = document.getElementById("msg-action-menu");
+          if (msgMenuOpenEl && msgMenuOpenEl.classList.contains("open") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            const card = document.getElementById("msg-action-popover-card") || msgMenuOpenEl;
+            const focusables = getFocusableElements(card);
+            if (focusables.length > 0) {
+              e.preventDefault();
+              const idx = focusables.indexOf(document.activeElement);
+              const nextIdx = e.key === "ArrowDown"
+                ? (idx < 0 ? 0 : (idx + 1) % focusables.length)
+                : (idx <= 0 ? focusables.length - 1 : idx - 1);
+              focusables[nextIdx].focus();
+              return;
+            }
+          }
           if (e.key === "Tab") {
+            if (msgMenuOpenEl && msgMenuOpenEl.classList.contains("open")) {
+              trapDialogFocus(e, document.getElementById("msg-action-popover-card") || msgMenuOpenEl);
+              return;
+            }
+            const unsendModal = document.getElementById("msg-unsend-confirm-modal");
+            if (unsendModal && unsendModal.classList.contains("open")) {
+              trapDialogFocus(e, unsendModal);
+              return;
+            }
+            const infoModal = document.getElementById("msg-info-modal");
+            if (infoModal && infoModal.classList.contains("open")) {
+              trapDialogFocus(e, infoModal);
+              return;
+            }
             const navDrawer = document.getElementById("nav-drawer");
             if (navDrawer && navDrawer.classList.contains("open")) {
               trapDialogFocus(e, navDrawer);
@@ -8354,11 +8525,32 @@
               const cmd = target.getAttribute('data-menu-cmd');
               const mid = activeMsgMenuTargetId;
               const msgObj = activeChatMessages.find(m => m && m.id === mid);
-              closeMessageActionMenu(false);
+              const opensSubSheet = (cmd === 'unsend' || cmd === 'info');
+              closeMessageActionMenu(cmd === 'copy', { keepHistoryForSubSheet: Boolean(msgObj && opensSubSheet) });
               if (!msgObj) break;
               if (cmd === 'reply') enterMessageReplyMode(msgObj);
               else if (cmd === 'copy') {
-                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msgObj.text || '').then(() => showToast('📋 Copied message')).catch(() => {});
+                const txt = msgObj.text || '';
+                const doneCopy = () => showToast('📋 Copied');
+                const fallbackCopy = () => {
+                  try {
+                    const ta = document.createElement('textarea');
+                    ta.value = txt;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    ta.remove();
+                    doneCopy();
+                  } catch (_) {}
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                  navigator.clipboard.writeText(txt).then(doneCopy).catch(fallbackCopy);
+                } else {
+                  fallbackCopy();
+                }
               } else if (cmd === 'edit') enterMessageEditMode(msgObj);
               else if (cmd === 'delete-me') startDeleteForMeWithUndo(msgObj.id);
               else if (cmd === 'unsend') openUnsendConfirmModal(msgObj.id);
