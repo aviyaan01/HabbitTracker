@@ -45,8 +45,8 @@ Status legend:
 | A2-18 | Over-exposed API fields & stranger PII leaks (`uid`, `email`, `bloodGroup`) | High | Step 12 | OPEN | — | — |
 | A2-19 | Minors' data privacy (school `className` field, privacy defaults, COPPA/GDPR-K) | Medium | Step 12 | OPEN | — | — |
 | A2-20 | AI data sharing disclosure & PII exclusion in prompts | Medium | Step 9/12 | PARTIAL | Outbound email/phone/token redaction + `AI_ENABLED` kill switch live (`step9-ai.test.js`); `privacy-policy.html` AI disclosure pending Step 12 | Step 9 |
-| A2-21 | Denial-of-wallet (AI caps, SSE connection caps, Firestore scans, GCP budget alerts) | High | Step 10 | OPEN | — | — |
-| A2-22 | Fake-account spam & missing registration/APP-Check/CAPTCHA guidance | Medium | Step 10 | OPEN | — | — |
+| A2-21 | Denial-of-wallet (AI caps, SSE connection caps, Firestore scans, GCP budget alerts) | High | Step 10 | FIXED | Per-user/IP/global SSE caps + 30m lifetime + 1,000-cycle leak test, bcrypt semaphore, Slowloris timeouts, persisted `_usage` AI caps (`step10-dos.test.js`, `docs/security/rate-limits.md`); GCP billing budget alert in `manual-checklist.md` | Step 10 |
+| A2-22 | Fake-account spam & missing registration/App-Check/CAPTCHA guidance | Medium | Step 10 | PARTIAL | IP rate limiter (`authRateLimiter`), `REGISTRATION_ENABLED` switch & reserved-name checks verified (`step10-dos.test.js`); client CAPTCHA / Firebase App Check requires third-party console setup & owner decision (`manual-checklist.md`) | Step 10 |
 | A2-23 | Secrets in git history & missing CI secret scanning | High | Step 1 | FIXED | 729-commit scan (`docs/security/secret-rotation.md`), `scripts/scan-secrets.js`, `.husky/pre-commit`, CI `secret-scan` job | Step 1 |
 | A2-24 | Unpinned GitHub Actions & CI dependency audit gates | Medium | Step 14 | OPEN | — | — |
 | A2-25 | Branch protection, 2FA & disabling dead Vercel/GitHub Pages deploys | High | Step 14 | OPEN | — | — |

@@ -126,7 +126,25 @@ async function launchCdpSession(url) {
     try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (_) {}
   };
 
-  return { cdp, evaluate, cspViolations, consoleErrors, closeBrowser };
+  const waitForReady = async (pathSubstring, timeoutMs = 15000) => {
+    const waitDeadline = Date.now() + timeoutMs;
+    while (Date.now() < waitDeadline) {
+      try {
+        const ready = await evaluate(`Boolean(
+          window.location &&
+          window.location.origin &&
+          window.location.origin.startsWith('http') &&
+          window.location.href.includes(${JSON.stringify(pathSubstring)}) &&
+          document.readyState !== 'loading'
+        )`);
+        if (ready) return;
+      } catch (_) {}
+      await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error(`Timed out waiting for Chrome navigation to ${pathSubstring}`);
+  };
+
+  return { cdp, evaluate, waitForReady, cspViolations, consoleErrors, closeBrowser };
 }
 
 describe('Step 7 - Stored/DOM XSS, Unicode Bidi/Control & CSP Hardening (V8, A2-08)', () => {
@@ -258,7 +276,7 @@ describe('Step 7 - Stored/DOM XSS, Unicode Bidi/Control & CSP Hardening (V8, A2-
     // 2. Open app in real headless Chrome via CDP
     const cdpClient = await launchCdpSession(`${ctx.baseUrl}/login.html`);
     try {
-      await new Promise(r => setTimeout(r, 900));
+      await cdpClient.waitForReady('/login.html');
 
       // Inject authenticated localStorage for Alice + malicious crafted habitHistory (array format per habit id)
       const craftedHistory = {
@@ -286,7 +304,8 @@ describe('Step 7 - Stored/DOM XSS, Unicode Bidi/Control & CSP Hardening (V8, A2-
       })()`);
 
       await cdpClient.cdp('Page.navigate', { url: `${ctx.baseUrl}/index.html?tab=daily` });
-      await new Promise(r => setTimeout(r, 1500));
+      await cdpClient.waitForReady('/index.html');
+      await new Promise(r => setTimeout(r, 600));
 
       // Trigger History, Friends, Account tabs + Messages Hub + Chat modal in real browser
       const domReport = await cdpClient.evaluate(`(async () => {

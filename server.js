@@ -91,20 +91,60 @@ const SESSION_EXPIRY_HOURS = parseInt(process.env.SESSION_EXPIRY_HOURS, 10) || 2
 
 // Password Security & Hashing Config (P0 Scalability & Security)
 const BCRYPT_SALT_ROUNDS = 12;
+const DEFAULT_MAX_CONCURRENT_BCRYPT = 8;
+const DEFAULT_MAX_QUEUED_BCRYPT = 64;
+const bcryptState = {
+  active: 0,
+  maxObservedActive: 0,
+  shedCount: 0,
+  queue: []
+};
+
+function getBcryptLimits() {
+  return {
+    maxConcurrent: Math.max(1, parseInt(process.env.MAX_CONCURRENT_BCRYPT || String(DEFAULT_MAX_CONCURRENT_BCRYPT), 10) || DEFAULT_MAX_CONCURRENT_BCRYPT),
+    maxQueued: Math.max(1, parseInt(process.env.MAX_QUEUED_BCRYPT || String(DEFAULT_MAX_QUEUED_BCRYPT), 10) || DEFAULT_MAX_QUEUED_BCRYPT)
+  };
+}
+
+async function runWithBcryptSemaphore(workFn) {
+  const { maxConcurrent, maxQueued } = getBcryptLimits();
+  if (bcryptState.active >= maxConcurrent) {
+    if (bcryptState.queue.length >= maxQueued) {
+      bcryptState.shedCount += 1;
+      const err = new Error('Authentication service is temporarily busy. Please try again shortly.');
+      err.status = 503;
+      err.code = 'AUTH_BUSY';
+      throw err;
+    }
+    await new Promise((resolve) => bcryptState.queue.push(resolve));
+  }
+  bcryptState.active += 1;
+  if (bcryptState.active > bcryptState.maxObservedActive) {
+    bcryptState.maxObservedActive = bcryptState.active;
+  }
+  try {
+    return await workFn();
+  } finally {
+    bcryptState.active -= 1;
+    const next = bcryptState.queue.shift();
+    if (next) next();
+  }
+}
 
 function isBcryptHash(val) {
   return typeof val === 'string' && (val.startsWith('$2a$') || val.startsWith('$2b$') || val.startsWith('$2y$'));
 }
 
 async function hashPassword(plainPassword) {
-  return bcrypt.hash(plainPassword, BCRYPT_SALT_ROUNDS);
+  return runWithBcryptSemaphore(() => bcrypt.hash(plainPassword, BCRYPT_SALT_ROUNDS));
 }
 
 async function verifyPassword(plainPassword, storedPassword) {
   if (typeof plainPassword !== 'string' || !plainPassword || !isBcryptHash(storedPassword)) {
     return false;
   }
-  return bcrypt.compare(plainPassword, storedPassword);
+  return runWithBcryptSemaphore(() => bcrypt.compare(plainPassword, storedPassword));
 }
 
 // Compatibility helper: verifies the exact untrimmed password first; for legacy accounts created
@@ -1276,6 +1316,12 @@ const AdminLoginInputSchema = z.object({
 
 // User registration
 app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema), async (req, res) => {
+  if (String(process.env.REGISTRATION_ENABLED || 'true').toLowerCase() === 'false') {
+    return res.status(503).json({
+      error: 'New user registrations are temporarily paused. Existing accounts can still sign in.',
+      code: 'REGISTRATION_DISABLED'
+    });
+  }
   const { username, fullName, className, password } = req.body;
   const normalizedUser = username;
 
@@ -2905,6 +2951,22 @@ app.post('/api/nudges/deliver-pending', requireAuth, validateBody(DeliverPending
 // DIRECT MESSAGING & CHAT API (Phase X + Edit/Unsend/SSE)
 // =============================================
 const messageSseClients = new Map(); // usernameLower -> Set<res>
+const messageSseIpCounts = new Map(); // ip -> number
+
+function getSseLimits() {
+  return {
+    maxPerUser: Math.max(1, parseInt(process.env.SSE_MAX_PER_USER || '5', 10) || 5),
+    maxPerIp: Math.max(1, parseInt(process.env.SSE_MAX_PER_IP || '15', 10) || 15),
+    maxGlobal: Math.max(1, parseInt(process.env.SSE_MAX_GLOBAL || '500', 10) || 500),
+    maxLifetimeMs: Math.max(5000, parseInt(process.env.SSE_MAX_LIFETIME_MS || String(30 * 60 * 1000), 10) || (30 * 60 * 1000))
+  };
+}
+
+function getTotalSseCount() {
+  let total = 0;
+  for (const set of messageSseClients.values()) total += set.size;
+  return total;
+}
 
 function emitMessageEvent(usernames, eventType, payload) {
   const targets = Array.from(new Set((usernames || []).map(u => String(u || "").toLowerCase().trim()).filter(Boolean)));
@@ -2937,27 +2999,87 @@ app.get("/api/messages/conversations", requireAuth, async (req, res) => {
 // Real-time SSE stream for message.new, message.edited, message.deleted, message.reacted
 app.get("/api/messages/events", requireAuth, (req, res) => {
   const userKey = req.user.toLowerCase().trim();
+  const clientIp = getClientIp(req);
+  const limits = getSseLimits();
+
+  if (getTotalSseCount() >= limits.maxGlobal) {
+    res.setHeader("Retry-After", 30);
+    return res.status(429).json({
+      error: "Real-time message stream capacity reached. Please reconnect shortly.",
+      code: "SSE_LIMIT_EXCEEDED",
+      scope: "global"
+    });
+  }
+
+  const userSet = messageSseClients.get(userKey);
+  if (userSet && userSet.size >= limits.maxPerUser) {
+    res.setHeader("Retry-After", 15);
+    return res.status(429).json({
+      error: `Too many open message streams for this account (max ${limits.maxPerUser}).`,
+      code: "SSE_LIMIT_EXCEEDED",
+      scope: "user"
+    });
+  }
+
+  const ipCount = messageSseIpCounts.get(clientIp) || 0;
+  if (ipCount >= limits.maxPerIp) {
+    res.setHeader("Retry-After", 15);
+    return res.status(429).json({
+      error: `Too many open message streams from this network address (max ${limits.maxPerIp}).`,
+      code: "SSE_LIMIT_EXCEEDED",
+      scope: "ip"
+    });
+  }
+
+  if (typeof req.setTimeout === 'function') req.setTimeout(0);
+  if (typeof res.setTimeout === 'function') res.setTimeout(0);
+
   res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders && res.flushHeaders();
   res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
 
   if (!messageSseClients.has(userKey)) messageSseClients.set(userKey, new Set());
   messageSseClients.get(userKey).add(res);
+  messageSseIpCounts.set(clientIp, ipCount + 1);
 
   const hb = setInterval(() => {
     try { res.write(": keepalive\n\n"); } catch (_) {}
   }, 25000);
+  if (typeof hb.unref === 'function') hb.unref();
 
-  req.on("close", () => {
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     clearInterval(hb);
+    clearTimeout(lifetimeTimer);
     const set = messageSseClients.get(userKey);
     if (set) {
       set.delete(res);
       if (set.size === 0) messageSseClients.delete(userKey);
     }
-  });
+    const curIpCount = messageSseIpCounts.get(clientIp) || 0;
+    if (curIpCount <= 1) {
+      messageSseIpCounts.delete(clientIp);
+    } else {
+      messageSseIpCounts.set(clientIp, curIpCount - 1);
+    }
+  };
+
+  const lifetimeTimer = setTimeout(() => {
+    try { res.write("event: reconnect\ndata: {\"reason\":\"max_lifetime\"}\n\n"); } catch (_) {}
+    cleanup();
+    try { res.end(); } catch (_) {}
+  }, limits.maxLifetimeMs);
+  if (typeof lifetimeTimer.unref === 'function') lifetimeTimer.unref();
+
+  req.on("close", cleanup);
+  req.on("aborted", cleanup);
+  res.on("close", cleanup);
+  res.on("finish", cleanup);
 });
 
 // Fetch conversation thread between authenticated user and a confirmed friend (supports ?since=<iso>&markRead=false)
@@ -4172,6 +4294,13 @@ app.use((err, req, res, next) => {
       code: 'PAYLOAD_TOO_LARGE'
     });
   }
+  if (status === 503 && err.code === 'AUTH_BUSY') {
+    res.setHeader('Retry-After', 5);
+    return res.status(503).json({
+      error: err.message || 'Authentication service is temporarily busy. Please try again shortly.',
+      code: 'AUTH_BUSY'
+    });
+  }
   res.status(status).json({
     error: status >= 500 ? 'An internal server error occurred. Please try again later.' : (err.message || 'Request error'),
     code: status >= 500 ? 'INTERNAL_ERROR' : (err.code || 'BAD_REQUEST')
@@ -4201,13 +4330,37 @@ app._resetAllRateLimits = () => {
 app._setGoogleTokenVerifier = (fn) => {
   customGoogleTokenVerifier = typeof fn === 'function' ? fn : null;
 };
+
+function configureServerTimeouts(server) {
+  if (!server) return server;
+  server.requestTimeout = parseInt(process.env.HTTP_REQUEST_TIMEOUT_MS || '30000', 10) || 30000;
+  server.headersTimeout = parseInt(process.env.HTTP_HEADERS_TIMEOUT_MS || '15000', 10) || 15000;
+  server.keepAliveTimeout = parseInt(process.env.HTTP_KEEPALIVE_TIMEOUT_MS || '60000', 10) || 60000;
+  return server;
+}
+app._configureServerTimeouts = configureServerTimeouts;
+app._getSseStats = () => ({
+  totalConnections: getTotalSseCount(),
+  activeUsers: messageSseClients.size,
+  activeIps: messageSseIpCounts.size
+});
+app._getBcryptQueueStats = () => ({
+  active: bcryptState.active,
+  queued: bcryptState.queue.length,
+  maxObservedActive: bcryptState.maxObservedActive,
+  shedCount: bcryptState.shedCount
+});
+app._resetBcryptQueueStats = () => {
+  bcryptState.maxObservedActive = bcryptState.active;
+  bcryptState.shedCount = 0;
+};
 module.exports = app;
 
 if (require.main === module) {
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const server = configureServerTimeouts(app.listen(PORT, '0.0.0.0', () => {
     logger.info('HabbitTracker Server running', { port: PORT, host: '0.0.0.0' });
     logger.info('Security: x-powered-by disabled, environment secrets active, error masking enabled.');
-  });
+  }));
 
   // Graceful shutdown handling for Render / container deployments (SIGTERM & SIGINT)
   const handleShutdown = (signal) => {
