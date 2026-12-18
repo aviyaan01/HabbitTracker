@@ -85,28 +85,27 @@
         async function firestoreSyncUserData() {
           if (!dbFirestore || !currentUser) return;
           try {
-            const bestStreak = typeof getBestStreak === 'function' ? getBestStreak() : 0;
+            const bestStreakRaw = typeof getBestStreak === 'function' ? getBestStreak() : 0;
+            const bestStreak = Math.min(3650, Math.max(0, parseInt(bestStreakRaw, 10) || 0));
             const todayStr = fmtDate(new Date());
-            const todayDone = habits.filter(h => isScheduledFor(h, todayStr) && isDone(todayStr, h.id)).length;
-            const todayTotal = habits.filter(h => isScheduledFor(h, todayStr)).length;
+            const todayTotalRaw = habits.filter(h => isScheduledFor(h, todayStr)).length;
+            const todayTotal = Math.min((currentPlan === 'pro' ? 500 : 50), Math.max(0, parseInt(todayTotalRaw, 10) || 0));
+            const todayDoneRaw = habits.filter(h => isScheduledFor(h, todayStr) && isDone(todayStr, h.id)).length;
+            const todayDone = Math.min(todayTotal, Math.max(0, parseInt(todayDoneRaw, 10) || 0));
+            const cappedHabits = (currentPlan === 'pro' ? habits : habits.slice(0, 5)).map(h => h.name);
 
-            const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
             const userDoc = {
-              uid: authUser ? authUser.uid : null,
-              username: currentUser,
               fullName: userProfile.fullName || currentUser,
               className: userProfile.className || '',
-              email: userProfile.email || null,
               photo: userProfile.photo || '',
               bloodGroup: userProfile.bloodGroup || '',
-              plan: currentPlan || 'free',
               activity: {
                 highestStreak: bestStreak,
                 todayCompleted: todayDone,
                 todayTotal: todayTotal,
                 updatedAt: new Date().toISOString()
               },
-              basic_habit_names: habits.map(h => h.name),
+              basic_habit_names: cappedHabits,
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             };
 

@@ -14,7 +14,12 @@ rules_version = '2';
 //   - className: string (optional, <= 30 chars, client-editable)
 //   - photo: string (optional, <= 120000 chars, client-editable)
 //   - bloodGroup: string (optional, <= 10 chars, client-editable)
-//   - basic_habit_names, habits, activity, habitHistory, updatedAt (client-editable)
+//   - basic_habit_names: list (optional, <= 5 on free plan, <= 100 otherwise, client-editable)
+//   - habits: list (optional, <= 5 on free plan, <= 500 otherwise, client-editable)
+//   - activity: map (optional, keys: highestStreak[0..3650], todayCompleted[0..todayTotal],
+//                    todayTotal[0..500], updatedAt?; client-editable)
+//   - habitHistory: map (optional, <= 500 keys, client-editable)
+//   - updatedAt: timestamp | string(<=64) | int(>=0) (optional, client-editable)
 //   - plan, points, friends, friendRequests, email, emailVerified, pendingEmail,
 //     fullNameLower, isDeleted, deleted_at, role, isAdmin (server-only)
 //
@@ -92,6 +97,79 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
     }
 
+    // Derive plan strictly from existing server-owned document (never request.resource.data)
+    function isFreeUserPlan() {
+      let plan = resource.data.get('plan', 'free');
+      return !(plan is string) || plan == 'free' || plan == '';
+    }
+
+    // Enforce plan-based list limits on basic_habit_names (<= 5 free, <= 100 otherwise)
+    function isValidBasicHabitNames() {
+      let maxCount = isFreeUserPlan() ? 5 : 100;
+      return !request.resource.data.keys().hasAny(['basic_habit_names']) || (
+        request.resource.data.basic_habit_names is list &&
+        request.resource.data.basic_habit_names.size() <= maxCount
+      );
+    }
+
+    // Enforce plan-based list limits on habits (<= 5 free, <= 500 otherwise)
+    function isValidHabitsList() {
+      let maxCount = isFreeUserPlan() ? 5 : 500;
+      return !request.resource.data.keys().hasAny(['habits']) || (
+        request.resource.data.habits is list &&
+        request.resource.data.habits.size() <= maxCount
+      );
+    }
+
+    // Validate activity map schema and numeric integrity bounds
+    function isValidActivity(act) {
+      return act is map
+        && act.keys().hasOnly(['highestStreak', 'todayCompleted', 'todayTotal', 'updatedAt'])
+        && act.keys().hasAll(['highestStreak', 'todayCompleted', 'todayTotal'])
+        && act.highestStreak is int
+        && act.highestStreak >= 0
+        && act.highestStreak <= 3650
+        && act.todayTotal is int
+        && act.todayTotal >= 0
+        && act.todayTotal <= 500
+        && act.todayCompleted is int
+        && act.todayCompleted >= 0
+        && act.todayCompleted <= act.todayTotal
+        && (
+          !('updatedAt' in act) ||
+          (act.updatedAt is string && act.updatedAt.size() <= 64) ||
+          act.updatedAt is timestamp
+        );
+    }
+
+    // Enforce activity bounds when activity is written or modified
+    function isValidActivityUpdate() {
+      return !('activity' in request.resource.data.diff(resource.data).affectedKeys()) || (
+        request.resource.data.keys().hasAny(['activity']) &&
+        isValidActivity(request.resource.data.activity)
+      );
+    }
+
+    // Enforce habitHistory map type and size limit when updated
+    function isValidHabitHistoryUpdate() {
+      return !('habitHistory' in request.resource.data.diff(resource.data).affectedKeys()) || (
+        request.resource.data.keys().hasAny(['habitHistory']) &&
+        request.resource.data.habitHistory is map &&
+        request.resource.data.habitHistory.size() <= 500
+      );
+    }
+
+    // Enforce safe type and bounded size on updatedAt when updated
+    function isValidUpdatedAt() {
+      return !('updatedAt' in request.resource.data.diff(resource.data).affectedKeys()) || (
+        request.resource.data.keys().hasAny(['updatedAt']) && (
+          request.resource.data.updatedAt is timestamp ||
+          (request.resource.data.updatedAt is string && request.resource.data.updatedAt.size() <= 64) ||
+          (request.resource.data.updatedAt is int && request.resource.data.updatedAt >= 0)
+        )
+      );
+    }
+
     // Domain validator for client updates on /users/{userId}
     function isValidUserUpdate(userId) {
       return resource.data.keys().hasAny(['uid'])
@@ -102,6 +180,11 @@ service cloud.firestore {
         && isSafeString(request.resource.data.get('className', null), 30)
         && isSafeString(request.resource.data.get('photo', null), 120000)
         && isSafeString(request.resource.data.get('bloodGroup', null), 10)
+        && isValidBasicHabitNames()
+        && isValidHabitsList()
+        && isValidActivityUpdate()
+        && isValidHabitHistoryUpdate()
+        && isValidUpdatedAt()
         && onlyClientEditableKeys();
     }
 

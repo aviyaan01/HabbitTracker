@@ -1107,6 +1107,91 @@ const HabitEntrySchema = z.union([
   }).strict()
 ]);
 
+const MAX_STREAK_DAYS = 3650;
+const FREE_PLAN_DAILY_TOTAL_LIMIT = 50;
+const PRO_PLAN_DAILY_TOTAL_LIMIT = 500;
+
+function isValidCompletionDateKey(key) {
+  if (typeof key !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(key)) {
+    return false;
+  }
+  const parts = key.split('-').map(Number);
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  if (dt.getUTCFullYear() !== parts[0] || dt.getUTCMonth() !== parts[1] - 1 || dt.getUTCDate() !== parts[2]) {
+    return false;
+  }
+  // Allow up to +2 days ahead of UTC to accommodate UTC+14 timezones & minor clock skew, never 2099/+30d
+  const maxAllowedMs = Date.now() + 2 * 24 * 60 * 60 * 1000;
+  return dt.getTime() <= maxAllowedMs;
+}
+
+function validateAndNormalizeActivity(rawActivity, user) {
+  if (!rawActivity || typeof rawActivity !== 'object') {
+    return { ok: true, activity: null };
+  }
+  const parseStrictInt = (val) => {
+    if (val === undefined || val === null || val === '') return 0;
+    if (typeof val === 'number') {
+      return Number.isInteger(val) ? val : NaN;
+    }
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!/^-?\d+$/.test(trimmed)) return NaN;
+      const n = Number(trimmed);
+      return Number.isSafeInteger(n) ? n : NaN;
+    }
+    return NaN;
+  };
+
+  const highestStreak = parseStrictInt(rawActivity.highestStreak);
+  const todayCompleted = parseStrictInt(rawActivity.todayCompleted);
+  const todayTotal = parseStrictInt(rawActivity.todayTotal);
+  const maxTodayTotal = ((user && user.plan) || 'free') === 'free'
+    ? FREE_PLAN_DAILY_TOTAL_LIMIT
+    : PRO_PLAN_DAILY_TOTAL_LIMIT;
+
+  if (!Number.isInteger(highestStreak) || highestStreak < 0 || highestStreak > MAX_STREAK_DAYS) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        error: `highestStreak must be an integer between 0 and ${MAX_STREAK_DAYS}.`,
+        code: 'ACTIVITY_OUT_OF_RANGE'
+      }
+    };
+  }
+  if (!Number.isInteger(todayTotal) || todayTotal < 0 || todayTotal > maxTodayTotal) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        error: `todayTotal must be an integer between 0 and ${maxTodayTotal} for your plan.`,
+        code: 'ACTIVITY_OUT_OF_RANGE'
+      }
+    };
+  }
+  if (!Number.isInteger(todayCompleted) || todayCompleted < 0 || todayCompleted > todayTotal) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        error: 'todayCompleted must be an integer between 0 and todayTotal.',
+        code: 'ACTIVITY_OUT_OF_RANGE'
+      }
+    };
+  }
+
+  return {
+    ok: true,
+    activity: {
+      highestStreak,
+      todayCompleted,
+      todayTotal,
+      updatedAt: new Date().toISOString()
+    }
+  };
+}
+
 const ActivityInputSchema = z.object({
   highestStreak: z.number().or(z.string()).optional(),
   todayCompleted: z.number().or(z.string()).optional(),
@@ -1132,7 +1217,7 @@ const CompletionsDaySchema = z.record(
 ).refine((obj) => Object.keys(obj).length <= 500, 'Too many habit completion entries for a single day.');
 
 const CompletionsSchema = z.record(
-  z.string().max(64),
+  z.string().max(64).refine(isValidCompletionDateKey, 'Completion date keys must be valid YYYY-MM-DD dates not in the future.'),
   CompletionsDaySchema
 ).refine((obj) => Object.keys(obj).length <= 2000, 'Too many completion date entries in backup.');
 
@@ -2157,12 +2242,11 @@ app.post('/api/sync', requireAuth, validateBody(SyncInputSchema), async (req, re
   const syncUpdates = { basic_habit_names: habitNames };
 
   if (data.activity && typeof data.activity === 'object') {
-    syncUpdates.activity = {
-      highestStreak: Math.max(0, parseInt(data.activity.highestStreak, 10) || 0),
-      todayCompleted: Math.max(0, parseInt(data.activity.todayCompleted, 10) || 0),
-      todayTotal: Math.max(0, parseInt(data.activity.todayTotal, 10) || 0),
-      updatedAt: new Date().toISOString()
-    };
+    const actCheck = validateAndNormalizeActivity(data.activity, user);
+    if (!actCheck.ok) {
+      return res.status(actCheck.status).json(actCheck.body);
+    }
+    syncUpdates.activity = actCheck.activity;
   }
 
   await dbAdapter.saveUser(username, syncUpdates);
@@ -2227,12 +2311,11 @@ app.post('/api/backup', requireAuth, validateBody(BackupInputSchema), async (req
     // Note: cloudBackup is never attached directly to user document to prevent hitting Firestore's 1MB limit
     const backupUserUpdates = { basic_habit_names: habitNames };
     if (backupPayload.activity && typeof backupPayload.activity === 'object') {
-      backupUserUpdates.activity = {
-        highestStreak: Math.max(0, parseInt(backupPayload.activity.highestStreak, 10) || 0),
-        todayCompleted: Math.max(0, parseInt(backupPayload.activity.todayCompleted, 10) || 0),
-        todayTotal: Math.max(0, parseInt(backupPayload.activity.todayTotal, 10) || 0),
-        updatedAt: new Date().toISOString()
-      };
+      const actCheck = validateAndNormalizeActivity(backupPayload.activity, user);
+      if (!actCheck.ok) {
+        return res.status(actCheck.status).json(actCheck.body);
+      }
+      backupUserUpdates.activity = actCheck.activity;
     }
 
     await dbAdapter.saveUser(username, backupUserUpdates);
@@ -2451,7 +2534,7 @@ async function verifySyncIdentityProof(req, existingUser) {
 // Sync/Register an account that was previously created offline with strictly verified identity
 app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOfflineAccountSchema), async (req, res) => {
   try {
-    const { username, email, fullName, photo, password } = req.body || {};
+    const { username, email, fullName, photo, password, habits } = req.body || {};
     if (!username || typeof username !== 'string') {
       return res.status(400).json({ error: 'Username is required.' });
     }
@@ -2485,6 +2568,12 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
       return res.status(401).json({ error: proof.error || 'Authentication proof required.' });
     }
 
+    const offlineHabitNames = extractHabitNames(habits);
+    const offlinePlanCheck = checkHabitPlanLimit(existingUser || { plan: 'free' }, offlineHabitNames);
+    if (!offlinePlanCheck.allowed) {
+      return res.status(offlinePlanCheck.status).json(offlinePlanCheck.body);
+    }
+
     if (!existingUser) {
       // Create new account with verified identity
       const tokenEmailVerified = Boolean(proof.decoded && (proof.decoded.email_verified === true || proof.decoded.email_verified === 'true') && proof.decoded.email);
@@ -2499,7 +2588,7 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
         fullName: syncFullName,
         fullNameLower: (syncFullName || '').trim().toLowerCase(),
         photo: photo || (proof.decoded && proof.decoded.picture) || '',
-        basic_habit_names: [],
+        basic_habit_names: offlineHabitNames,
         plan: 'free',
         createdAt: new Date().toISOString(),
         firebaseUid: (proof.decoded && proof.decoded.uid) || null,
