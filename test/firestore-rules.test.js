@@ -764,5 +764,222 @@ describe('Firestore Security Rules Unit Tests', () => {
       })
     );
   });
+
+  // ----------------------------------------------------------------
+  // 19. Free vs Pro plan habit limits on basic_habit_names & habits
+  // ----------------------------------------------------------------
+  test('19. Plan-limit enforcement: free users capped at 5 habits in basic_habit_names & habits; pro users allowed 6+', async () => {
+    const freeUid = 'free_plan_uid';
+    const implicitFreeUid = 'implicit_free_uid';
+    const proUid = 'pro_plan_uid';
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await db.collection('users').doc('free_user').set({
+        uid: freeUid,
+        username: 'free_user',
+        fullName: 'Free User',
+        plan: 'free',
+        basic_habit_names: []
+      });
+      await db.collection('users').doc('implicit_free_user').set({
+        uid: implicitFreeUid,
+        username: 'implicit_free_user',
+        fullName: 'Implicit Free User'
+      });
+      await db.collection('users').doc('pro_user').set({
+        uid: proUid,
+        username: 'pro_user',
+        fullName: 'Pro User',
+        plan: 'pro',
+        basic_habit_names: []
+      });
+    });
+
+    const freeDb = testEnv.authenticatedContext(freeUid).firestore();
+    const implicitFreeDb = testEnv.authenticatedContext(implicitFreeUid).firestore();
+    const proDb = testEnv.authenticatedContext(proUid).firestore();
+
+    const fiveHabits = ['H1', 'H2', 'H3', 'H4', 'H5'];
+    const sixHabits = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6'];
+
+    // Free user: <= 5 habits succeeds for both basic_habit_names and habits
+    await assertSucceeds(
+      freeDb.collection('users').doc('free_user').update({ basic_habit_names: fiveHabits })
+    );
+    await assertSucceeds(
+      freeDb.collection('users').doc('free_user').update({ habits: fiveHabits })
+    );
+
+    // Free user: 6 habits in basic_habit_names or habits is DENIED
+    await assertFails(
+      freeDb.collection('users').doc('free_user').update({ basic_habit_names: sixHabits })
+    );
+    await assertFails(
+      freeDb.collection('users').doc('free_user').update({ habits: sixHabits })
+    );
+
+    // Free user cannot simultaneously spoof plan: 'pro' to bypass limit
+    await assertFails(
+      freeDb.collection('users').doc('free_user').update({ plan: 'pro', basic_habit_names: sixHabits })
+    );
+
+    // Doc with missing plan defaults to free (6 habits DENIED, 5 habits SUCCEEDS)
+    await assertFails(
+      implicitFreeDb.collection('users').doc('implicit_free_user').update({ basic_habit_names: sixHabits })
+    );
+    await assertSucceeds(
+      implicitFreeDb.collection('users').doc('implicit_free_user').update({ basic_habit_names: fiveHabits })
+    );
+
+    // Type-safety: non-list payloads for basic_habit_names / habits are DENIED
+    await assertFails(
+      proDb.collection('users').doc('pro_user').update({ basic_habit_names: 'not-a-list' })
+    );
+    await assertFails(
+      proDb.collection('users').doc('pro_user').update({ habits: { 0: 'H1' } })
+    );
+
+    // Pro user: 6 habits in basic_habit_names and habits SUCCEEDS
+    await assertSucceeds(
+      proDb.collection('users').doc('pro_user').update({ basic_habit_names: sixHabits })
+    );
+    await assertSucceeds(
+      proDb.collection('users').doc('pro_user').update({ habits: sixHabits })
+    );
+
+    // Pro user: > 100 basic_habit_names is DENIED (resource exhaustion cap)
+    const tooManyBasic = Array.from({ length: 101 }, (_, i) => `Habit_${i}`);
+    await assertFails(
+      proDb.collection('users').doc('pro_user').update({ basic_habit_names: tooManyBasic })
+    );
+  });
+
+  // ----------------------------------------------------------------
+  // 20. Activity integrity bounds enforcement
+  // ----------------------------------------------------------------
+  test('20. Activity integrity bounds reject forged streaks/completions and allow valid bounded updates', async () => {
+    const uid = 'activity_uid';
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('activity_user').set({
+        uid,
+        username: 'activity_user',
+        fullName: 'Activity User',
+        plan: 'free',
+        basic_habit_names: ['Read']
+      });
+    });
+
+    const userDb = testEnv.authenticatedContext(uid).firestore();
+    const docRef = userDb.collection('users').doc('activity_user');
+
+    // Unrelated update on a doc with no activity still succeeds
+    await assertSucceeds(docRef.update({ fullName: 'Activity User Updated' }));
+
+    // Forged huge highestStreak is DENIED
+    await assertFails(docRef.update({
+      activity: { highestStreak: 999999, todayCompleted: 1, todayTotal: 1 }
+    }));
+
+    // Negative highestStreak is DENIED
+    await assertFails(docRef.update({
+      activity: { highestStreak: -1, todayCompleted: 0, todayTotal: 1 }
+    }));
+
+    // todayCompleted > todayTotal is DENIED
+    await assertFails(docRef.update({
+      activity: { highestStreak: 2, todayCompleted: 10, todayTotal: 3 }
+    }));
+
+    // Negative todayCompleted / todayTotal / overflow todayTotal are DENIED
+    await assertFails(docRef.update({
+      activity: { highestStreak: 2, todayCompleted: -1, todayTotal: 3 }
+    }));
+    await assertFails(docRef.update({
+      activity: { highestStreak: 2, todayCompleted: 0, todayTotal: -1 }
+    }));
+    await assertFails(docRef.update({
+      activity: { highestStreak: 2, todayCompleted: 0, todayTotal: 501 }
+    }));
+
+    // Type juggling (float / string) and unknown keys / missing keys are DENIED
+    await assertFails(docRef.update({
+      activity: { highestStreak: 5.5, todayCompleted: 3, todayTotal: 5 }
+    }));
+    await assertFails(docRef.update({
+      activity: { highestStreak: '5', todayCompleted: 3, todayTotal: 5 }
+    }));
+    await assertFails(docRef.update({
+      activity: { highestStreak: 5, todayCompleted: 3, todayTotal: 5, spoofed: true }
+    }));
+    await assertFails(docRef.update({
+      activity: { highestStreak: 5 }
+    }));
+
+    // Legitimate bounded activity SUCCEEDS
+    await assertSucceeds(docRef.update({
+      activity: { highestStreak: 5, todayCompleted: 3, todayTotal: 5 }
+    }));
+
+    // Legitimate bounded activity with updatedAt timestamp string SUCCEEDS
+    await assertSucceeds(docRef.update({
+      activity: {
+        highestStreak: 5,
+        todayCompleted: 4,
+        todayTotal: 5,
+        updatedAt: new Date().toISOString()
+      }
+    }));
+
+    // Dot-notation forgery on nested activity field is DENIED
+    await assertFails(docRef.update({
+      'activity.highestStreak': 999999
+    }));
+  });
+
+  // ----------------------------------------------------------------
+  // 21. habitHistory & updatedAt bounds enforcement
+  // ----------------------------------------------------------------
+  test('21. habitHistory must be a map <= 500 keys and updatedAt must be bounded', async () => {
+    const uid = 'history_uid';
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc('history_user').set({
+        uid,
+        username: 'history_user',
+        fullName: 'History User',
+        plan: 'free'
+      });
+    });
+
+    const userDb = testEnv.authenticatedContext(uid).firestore();
+    const docRef = userDb.collection('users').doc('history_user');
+
+    // Valid habitHistory map + ISO updatedAt succeeds
+    await assertSucceeds(docRef.update({
+      habitHistory: {
+        habit_1: [{ date: '2026-12-18', status: true }]
+      },
+      updatedAt: new Date().toISOString()
+    }));
+
+    // Non-map habitHistory is DENIED
+    await assertFails(docRef.update({
+      habitHistory: ['invalid']
+    }));
+
+    // Oversized habitHistory (> 500 entries) is DENIED
+    const oversizedHistory = {};
+    for (let i = 0; i < 501; i++) {
+      oversizedHistory[`h_${i}`] = [];
+    }
+    await assertFails(docRef.update({
+      habitHistory: oversizedHistory
+    }));
+
+    // Oversized updatedAt DoS payload is DENIED
+    await assertFails(docRef.update({
+      updatedAt: 'x'.repeat(200)
+    }));
+  });
 });
 

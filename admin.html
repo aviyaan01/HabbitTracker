@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
   <title>Admin Dashboard - Habit Tracker</title>
   <link rel="stylesheet" href="css/admin.css">
 </head>
@@ -21,6 +22,7 @@
       <div id="loginError" class="error hidden"></div>
       <form id="loginForm">
         <input type="password" id="adminPassword" placeholder="Enter Admin Password" required>
+        <input type="text" id="adminTotp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="2FA Code (if ADMIN_TOTP_SECRET enabled)" aria-label="Admin 2FA TOTP Code">
         <button type="submit" style="width: 100%;">Login</button>
       </form>
     </div>

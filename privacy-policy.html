@@ -231,7 +231,7 @@
     <ul>
       <li><strong>Local Storage:</strong> Your habit data is primarily stored locally on your device using browser localStorage and IndexedDB.</li>
       <li><strong>Cloud Backup:</strong> When you initiate a cloud backup, your data is encrypted in transit via HTTPS and stored securely on our server linked to your account.</li>
-      <li><strong>Password Security:</strong> Passwords are hashed using a secure one-way algorithm (SHA-256 with salt) — we cannot retrieve your plain-text password.</li>
+      <li><strong>Password Security:</strong> Passwords are hashed using bcrypt (adaptive cost factor 12 with a unique per-password cryptographic salt) — we cannot retrieve your plain-text password.</li>
       <li><strong>Session Tokens:</strong> Authentication uses cryptographically random session tokens that expire after 24 hours.</li>
     </ul>
   </div>
@@ -246,6 +246,7 @@
     <p>We do not sell, trade, or rent your personal information. Your data is shared only in these limited cases:</p>
     <ul>
       <li><strong>Friends Feature:</strong> Only your username, avatar initial, and (optionally) today's completion count are visible to confirmed friends — not to the general public.</li>
+      <li><strong>AI Coach (Google Gemini API):</strong> When you ask the AI Coach for advice, only sanitized habit names (capped in count/length) and your question are sent over HTTPS to the Google Gemini API; we automatically redact email addresses, phone numbers, and API/session secrets before any outbound request. Passwords, chat threads, and payment details are never shared with AI models.</li>
       <li><strong>Legal Requirements:</strong> We may disclose your information if required to do so by law or in response to valid legal process.</li>
     </ul>
   </div>

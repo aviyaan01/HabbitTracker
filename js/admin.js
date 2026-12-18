@@ -19,13 +19,15 @@ const loginSection = document.getElementById('loginSection');
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const password = document.getElementById('adminPassword').value;
+      const totpInput = document.getElementById('adminTotp');
+      const totpCode = totpInput ? totpInput.value.trim() : '';
       loginError.classList.add('hidden');
 
       try {
         const res = await fetch(`${apiBase}/api/admin/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password })
+          body: JSON.stringify(totpCode ? { password, totpCode } : { password })
         });
         
         const data = await res.json();
@@ -45,11 +47,20 @@ const loginSection = document.getElementById('loginSection');
     });
 
     logoutBtn.addEventListener('click', () => {
+      const activeToken = localStorage.getItem('admin_token');
+      if (activeToken) {
+        fetch(`${apiBase}/api/admin/logout`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${activeToken}` }
+        }).catch(() => {});
+      }
       localStorage.removeItem('admin_token');
       dashboardSection.classList.add('hidden');
       logoutBtn.classList.add('hidden');
       loginSection.classList.remove('hidden');
       document.getElementById('adminPassword').value = '';
+      const totpInput = document.getElementById('adminTotp');
+      if (totpInput) totpInput.value = '';
     });
 
     function showDashboard() {

@@ -9,7 +9,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test test/security.test.js test/app-flow.test.js test/client-logic.test.js",
+    "test": "node scripts/run-all-tests.js",
+    "test:core": "node --test test/security.test.js test/app-flow.test.js test/client-logic.test.js",
+    "test:adversarial": "node scripts/run-adversarial-tests.js",
     "test:security": "node --test test/security.test.js",
     "test:flow": "node --test test/app-flow.test.js",
     "test:rules": "node scripts/test-firestore-rules.js",

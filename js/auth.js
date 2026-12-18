@@ -5,6 +5,9 @@ function getApiBase() {
     if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
       return window.location.origin || 'https://habbittracker-2.onrender.com';
     }
+    if (window.location.origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(window.location.origin)) {
+      return window.location.origin;
+    }
     return 'http://localhost:3000';
   }
   const API_BASE = getApiBase();

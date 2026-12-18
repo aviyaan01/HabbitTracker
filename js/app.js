@@ -85,28 +85,27 @@
         async function firestoreSyncUserData() {
           if (!dbFirestore || !currentUser) return;
           try {
-            const bestStreak = typeof getBestStreak === 'function' ? getBestStreak() : 0;
+            const bestStreakRaw = typeof getBestStreak === 'function' ? getBestStreak() : 0;
+            const bestStreak = Math.min(3650, Math.max(0, parseInt(bestStreakRaw, 10) || 0));
             const todayStr = fmtDate(new Date());
-            const todayDone = habits.filter(h => isScheduledFor(h, todayStr) && isDone(todayStr, h.id)).length;
-            const todayTotal = habits.filter(h => isScheduledFor(h, todayStr)).length;
+            const todayTotalRaw = habits.filter(h => isScheduledFor(h, todayStr)).length;
+            const todayTotal = Math.min((currentPlan === 'pro' ? 500 : 50), Math.max(0, parseInt(todayTotalRaw, 10) || 0));
+            const todayDoneRaw = habits.filter(h => isScheduledFor(h, todayStr) && isDone(todayStr, h.id)).length;
+            const todayDone = Math.min(todayTotal, Math.max(0, parseInt(todayDoneRaw, 10) || 0));
+            const cappedHabits = (currentPlan === 'pro' ? habits : habits.slice(0, 5)).map(h => h.name);
 
-            const authUser = (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth().currentUser : null;
             const userDoc = {
-              uid: authUser ? authUser.uid : null,
-              username: currentUser,
               fullName: userProfile.fullName || currentUser,
               className: userProfile.className || '',
-              email: userProfile.email || null,
               photo: userProfile.photo || '',
               bloodGroup: userProfile.bloodGroup || '',
-              plan: currentPlan || 'free',
               activity: {
                 highestStreak: bestStreak,
                 todayCompleted: todayDone,
                 todayTotal: todayTotal,
                 updatedAt: new Date().toISOString()
               },
-              basic_habit_names: habits.map(h => h.name),
+              basic_habit_names: cappedHabits,
               updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             };
 
@@ -174,7 +173,10 @@
           if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
             return window.location.origin || 'https://habbittracker-2.onrender.com';
           }
-          // Priority 5: Local development fallback
+          // Priority 5: Local dev HTTP server -> honor exact loopback origin (supports ephemeral test ports and 127.0.0.1)
+          if (window.location.origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(window.location.origin)) {
+            return window.location.origin;
+          }
           return 'http://localhost:3000';
         }
         const API_BASE = getApiBase();
@@ -2937,7 +2939,7 @@
           const habit = habits.find(h => h.id === habitId);
           if (!habit) return { done: 0, total: 0, pct: 0, entries: [] };
 
-          if (!habitHistory[habitId]) habitHistory[habitId] = [];
+          if (!Array.isArray(habitHistory[habitId])) habitHistory[habitId] = [];
           let hist = habitHistory[habitId];
 
           // 1. Auto-sync completions from completions[ds][habitId] so past completions are never lost
@@ -3092,31 +3094,67 @@
             const reader = new FileReader();
             reader.onload = ev => {
               try {
+                const stripUnsafeKeys = (obj) => {
+                  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+                  const out = {};
+                  for (const k of Object.keys(obj)) {
+                    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+                    out[k] = obj[k];
+                  }
+                  return out;
+                };
+                const stripControlText = (val, maxLen = 100) => String(val || '')
+                  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
+                  .slice(0, maxLen);
+
                 const data = JSON.parse(ev.target.result);
-                // Sanitize and validate restored habits to guarantee clean IDs (preventing template XSS)
-                habits = data.habits.filter(h => h && typeof h === 'object').map(h => {
+                if (!data || typeof data !== 'object' || !Array.isArray(data.habits)) {
+                  throw new Error('Backup JSON must include a valid habits array.');
+                }
+                // Sanitize and construct clean habit objects (no raw object spread or unsafe IDs)
+                habits = data.habits.slice(0, 500).filter(h => h && typeof h === 'object').map(h => {
                   const safeId = (typeof h.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(h.id))
                     ? h.id
                     : 'h_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+                  const cleanDays = Array.isArray(h.days)
+                    ? h.days.filter(d => typeof d === 'string').map(d => stripControlText(d, 16)).slice(0, 14)
+                    : null;
+                  const cleanTime = (typeof h.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(h.reminderTime))
+                    ? h.reminderTime
+                    : null;
                   return {
-                    ...h,
                     id: safeId,
-                    name: typeof h.name === 'string' ? h.name.slice(0, 100) : 'Untitled Habit'
+                    name: typeof h.name === 'string' ? (stripControlText(h.name, 100) || 'Untitled Habit') : 'Untitled Habit',
+                    reminderTime: cleanTime,
+                    days: cleanDays && cleanDays.length ? cleanDays : null
                   };
                 });
-                if (data.completions && typeof data.completions === 'object' && !Array.isArray(data.completions)) completions = data.completions;
+                if (data.completions && typeof data.completions === 'object' && !Array.isArray(data.completions)) {
+                  const cleanComp = {};
+                  for (const ds of Object.keys(stripUnsafeKeys(data.completions))) {
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) {
+                      const dayMap = stripUnsafeKeys(data.completions[ds]);
+                      cleanComp[ds] = {};
+                      for (const hid of Object.keys(dayMap)) {
+                        cleanComp[ds][hid] = Boolean(dayMap[hid]);
+                      }
+                    }
+                  }
+                  completions = cleanComp;
+                }
                 if (data.dailyTasks && typeof data.dailyTasks === 'object' && !Array.isArray(data.dailyTasks)) {
                   const sanitizedDailyTasks = {};
-                  Object.keys(data.dailyTasks).forEach(dateKey => {
+                  Object.keys(stripUnsafeKeys(data.dailyTasks)).forEach(dateKey => {
                     const list = data.dailyTasks[dateKey];
-                    if (typeof dateKey === 'string' && Array.isArray(list)) {
+                    if (typeof dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && Array.isArray(list)) {
                       sanitizedDailyTasks[dateKey] = list
+                        .slice(0, 100)
                         .filter(t => t && typeof t === 'object')
                         .map(t => ({
                           id: (typeof t.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(t.id))
                             ? t.id
                             : 't_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
-                          name: typeof t.name === 'string' ? t.name.slice(0, 200) : 'Untitled Task',
+                          name: typeof t.name === 'string' ? stripControlText(t.name, 200) : 'Untitled Task',
                           done: Boolean(t.done)
                         }));
                     }
@@ -3125,8 +3163,26 @@
                 } else {
                   dailyTasks = {};
                 }
-                if (data.weeklyMeta && typeof data.weeklyMeta === 'object' && !Array.isArray(data.weeklyMeta)) weeklyMeta = data.weeklyMeta;
-                if (data.habitHistory && typeof data.habitHistory === 'object' && !Array.isArray(data.habitHistory)) habitHistory = data.habitHistory;
+                if (data.weeklyMeta && typeof data.weeklyMeta === 'object' && !Array.isArray(data.weeklyMeta)) {
+                  weeklyMeta = stripUnsafeKeys(data.weeklyMeta);
+                }
+                if (data.habitHistory && typeof data.habitHistory === 'object' && !Array.isArray(data.habitHistory)) {
+                  const cleanHist = {};
+                  for (const hid of Object.keys(stripUnsafeKeys(data.habitHistory))) {
+                    if (/^[a-zA-Z0-9_-]{1,64}$/.test(hid) && Array.isArray(data.habitHistory[hid])) {
+                      cleanHist[hid] = data.habitHistory[hid]
+                        .slice(0, 400)
+                        .filter(e => e && typeof e === 'object')
+                        .map(e => ({
+                          date: typeof e.date === 'string' ? stripControlText(e.date, 32) : '',
+                          time: typeof e.time === 'string' ? stripControlText(e.time, 64) : '',
+                          realTimeStr: typeof e.realTimeStr === 'string' ? stripControlText(e.realTimeStr, 32) : '',
+                          status: e.status === 'completed' ? 'completed' : 'missed'
+                        }));
+                    }
+                  }
+                  habitHistory = cleanHist;
+                }
                 if (Array.isArray(data.activeChallenges)) activeChallenges = data.activeChallenges;
 
                 saveDailySnapshot();
@@ -3565,9 +3621,9 @@
             if (editing) {
               return `<div class="habit-row" style="flex-direction:column;align-items:stretch;" role="listitem">
         <div style="display:flex;gap:8px;">
-          <input id="edit-input-${h.id}" value="${esc(h.name)}" aria-label="Edit habit name"
+          <input id="edit-input-${esc(h.id)}" value="${esc(h.name)}" aria-label="Edit habit name"
             style="flex:1;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:var(--sans);background:rgba(15,23,42,0.5);color:var(--ink);" />
-          <input type="time" id="edit-time-${h.id}" class="time-input" value="${h.reminderTime || ''}" aria-label="Reminder time" title="Reminder time"/>
+          <input type="time" id="edit-time-${esc(h.id)}" class="time-input" value="${esc(h.reminderTime || '')}" aria-label="Reminder time" title="Reminder time"/>
           <button class="icon-btn" data-action="save-habit-edit" data-habit-id="${esc(h.id)}" aria-label="Save" title="Save">${checkIcon()}</button>
           <button class="icon-btn" data-action="cancel-habit-edit" aria-label="Cancel" title="Cancel">✕</button>
         </div>
@@ -3580,13 +3636,13 @@
             else if (status === 'upcoming') stateBadge = `<span class="missed-badge" style="color:var(--muted);" aria-label="Not time yet">Upcoming</span>`;
             else if (status === 'missed') stateBadge = `<span class="missed-badge" aria-label="Time passed">Missed</span>`;
 
-            const daysLabel = (h.days && h.days.length) ? `<span class="days-badge">📅 ${h.days.join(',')}</span>` : '';
+            const daysLabel = (h.days && h.days.length) ? `<span class="days-badge">📅 ${h.days.map(esc).join(',')}</span>` : '';
             const streak = getStreak(h, dateStr);
             const streakBadge = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak} days" aria-label="${streak} day streak">🔥 ${streak}</span>` : '';
 
             const alarmBadge = h.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}" title="Alarm set for ${esc(formatLogTime(h.reminderTime))}. Click to edit">⏰ ${esc(formatLogTime(h.reminderTime))}</span>` : '';
             const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" style="${h.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}"
-        aria-label="${esc(h.name)} Alarm ${h.reminderTime ? '(' + formatLogTime(h.reminderTime) + ')' : ''}" title="${h.reminderTime ? 'Alarm set for ' + formatLogTime(h.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
+        aria-label="${esc(h.name)} Alarm ${h.reminderTime ? '(' + esc(formatLogTime(h.reminderTime)) + ')' : ''}" title="${h.reminderTime ? 'Alarm set for ' + esc(formatLogTime(h.reminderTime)) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             let checkboxEl;
             if (status === 'missed') {
@@ -3639,8 +3695,8 @@
             const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}" title="Alarm set for ${esc(formatLogTime(t.reminderTime))}. Click to edit">⏰ ${esc(formatLogTime(t.reminderTime))}</span>` : '';
             const taskAlarmBtn = `<button class="icon-btn ${t.reminderTime ? 'alarm-active' : ''}" style="${t.reminderTime ? 'color:var(--ember);' : ''}"
               data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}"
-              aria-label="${esc(t.name)} Alarm ${t.reminderTime ? '(' + formatLogTime(t.reminderTime) + ')' : ''}"
-              title="${t.reminderTime ? 'Alarm set for ' + formatLogTime(t.reminderTime) : 'Set Alarm'}">${bellIcon()}</button>`;
+              aria-label="${esc(t.name)} Alarm ${t.reminderTime ? '(' + esc(formatLogTime(t.reminderTime)) + ')' : ''}"
+              title="${t.reminderTime ? 'Alarm set for ' + esc(formatLogTime(t.reminderTime)) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             return `<div class="habit-row" role="listitem">
       <div class="chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
@@ -4619,6 +4675,10 @@
         function handleProfilePhotoSelect(event) {
           const file = event.target.files && event.target.files[0];
           if (!file) return;
+          if (!/^image\/(?:png|jpeg|jpg|webp)$/i.test(file.type || '')) {
+            showToast('⚠️ Only PNG, JPEG, or WebP images are supported for avatars.');
+            return;
+          }
           if (file.size > 12 * 1024 * 1024) {
             showToast('⚠️ Image size exceeds 12MB. Please choose a smaller photo.');
             return;
@@ -4640,13 +4700,11 @@
                 tempAvatarPhoto = canvas.toDataURL('image/jpeg', 0.86);
                 updateAvatarPreviewDisplay(tempAvatarPhoto);
               } catch (err) {
-                tempAvatarPhoto = e.target.result;
-                updateAvatarPreviewDisplay(tempAvatarPhoto);
+                showToast('⚠️ Could not process image safely. Please try a different photo.');
               }
             };
             img.onerror = function () {
-              tempAvatarPhoto = e.target.result;
-              updateAvatarPreviewDisplay(tempAvatarPhoto);
+              showToast('⚠️ Invalid or unsupported image file. Please choose a PNG, JPEG, or WebP photo.');
             };
             img.src = e.target.result;
           };
@@ -7316,7 +7374,7 @@
             <span style="font-size:11px;background:rgba(34,197,94,0.14);color:#22c55e;padding:2px 8px;border-radius:12px;font-weight:700;">🟢 Online Connected</span>
           </div>
           <div style="font-size:12px;color:var(--muted);margin-top:2px;">
-            Connected to <code>${API_BASE}</code>. Search friends, sync streaks, and collaborate anywhere.
+            Connected to <code>${esc(API_BASE)}</code>. Search friends, sync streaks, and collaborate anywhere.
           </div>
         </div>
       </div>
@@ -7700,7 +7758,7 @@
             return `<div class="rank-row" style="padding:11px 13px;border-radius:var(--radius-xl);background:rgba(251,243,234,0.025);border:1px solid var(--line);transition:all .15s ease;">
       <div style="flex:1;min-width:0;">
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-          <span style="font-size:13px;font-weight:700;color:var(--ink);font-family:var(--sans);">${e.date}</span>
+          <span style="font-size:13px;font-weight:700;color:var(--ink);font-family:var(--sans);">${esc(e.date)}</span>
           ${dateBadge}
         </div>
         <div style="font-size:11.5px;font-family:var(--mono);margin-top:3px;color:${ok ? 'var(--accent)' : 'var(--danger)'};font-weight:600;display:flex;align-items:center;gap:4px;">
@@ -7709,7 +7767,7 @@
       </div>
       <div style="text-align:right;">
         <div style="font-family:var(--mono);font-size:11.5px;font-weight:700;color:${ok ? 'var(--ink)' : 'var(--muted)'};background:rgba(251,243,234,0.05);padding:3px 9px;border-radius:6px;border:1px solid var(--line);letter-spacing:0.02em;">
-          ${ts}
+          ${esc(ts)}
         </div>
       </div>
     </div>`;

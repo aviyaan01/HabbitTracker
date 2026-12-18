@@ -13,12 +13,15 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-// Ensure test environment variables are set before importing app
+// Ensure test environment variables and an isolated DB_PATH are set before importing app
+const securityTestTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ht-sec-test-'));
 process.env.NODE_ENV = 'test';
 process.env.DB_STORAGE_MODE = 'local';
+process.env.DB_PATH = path.join(securityTestTmpDir, 'db.json');
 process.env.ADMIN_PASSWORD = 'TestAdminPassword123!Secure';
 process.env.SESSION_SECRET = 'TestSessionSecret1234567890!Secure';
 process.env.PAYMENT_WEBHOOK_SECRET = 'TestPaymentWebhookSecret1234567890!';
@@ -34,6 +37,8 @@ describe('Habit Tracker Security Audit Test Suite', () => {
   before(async () => {
     await new Promise((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
+        server.keepAliveTimeout = 60000;
+        server.headersTimeout = 65000;
         const port = server.address().port;
         baseUrl = `http://127.0.0.1:${port}`;
         resolve();
@@ -43,8 +48,13 @@ describe('Habit Tracker Security Audit Test Suite', () => {
 
   after(async () => {
     if (server) {
+      if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }
+    try {
+      fs.rmSync(securityTestTmpDir, { recursive: true, force: true });
+    } catch (_) {}
   });
 
   // =================================================================
@@ -341,15 +351,18 @@ describe('Habit Tracker Security Audit Test Suite', () => {
       try {
         process.env.NODE_ENV = 'production';
         process.env.ADMIN_PASSWORD = 'secret123'; // Known default
-        process.env.SESSION_SECRET = 'short'; // < 16 chars
+        process.env.SESSION_SECRET = 'short'; // < 32 chars
         delete process.env.PAYMENT_WEBHOOK_SECRET; // missing
+        delete process.env.STRIPE_WEBHOOK_SECRET;
+        delete process.env.MESSAGE_EVIDENCE_KEY; // missing
 
         const errors = app.validateSecretsConfig({ exitOnError: false });
         assert.ok(Array.isArray(errors), 'Should return error list');
-        assert.strictEqual(errors.length, 3, 'Must flag all 3 invalid secrets');
+        assert.strictEqual(errors.length, 4, 'Must flag all 4 invalid/missing production secrets');
         assert.match(errors[0], /insecure default value/i);
-        assert.match(errors[1], /at least 16 characters long/i);
-        assert.match(errors[2], /is missing/i);
+        assert.match(errors[1], /at least 32 characters long/i);
+        assert.match(errors[2], /PAYMENT_WEBHOOK_SECRET is missing/i);
+        assert.match(errors[3], /MESSAGE_EVIDENCE_KEY is missing/i);
       } finally {
         process.env = origEnv;
       }
@@ -363,6 +376,7 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         process.env.ADMIN_PASSWORD = 'ProductionAdminPassword123!';
         process.env.SESSION_SECRET = 'ProductionSessionSecret123456789!';
         process.env.PAYMENT_WEBHOOK_SECRET = 'ProductionWebhookSecret123456789!';
+        process.env.MESSAGE_EVIDENCE_KEY = 'ProductionEvidenceKey12345678901!';
         delete process.env.GOOGLE_CLIENT_ID;
         delete process.env.GOOGLE_ANDROID_CLIENT_ID;
         assert.deepStrictEqual(app.validateSecretsConfig({ exitOnError: false }), []);
@@ -862,8 +876,9 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         process.env.NODE_ENV = 'production';
         process.env.DB_STORAGE_MODE = 'firestore';
         process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
-        process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
-        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+        process.env.SESSION_SECRET = 'ValidSessionSecret1234567890123456!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret1234567890123456!';
+        process.env.MESSAGE_EVIDENCE_KEY = 'ValidEvidenceSecret123456789012345!';
         delete process.env.GOOGLE_CLIENT_ID;
         delete process.env.GOOGLE_ANDROID_CLIENT_ID;
         delete process.env.FIREBASE_PROJECT_ID;
@@ -2686,8 +2701,9 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         process.env.NODE_ENV = 'test';
         process.env.RENDER = 'true';
         process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
-        process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
-        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+        process.env.SESSION_SECRET = 'ValidSessionSecret1234567890123456!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret1234567890123456!';
+        process.env.MESSAGE_EVIDENCE_KEY = 'ValidEvidenceSecret123456789012345!';
 
         const errors = app.validateSecretsConfig({ exitOnError: false });
         assert.ok(errors.some(e => /NODE_ENV=test.*forbidden/i.test(e)), 'Must flag NODE_ENV=test with RENDER=true');
@@ -2705,8 +2721,9 @@ describe('Habit Tracker Security Audit Test Suite', () => {
         delete process.env.GOOGLE_CLIENT_ID;
         delete process.env.GOOGLE_ANDROID_CLIENT_ID;
         process.env.ADMIN_PASSWORD = 'ValidAdminPassword123!';
-        process.env.SESSION_SECRET = 'ValidSessionSecret123456789!';
-        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret123456789!';
+        process.env.SESSION_SECRET = 'ValidSessionSecret1234567890123456!';
+        process.env.PAYMENT_WEBHOOK_SECRET = 'ValidWebhookSecret1234567890123456!';
+        process.env.MESSAGE_EVIDENCE_KEY = 'ValidEvidenceSecret123456789012345!';
 
         const errors = app.validateSecretsConfig({ exitOnError: false });
         assert.ok(errors.some(e => e.includes('GOOGLE_CLIENT_ID')), 'Must require GOOGLE_CLIENT_ID when Google Auth is enabled in production');

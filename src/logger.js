@@ -18,7 +18,12 @@ const SENSITIVE_KEY_PATTERNS = [
   'cookie',
   'credential',
   'privatekey',
-  'session'
+  'session',
+  'email',
+  'phone',
+  'apikey',
+  'signature',
+  'mnemonic'
 ];
 
 /**
@@ -29,10 +34,16 @@ function sanitizeMeta(val, depth = 0) {
   if (val === null || val === undefined) return val;
 
   if (typeof val === 'string') {
-    // Redact Bearer tokens and bcrypt hashes in string messages/values
+    // Strip ANSI escape sequences and C0/C1 control characters (prevent CRLF log forging / terminal injection)
+    // and redact Bearer tokens, bcrypt hashes, inline emails, and API/session key prefixes
     return val
-      .replace(/Bearer\s+[A-Za-z0-9-_.]+/gi, 'Bearer [REDACTED]')
-      .replace(/\$2[ab]\$\d+\$[./A-Za-z0-9]{53}/g, '[REDACTED_HASH]');
+      .replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><~]/g, '')
+      .replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{4,})?\b/g, '[REDACTED_JWT]')
+      .replace(/\$2[aby]\$\d+\$[./A-Za-z0-9]{53}/g, '[REDACTED_HASH]')
+      .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]')
+      .replace(/\b(?:AIza[0-9A-Za-z_-]{10,}|GOCSPX-[0-9A-Za-z_-]{8,}|ht_[0-9A-Za-z_-]{8,}|sk_(?:live|test)_[0-9A-Za-z]{8,})/g, '[REDACTED_KEY]');
   }
 
   if (typeof val !== 'object') return val;
@@ -143,9 +154,10 @@ const logger = {
  */
 function requestIdMiddleware(req, res, next) {
   const incomingId = req.headers['x-request-id'];
-  const requestId = (typeof incomingId === 'string' && incomingId.trim())
-    ? incomingId.trim().slice(0, 64)
-    : crypto.randomUUID();
+  const sanitizedIncoming = (typeof incomingId === 'string')
+    ? incomingId.replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 64)
+    : '';
+  const requestId = sanitizedIncoming || crypto.randomUUID();
 
   req.id = requestId;
   res.setHeader('X-Request-Id', requestId);
