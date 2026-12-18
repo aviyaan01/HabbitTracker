@@ -16,7 +16,7 @@ Status legend:
 | V4 | Coupon/promo abuse (unlimited/race redemptions) | High | FIXED | `test/adversarial/step4-payments.test.js` (transactional `_coupons` + 20x concurrency race + global/per-user limits + `docs/security/payments.md`) | Step 4 |
 | V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | FIXED | `test/adversarial/step3-mass-assignment.test.js` (`.strict()` on all Zod schemas, removed `.passthrough()`/`z.any()`, centralized `PROTECTED_USER_FIELDS`) | Step 3 |
 | V6 | OTP / password brute force (missing rate limit / lockout) | High | FIXED | `test/adversarial/step5-auth.test.js` (persistent per-account lockout added to `/api/auth/login`, `/api/user/restore`, `/api/auth/sync-offline-account`) | Step 5 |
-| V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
+| V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | FIXED | Separated `systemInstruction`, `sanitizeAiModelOutput` (canary/secret/script leak fallback), outbound PII redaction & `AI_ENABLED` kill switch (`step9-ai.test.js`) | Step 9 |
 | V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | FIXED | `test/adversarial/step7-xss-csp.test.js` (real headless Chrome DOM+CSP verification across all tabs/chat/history, `esc()` on `renderHistory`/`renderDaily`/`renderAccountPage`, safe `importData()` sanitizer) | Step 7 |
 | V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | FIXED | `src/media-guard.js` (PNG/JPEG/WebP magic-byte + <=2048x2048 dim + polyglot checks), `docs/security/uploads-design.md`, `test/adversarial/step8-uploads.test.js` | Step 8 |
 | V10 | Exposed `/.env`, `/.git/*`, DB/rules files, hardcoded/weak secrets, history leaks | Critical | FIXED | `test/adversarial/step1-secrets.test.js` (66 paths + startup >=32 char secrets + evidence key + canary log test) | Step 1 |
@@ -44,7 +44,7 @@ Status legend:
 | A2-17 | Admin account lockout, TOTP 2FA option & admin audit logging | High | Step 2 | FIXED | Persistent `__admin__` lockout, `_admin_audit` log, opt-in RFC 6238 `ADMIN_TOTP_SECRET` in `server.js` + `step2-authz.test.js` | Step 2 |
 | A2-18 | Over-exposed API fields & stranger PII leaks (`uid`, `email`, `bloodGroup`) | High | Step 12 | OPEN | — | — |
 | A2-19 | Minors' data privacy (school `className` field, privacy defaults, COPPA/GDPR-K) | Medium | Step 12 | OPEN | — | — |
-| A2-20 | AI data sharing disclosure & PII exclusion in prompts | Medium | Step 9/12 | OPEN | — | — |
+| A2-20 | AI data sharing disclosure & PII exclusion in prompts | Medium | Step 9/12 | PARTIAL | Outbound email/phone/token redaction + `AI_ENABLED` kill switch live (`step9-ai.test.js`); `privacy-policy.html` AI disclosure pending Step 12 | Step 9 |
 | A2-21 | Denial-of-wallet (AI caps, SSE connection caps, Firestore scans, GCP budget alerts) | High | Step 10 | OPEN | — | — |
 | A2-22 | Fake-account spam & missing registration/APP-Check/CAPTCHA guidance | Medium | Step 10 | OPEN | — | — |
 | A2-23 | Secrets in git history & missing CI secret scanning | High | Step 1 | FIXED | 729-commit scan (`docs/security/secret-rotation.md`), `scripts/scan-secrets.js`, `.husky/pre-commit`, CI `secret-scan` job | Step 1 |
