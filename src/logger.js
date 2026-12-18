@@ -29,8 +29,11 @@ function sanitizeMeta(val, depth = 0) {
   if (val === null || val === undefined) return val;
 
   if (typeof val === 'string') {
-    // Redact Bearer tokens and bcrypt hashes in string messages/values
+    // Strip ANSI escape sequences and C0/C1 control characters (prevent CRLF log forging / terminal injection)
+    // and redact Bearer tokens and bcrypt hashes
     return val
+      .replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><~]/g, '')
+      .replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')
       .replace(/Bearer\s+[A-Za-z0-9-_.]+/gi, 'Bearer [REDACTED]')
       .replace(/\$2[ab]\$\d+\$[./A-Za-z0-9]{53}/g, '[REDACTED_HASH]');
   }
@@ -143,9 +146,10 @@ const logger = {
  */
 function requestIdMiddleware(req, res, next) {
   const incomingId = req.headers['x-request-id'];
-  const requestId = (typeof incomingId === 'string' && incomingId.trim())
-    ? incomingId.trim().slice(0, 64)
-    : crypto.randomUUID();
+  const sanitizedIncoming = (typeof incomingId === 'string')
+    ? incomingId.replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 64)
+    : '';
+  const requestId = sanitizedIncoming || crypto.randomUUID();
 
   req.id = requestId;
   res.setHeader('X-Request-Id', requestId);

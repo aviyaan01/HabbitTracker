@@ -20,7 +20,7 @@ Status legend:
 | V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | OPEN | — | — |
 | V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | OPEN | — | — |
 | V10 | Exposed `/.env`, `/.git/*`, DB/rules files, hardcoded/weak secrets, history leaks | Critical | FIXED | `test/adversarial/step1-secrets.test.js` (66 paths + startup >=32 char secrets + evidence key + canary log test) | Step 1 |
-| V11 | SQL/NoSQL injection & exposed DB consoles (`/adminer`, `/console`, operator injection) | High | OPEN | — | — |
+| V11 | SQL/NoSQL injection & exposed DB consoles (`/adminer`, `/console`, operator injection) | High | FIXED | `test/adversarial/step6-injection.test.js` + `docs/security/sql-rules.md` (query operator/HPP array guard + uniform 404 console paths) | Step 6 |
 
 ## Part A.2: Additional Security & Privacy Risks
 | ID | Risk | Severity | Step | Status | Proof | Commit |
@@ -33,11 +33,11 @@ Status legend:
 | A2-06 | Username / friend / message race conditions & TOCTOU | High | Step 11 | OPEN | — | — |
 | A2-07 | Webhook replay, currency/amount mismatch & missing refund handling | Critical | Step 4 | FIXED | `test/adversarial/step4-payments.test.js` (atomic `claimWebhookEvent`, order/currency/amount binding, `charge.refunded`/`dispute` revocation) | Step 4 |
 | A2-08 | Path traversal (`%2e%2e`, double encoding, null byte, backslash) | High | Step 1/6 | FIXED | Early URL decode/dotfile/backslash/null-byte guard + `test/adversarial/step1-secrets.test.js` (uniform 404) | Step 1 |
-| A2-09 | Command injection / `eval` / `Function` usage | High | Step 6 | OPEN | — | — |
-| A2-10 | SSRF & unsafe external avatar/URL fetching | Medium | Step 6/8 | OPEN | — | — |
-| A2-11 | Open redirect on login/query params | Medium | Step 6 | OPEN | — | — |
-| A2-12 | Log injection & PII/token leakage in logs | Medium | Step 6/12 | OPEN | — | — |
-| A2-13 | ReDoS & huge/deep JSON / HPP parameter pollution | Medium | Step 6/10 | OPEN | — | — |
+| A2-09 | Command injection / `eval` / `Function` usage | High | Step 6 | VERIFIED-EXISTING | Zero `eval`/`Function`/`child_process`/`vm` sinks in runtime code (`test/adversarial/step6-injection.test.js`) | Step 6 |
+| A2-10 | SSRF & unsafe external avatar/URL fetching | Medium | Step 6/8 | FIXED | `src/net-guard.js` blocks loopback/RFC1918/metadata/numeric-IP/internal hosts in `SafePhotoSchema` + `step6-injection.test.js` | Step 6 |
+| A2-11 | Open redirect on login/query params | Medium | Step 6 | FIXED | No dynamic Location redirects + `sanitizeInternalRedirect` helper verified in `test/adversarial/step6-injection.test.js` | Step 6 |
+| A2-12 | Log injection & PII/token leakage in logs | Medium | Step 6/12 | FIXED | `src/logger.js` strips CRLF/C0-C1/ANSI escapes & sanitizes `X-Request-Id` header (`step6-injection.test.js`) | Step 6 |
+| A2-13 | ReDoS & huge/deep JSON / HPP parameter pollution | Medium | Step 6/10 | FIXED | Max JSON nesting depth <=10 (`JSON_TOO_DEEP`), HPP array/object query guard & ReDoS <50ms check (`step6-injection.test.js`) | Step 6 |
 | A2-14 | Weak passwords, common-password list, inconsistent trimming & timing side-channels | High | Step 5 | FIXED | `src/common-passwords.js` (breached password list, username==password check, 72-byte UTF-8 bcrypt limit), timing parity verified | Step 5 |
 | A2-15 | Username/email/password-reset enumeration | Medium | Step 5 | FIXED | `test/adversarial/step5-auth.test.js` (`login` + `restore` uniform 401 & dummy bcrypt parity, `/api/friends/:username` uniform 403) | Step 5 |
 | A2-16 | Session fixation & tokens surviving password change / logout | High | Step 5 | FIXED | Added `POST /api/auth/logout-all`, session rotation & revocation on password change/restore/delete verified in `step5-auth.test.js` | Step 5 |

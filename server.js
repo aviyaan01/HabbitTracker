@@ -397,21 +397,42 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-// Deep Prototype Pollution Guard: Reject any own key named __proto__, constructor, or prototype in parsed body/query/params
+// Deep Prototype Pollution, JSON Depth & Query-Operator Guard:
+// 1. Rejects any own key named __proto__, constructor, or prototype in parsed body/query/params
+// 2. Enforces max JSON nesting depth (<= 10 levels)
+// 3. Rejects nested object/array query parameter pollution & Mongo-style operator queries ($ne, $gt, etc.)
 const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const RAW_PROTO_QUERY_RE = /(?:^|[?&])(?:__proto__|constructor|prototype)(?:=|\[|%5b)/i;
-function containsForbiddenProtoKey(node, depth = 0) {
-  if (!node || typeof node !== 'object' || depth > 25) return false;
+const MAX_JSON_DEPTH = 10;
+
+function inspectObjectSafety(node, depth = 0) {
+  if (!node || typeof node !== 'object') return { ok: true };
+  if (depth > MAX_JSON_DEPTH) {
+    return { ok: false, code: 'JSON_TOO_DEEP', error: `JSON nesting exceeds maximum allowed depth (${MAX_JSON_DEPTH}).` };
+  }
   if (Array.isArray(node)) {
     for (let i = 0; i < node.length; i++) {
-      if (containsForbiddenProtoKey(node[i], depth + 1)) return true;
+      const child = inspectObjectSafety(node[i], depth + 1);
+      if (!child.ok) return child;
     }
-    return false;
+    return { ok: true };
   }
   const ownKeys = Object.getOwnPropertyNames(node);
   for (const key of ownKeys) {
-    if (FORBIDDEN_PROTO_KEYS.has(key)) return true;
-    if (containsForbiddenProtoKey(node[key], depth + 1)) return true;
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      return { ok: false, code: 'FORBIDDEN_KEY', error: 'Forbidden property key in payload.' };
+    }
+    const child = inspectObjectSafety(node[key], depth + 1);
+    if (!child.ok) return child;
+  }
+  return { ok: true };
+}
+
+function hasUnsafeQueryOperators(queryObj) {
+  if (!queryObj || typeof queryObj !== 'object') return false;
+  for (const [k, v] of Object.entries(queryObj)) {
+    if (FORBIDDEN_PROTO_KEYS.has(k) || k.startsWith('$')) return true;
+    if (typeof v !== 'string') return true;
   }
   return false;
 }
@@ -419,11 +440,17 @@ function containsForbiddenProtoKey(node, depth = 0) {
 app.use((req, res, next) => {
   if (
     RAW_PROTO_QUERY_RE.test(String(req.originalUrl || req.url || '')) ||
-    containsForbiddenProtoKey(req.body) ||
-    containsForbiddenProtoKey(req.query) ||
-    containsForbiddenProtoKey(req.params)
+    hasUnsafeQueryOperators(req.query)
   ) {
-    return res.status(400).json({ error: 'Forbidden property key in payload.', code: 'FORBIDDEN_KEY' });
+    return res.status(400).json({ error: 'Forbidden or malformed query parameter.', code: 'FORBIDDEN_KEY' });
+  }
+  const bodyCheck = inspectObjectSafety(req.body, 0);
+  if (!bodyCheck.ok) {
+    return res.status(400).json({ error: bodyCheck.error, code: bodyCheck.code });
+  }
+  const paramCheck = inspectObjectSafety(req.params, 0);
+  if (!paramCheck.ok) {
+    return res.status(400).json({ error: paramCheck.error, code: paramCheck.code });
   }
   return next();
 });
@@ -967,11 +994,16 @@ const LoginInputSchema = z.object({
   password: z.string().min(1, 'Password is required').max(128)
 }).strict();
 
+const { isSafeExternalHttpsUrl } = require('./src/net-guard');
+
 const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
   if (!val) return true;
-  return /^https:\/\/[^\s"'<>\\]+$/i.test(val) || /^data:image\/(?:jpe?g|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(val);
+  if (/^https:\/\//i.test(val)) {
+    return isSafeExternalHttpsUrl(val);
+  }
+  return /^data:image\/(?:jpe?g|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(val);
 }, {
-  message: 'Photo must be an HTTPS URL or a base64 image data URI (jpeg, jpg, png, webp, gif) up to 120KB.'
+  message: 'Photo must be a public HTTPS URL (no private/loopback hosts) or a base64 image data URI up to 120KB.'
 }).optional().nullable();
 
 const RestoreInputSchema = z.object({
