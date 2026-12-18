@@ -1986,88 +1986,7 @@
             });
             if (alive) requestAnimationFrame(update);
             else ctx.clearRect(0, 0, canvas.width, canvas.height);
-          
-        // Right-click & long-press (touch) message action menu listeners
-        document.addEventListener("contextmenu", (e) => {
-          const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
-          if (!row) return;
-          const mid = row.getAttribute("data-msg-id");
-          const msg = activeChatMessages.find(m => m && m.id === mid);
-          if (!msg || msg.deletedForEveryone) return;
-          e.preventDefault();
-          openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
-        });
-
-        let msgLongPressTimer = null;
-        let msgLongPressStart = null;
-        let isPointerDownOnMsgAction = false;
-        let pointerDownClearTimer = null;
-        let deferredChatRenderNeeded = false;
-
-        function clearMsgLongPress() {
-          if (msgLongPressTimer) {
-            clearTimeout(msgLongPressTimer);
-            msgLongPressTimer = null;
-          }
-          msgLongPressStart = null;
-        }
-
-        document.addEventListener("pointerdown", (e) => {
-          const moreBtn = e.target && e.target.closest ? e.target.closest(".chat-msg-more-btn") : null;
-          if (!moreBtn) return;
-          isPointerDownOnMsgAction = true;
-          if (pointerDownClearTimer) clearTimeout(pointerDownClearTimer);
-          pointerDownClearTimer = setTimeout(() => {
-            isPointerDownOnMsgAction = false;
-            pointerDownClearTimer = null;
-            if (deferredChatRenderNeeded && activeChatFriend) {
-              deferredChatRenderNeeded = false;
-              renderDirectMessages(activeChatMessages);
-            }
-          }, 450);
-        }, true);
-
-        const finishMsgPointer = () => {
-          if (!isPointerDownOnMsgAction) return;
-          setTimeout(() => {
-            isPointerDownOnMsgAction = false;
-            if (pointerDownClearTimer) { clearTimeout(pointerDownClearTimer); pointerDownClearTimer = null; }
-            if (deferredChatRenderNeeded && activeChatFriend) {
-              deferredChatRenderNeeded = false;
-              renderDirectMessages(activeChatMessages);
-            }
-          }, 80);
-        };
-        document.addEventListener("pointerup", finishMsgPointer, true);
-        document.addEventListener("pointercancel", finishMsgPointer, true);
-
-        document.addEventListener("touchstart", (e) => {
-          if (e.target && e.target.closest && e.target.closest(".chat-msg-more-btn, .chat-reaction-chip, button, a, input")) {
-            clearMsgLongPress();
-            return;
-          }
-          const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
-          if (!row) return;
-          const t = e.touches && e.touches[0];
-          msgLongPressStart = t ? { x: t.clientX, y: t.clientY } : null;
-          const mid = row.getAttribute("data-msg-id");
-          clearMsgLongPress();
-          msgLongPressTimer = setTimeout(() => {
-            msgLongPressTimer = null;
-            msgLongPressStart = null;
-            openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
-          }, 500);
-        }, { passive: true });
-        document.addEventListener("touchend", clearMsgLongPress, { passive: true });
-        document.addEventListener("touchcancel", clearMsgLongPress, { passive: true });
-        document.addEventListener("touchmove", (e) => {
-          if (!msgLongPressTimer) return;
-          const t = e.touches && e.touches[0];
-          if (!t || !msgLongPressStart || Math.hypot(t.clientX - msgLongPressStart.x, t.clientY - msgLongPressStart.y) > 8) {
-            clearMsgLongPress();
-          }
-        }, { passive: true });
-})();
+          })();
         }
 
         function habitWeekPercent(habitId, dates) {
@@ -4907,6 +4826,87 @@
 
         let activeChatFriend = null;
         let lastRenderedChatKey = '';
+        let directChatInterval = null;
+        let msgLongPressTimer = null;
+        let msgLongPressStart = null;
+        let isPointerDownOnMsgAction = false;
+        let pointerDownClearTimer = null;
+        let deferredChatRenderNeeded = false;
+
+        function clearMsgLongPress() {
+          if (msgLongPressTimer) {
+            clearTimeout(msgLongPressTimer);
+            msgLongPressTimer = null;
+          }
+          msgLongPressStart = null;
+        }
+
+        // Right-click, pointerdown guard, & long-press (touch) message action menu listeners
+        document.addEventListener("contextmenu", (e) => {
+          const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
+          if (!row) return;
+          const mid = row.getAttribute("data-msg-id");
+          const msg = activeChatMessages.find(m => m && m.id === mid);
+          if (!msg || msg.deletedForEveryone) return;
+          e.preventDefault();
+          openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
+        });
+
+        document.addEventListener("pointerdown", (e) => {
+          const moreBtn = e.target && e.target.closest ? e.target.closest(".chat-msg-more-btn") : null;
+          if (!moreBtn) return;
+          isPointerDownOnMsgAction = true;
+          if (pointerDownClearTimer) clearTimeout(pointerDownClearTimer);
+          pointerDownClearTimer = setTimeout(() => {
+            isPointerDownOnMsgAction = false;
+            pointerDownClearTimer = null;
+            if (deferredChatRenderNeeded && activeChatFriend) {
+              deferredChatRenderNeeded = false;
+              renderDirectMessages(activeChatMessages);
+            }
+          }, 450);
+        }, true);
+
+        const finishMsgPointer = () => {
+          if (!isPointerDownOnMsgAction) return;
+          setTimeout(() => {
+            isPointerDownOnMsgAction = false;
+            if (pointerDownClearTimer) { clearTimeout(pointerDownClearTimer); pointerDownClearTimer = null; }
+            if (deferredChatRenderNeeded && activeChatFriend) {
+              deferredChatRenderNeeded = false;
+              renderDirectMessages(activeChatMessages);
+            }
+          }, 80);
+        };
+        document.addEventListener("pointerup", finishMsgPointer, true);
+        document.addEventListener("pointercancel", finishMsgPointer, true);
+
+        document.addEventListener("touchstart", (e) => {
+          if (e.target && e.target.closest && e.target.closest(".chat-msg-more-btn, .chat-reaction-chip, button, a, input")) {
+            clearMsgLongPress();
+            return;
+          }
+          const row = e.target && e.target.closest ? e.target.closest(".chat-msg-row[data-msg-id]") : null;
+          if (!row) return;
+          const t = e.touches && e.touches[0];
+          msgLongPressStart = t ? { x: t.clientX, y: t.clientY } : null;
+          const mid = row.getAttribute("data-msg-id");
+          clearMsgLongPress();
+          msgLongPressTimer = setTimeout(() => {
+            msgLongPressTimer = null;
+            msgLongPressStart = null;
+            openMessageActionMenu(mid, row.querySelector(".chat-msg-more-btn") || row);
+          }, 500);
+        }, { passive: true });
+        document.addEventListener("touchend", clearMsgLongPress, { passive: true });
+        document.addEventListener("touchcancel", clearMsgLongPress, { passive: true });
+        document.addEventListener("touchmove", (e) => {
+          if (!msgLongPressTimer) return;
+          const t = e.touches && e.touches[0];
+          if (!t || !msgLongPressStart || Math.hypot(t.clientX - msgLongPressStart.x, t.clientY - msgLongPressStart.y) > 8) {
+            clearMsgLongPress();
+          }
+        }, { passive: true });
 
         function updateFriendsBadge() {
           const count = Array.isArray(cachedFriendRequests) ? cachedFriendRequests.length : 0;
@@ -5189,7 +5189,20 @@
           closeMessageActionMenu(false, { skipHistoryPop: true });
           closeUnsendConfirmModal(false, { skipHistoryPop: true });
           closeMessageInfoModal(false, { skipHistoryPop: true });
-          popSheetHistoryIfOnTop('chat');
+          if (popStateClosingDepth > 0) {
+            // If Back popped a _menuSlot entry onto the underlying 'chat' entry, pop the underlying 'chat' entry too so stack stays 1:1
+            if (typeof history !== 'undefined' && history.state && history.state.sheet === 'chat' && history.back) {
+              pendingPopSuppressCount++;
+              try {
+                history.back();
+                setTimeout(() => { if (pendingPopSuppressCount > 0) pendingPopSuppressCount--; }, 150);
+              } catch (_) {
+                if (pendingPopSuppressCount > 0) pendingPopSuppressCount--;
+              }
+            }
+          } else {
+            popSheetHistoryIfOnTop('chat');
+          }
           activeChatFriend = null;
           lastRenderedChatKey = "";
         }
@@ -5725,7 +5738,8 @@
           return { mode: "popover", left, top, maxHeight: maxAvailH, caretSide, caretLeft, outOfView: false };
         }
 
-        function positionMessageActionMenu(msgId, openerEl) {
+        function positionMessageActionMenu(msgId, openerEl, opts = {}) {
+          const checkOutOfView = opts.checkOutOfView !== false;
           const menu = document.getElementById("msg-action-menu");
           const card = document.getElementById("msg-action-popover-card");
           const body = document.getElementById("msg-action-menu-body");
@@ -5759,7 +5773,7 @@
             menu.classList.remove("popover-mode");
             card.classList.add("mode-sheet");
             if (caret) caret.style.display = "none";
-            if (anchorRect && threadRect && (anchorRect.bottom <= threadRect.top + 2 || anchorRect.top >= threadRect.bottom - 2)) {
+            if (checkOutOfView && anchorRect && threadRect && (anchorRect.bottom <= threadRect.top + 2 || anchorRect.top >= threadRect.bottom - 2)) {
               return false;
             }
             const sheetMaxH = Math.max(180, Math.round(containerRect.height * 0.72));
@@ -5779,9 +5793,9 @@
             isMe,
             viewportWidth: vw,
             isNarrow: false,
-            threadRect
+            threadRect: checkOutOfView ? threadRect : null
           });
-          if (pos.outOfView) return false;
+          if (checkOutOfView && pos.outOfView) return false;
 
           card.style.left = `${pos.left}px`;
           card.style.top = `${pos.top}px`;
@@ -5834,7 +5848,7 @@
           menu.classList.add("open");
           menu.style.display = "block";
           menu.setAttribute("aria-hidden", "false");
-          positionMessageActionMenu(msgId, openerEl);
+          positionMessageActionMenu(msgId, openerEl, { checkOutOfView: false });
 
           detachMsgPopoverListeners();
           activeMsgPopoverRepositionFn = () => {
@@ -5848,8 +5862,15 @@
           window.addEventListener("resize", activeMsgPopoverRepositionFn, { passive: true });
           if (window.visualViewport) window.visualViewport.addEventListener("resize", activeMsgPopoverRepositionFn, { passive: true });
 
-          if (typeof history !== "undefined" && history.pushState && (!history.state || history.state.sheet !== "msg-menu")) {
-            try { history.pushState({ tab: activeTab, sheet: "msg-menu" }, "", window.location.href); } catch (_) {}
+          if (typeof history !== "undefined") {
+            try {
+              const nextState = { tab: activeTab, sheet: "msg-menu", _menuSlot: true };
+              if (history.state && history.state._menuSlot && history.replaceState) {
+                history.replaceState(nextState, "", window.location.href);
+              } else if (history.pushState && (!history.state || history.state.sheet !== "msg-menu")) {
+                history.pushState(nextState, "", window.location.href);
+              }
+            } catch (_) {}
           }
           const firstItem = body.querySelector("button:not([disabled])") || document.getElementById("msg-action-menu-close-btn");
           if (firstItem) firstItem.focus();
@@ -5863,8 +5884,10 @@
           menu.classList.remove("open", "sheet-mode", "popover-mode");
           menu.style.display = "none";
           menu.setAttribute("aria-hidden", "true");
-          if (wasOpen && !opts.skipHistoryPop && !opts.keepHistoryForSubSheet) {
-            popSheetHistoryIfOnTop("msg-menu");
+          if (wasOpen && !opts.skipHistoryPop && !opts.keepHistoryForSubSheet && popStateClosingDepth === 0) {
+            if (typeof history !== "undefined" && history.state && history.state.sheet === "msg-menu" && history.replaceState) {
+              try { history.replaceState({ tab: activeTab, sheet: "chat", _menuSlot: true }, "", window.location.href); } catch (_) {}
+            }
           }
           if (lastMsgMenuOpener && lastMsgMenuOpener.setAttribute) lastMsgMenuOpener.setAttribute("aria-expanded", "false");
           if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") {
@@ -5881,10 +5904,11 @@
           modal.setAttribute("aria-hidden", "false");
           if (typeof history !== "undefined") {
             try {
-              if (history.state && history.state.sheet === "msg-menu" && history.replaceState) {
-                history.replaceState({ tab: activeTab, sheet: "msg-unsend" }, "", window.location.href);
+              const nextState = { tab: activeTab, sheet: "msg-unsend", _menuSlot: true };
+              if (history.state && (history.state.sheet === "msg-menu" || history.state._menuSlot) && history.replaceState) {
+                history.replaceState(nextState, "", window.location.href);
               } else if (history.pushState && (!history.state || history.state.sheet !== "msg-unsend")) {
-                history.pushState({ tab: activeTab, sheet: "msg-unsend" }, "", window.location.href);
+                history.pushState(nextState, "", window.location.href);
               }
             } catch (_) {}
           }
@@ -5900,7 +5924,11 @@
           modal.classList.remove("open");
           modal.style.display = "none";
           modal.setAttribute("aria-hidden", "true");
-          if (wasOpen && !opts.skipHistoryPop) popSheetHistoryIfOnTop("msg-unsend");
+          if (wasOpen && !opts.skipHistoryPop && popStateClosingDepth === 0) {
+            if (typeof history !== "undefined" && history.state && history.state.sheet === "msg-unsend" && history.replaceState) {
+              try { history.replaceState({ tab: activeTab, sheet: "chat", _menuSlot: true }, "", window.location.href); } catch (_) {}
+            }
+          }
           if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") lastMsgMenuOpener.focus();
         }
 
@@ -5921,10 +5949,11 @@
           modal.setAttribute("aria-hidden", "false");
           if (typeof history !== "undefined") {
             try {
-              if (history.state && history.state.sheet === "msg-menu" && history.replaceState) {
-                history.replaceState({ tab: activeTab, sheet: "msg-info" }, "", window.location.href);
+              const nextState = { tab: activeTab, sheet: "msg-info", _menuSlot: true };
+              if (history.state && (history.state.sheet === "msg-menu" || history.state._menuSlot) && history.replaceState) {
+                history.replaceState(nextState, "", window.location.href);
               } else if (history.pushState && (!history.state || history.state.sheet !== "msg-info")) {
-                history.pushState({ tab: activeTab, sheet: "msg-info" }, "", window.location.href);
+                history.pushState(nextState, "", window.location.href);
               }
             } catch (_) {}
           }
@@ -5939,7 +5968,11 @@
           modal.classList.remove("open");
           modal.style.display = "none";
           modal.setAttribute("aria-hidden", "true");
-          if (wasOpen && !opts.skipHistoryPop) popSheetHistoryIfOnTop("msg-info");
+          if (wasOpen && !opts.skipHistoryPop && popStateClosingDepth === 0) {
+            if (typeof history !== "undefined" && history.state && history.state.sheet === "msg-info" && history.replaceState) {
+              try { history.replaceState({ tab: activeTab, sheet: "chat", _menuSlot: true }, "", window.location.href); } catch (_) {}
+            }
+          }
           if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") lastMsgMenuOpener.focus();
         }
 
@@ -6203,7 +6236,9 @@
           }).join("");
 
           if (isMenuOpen) {
+            container.style.scrollBehavior = "auto";
             container.scrollTop = prevScrollTop;
+            container.style.scrollBehavior = "";
             const targetMsg = activeMsgMenuTargetId ? (messages || []).find(m => m && m.id === activeMsgMenuTargetId) : null;
             if (!targetMsg || targetMsg.deletedForEveryone) {
               closeMessageActionMenu(false);
@@ -6214,7 +6249,7 @@
               if (freshBtn) {
                 lastMsgMenuOpener = freshBtn;
                 if (freshBtn.setAttribute) freshBtn.setAttribute("aria-expanded", "true");
-                if (!positionMessageActionMenu(targetMsg.id, freshBtn)) closeMessageActionMenu(false);
+                positionMessageActionMenu(targetMsg.id, freshBtn, { checkOutOfView: false });
               } else {
                 closeMessageActionMenu(false);
               }
@@ -8721,6 +8756,7 @@
             }
           } else {
             window.addEventListener("load", () => {
+              const hadController = Boolean(navigator.serviceWorker.controller);
               navigator.serviceWorker.register("sw.js")
               .then(reg => {
                 reg.addEventListener('updatefound', () => {
@@ -8735,7 +8771,7 @@
               .catch(e => console.warn("SW register failed", e));
             let refreshing = false;
             navigator.serviceWorker.addEventListener('controllerchange', () => {
-              if (!refreshing) { refreshing = true; setTimeout(() => location.reload(), 500); }
+              if (hadController && !refreshing) { refreshing = true; setTimeout(() => location.reload(), 500); }
             });
           });
           }

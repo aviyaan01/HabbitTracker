@@ -843,4 +843,60 @@ this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsMo
     const chatCloseIdx = appSource.indexOf("closeDirectChatModal()", popIdx);
     assert.ok(menuCloseIdx > popIdx && menuCloseIdx < chatCloseIdx, "Android Back must close message action menu before closing chat modal");
   });
+
+  test('Message actions popover positioning, narrow sheet mode, DOM containment, and re-render safety', () => {
+    const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+    const htmlSource = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+
+    // Structural check: #msg-action-menu, #msg-unsend-confirm-modal, #msg-info-modal reside inside #direct-chat-modal
+    const chatStart = htmlSource.indexOf('id="direct-chat-modal"');
+    const alarmStart = htmlSource.indexOf('id="active-ringing-alarm-banner"');
+    const chatMarkup = htmlSource.slice(chatStart, alarmStart);
+    assert.ok(chatMarkup.includes('id="msg-action-menu"'), '#msg-action-menu must be nested inside #direct-chat-modal');
+    assert.ok(chatMarkup.includes('class="msg-popover-layer"'), '#msg-action-menu must use .msg-popover-layer rather than top-level .modal-overlay');
+    assert.ok(chatMarkup.includes('id="msg-unsend-confirm-modal"'), 'unsend confirmation must be nested inside #direct-chat-modal');
+    assert.ok(chatMarkup.includes('id="msg-info-modal"'), 'message info layer must be nested inside #direct-chat-modal');
+
+    // Extract computeMessagePopoverPosition pure helper
+    const posFnSrc = extractFunctionSource(appSource, 'function computeMessagePopoverPosition(');
+    const posCtx = {};
+    vm.runInNewContext(`${posFnSrc}\nthis.computeMessagePopoverPosition = computeMessagePopoverPosition;`, posCtx);
+
+    const containerRect = { left: 100, top: 60, right: 620, bottom: 700, width: 520, height: 640 };
+    const threadRect = { left: 100, top: 130, right: 620, bottom: 560, width: 520, height: 430 };
+    const menuSize = { width: 308, height: 280 };
+
+    // 1. Own (right-aligned) bubble with room below opens below & left-aligned from trigger
+    const ownAnchor = { left: 560, top: 200, right: 604, bottom: 244, width: 44, height: 44 };
+    const posOwn = posCtx.computeMessagePopoverPosition(ownAnchor, containerRect, menuSize, { isMe: true, viewportWidth: 1280, threadRect });
+    assert.strictEqual(posOwn.mode, 'popover');
+    assert.strictEqual(posOwn.outOfView, false);
+    assert.strictEqual(posOwn.caretSide, 'top');
+    assert.ok(posOwn.left >= 8 && posOwn.left + 308 <= containerRect.width - 8, 'own popover must stay inside dialog horizontally');
+    assert.ok(posOwn.top >= 244 - 60, 'own popover opens below anchor when space below suffices');
+
+    // 2. Received (left-aligned) bubble near bottom flips above trigger (caretSide: bottom)
+    const lowAnchor = { left: 120, top: 500, right: 164, bottom: 544, width: 44, height: 44 };
+    const posFlip = posCtx.computeMessagePopoverPosition(lowAnchor, containerRect, menuSize, { isMe: false, viewportWidth: 1280, threadRect });
+    assert.strictEqual(posFlip.mode, 'popover');
+    assert.strictEqual(posFlip.caretSide, 'bottom', 'popover near bottom of dialog must flip above anchor');
+    assert.ok(posFlip.top < (lowAnchor.top - containerRect.top), 'flipped popover top must be above anchor');
+    assert.ok(posFlip.left >= 8, 'left-clamped with 8px margin');
+
+    // 3. Anchor scrolled outside visible thread bounds reports outOfView: true
+    const offscreenAnchor = { left: 120, top: 70, right: 164, bottom: 114, width: 44, height: 44 };
+    const posOut = posCtx.computeMessagePopoverPosition(offscreenAnchor, containerRect, menuSize, { isMe: false, viewportWidth: 1280, threadRect });
+    assert.strictEqual(posOut.outOfView, true);
+
+    // 4. Narrow screen (<=480px) chooses compact bottom sheet mode inside dialog
+    const posNarrow = posCtx.computeMessagePopoverPosition(ownAnchor, { left: 0, top: 40, width: 360, height: 580 }, menuSize, { isMe: true, viewportWidth: 360 });
+    assert.strictEqual(posNarrow.mode, 'sheet');
+    assert.strictEqual(posNarrow.caretSide, 'none');
+
+    // Static checks for pointerdown defer & re-render anchor preservation & compact edit mode banner
+    assert.ok(appSource.includes('isPointerDownOnMsgAction'), 'must guard renderDirectMessages while pointerdown->click is in progress');
+    assert.ok(appSource.includes('popSheetHistoryIfOnTop'), 'must balance history state when menu closes without popstate');
+    assert.ok(appSource.includes('footer.classList.toggle("is-editing", Boolean(chatEditTarget))'), 'must toggle compact edit mode class on chat footer');
+    assert.ok(appSource.includes('Editing: ${preview}'), 'edit mode banner must show compact original message preview');
+  });
 });
