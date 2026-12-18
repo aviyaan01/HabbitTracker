@@ -2428,7 +2428,9 @@ async function handleUserSearch(req, res) {
       }
 
       const rawUid = u.uid || null;
-      const uid = (rawUid && String(rawUid).toLowerCase() !== targetKey && String(rawUid) !== 'null' && String(rawUid) !== 'undefined') ? String(rawUid) : null;
+      const safeUid = (rawUid && String(rawUid).toLowerCase() !== targetKey && String(rawUid) !== 'null' && String(rawUid) !== 'undefined') ? String(rawUid) : null;
+      // Never disclose a user's Firebase Auth UID to strangers or pending requests; only confirmed friends receive uid
+      const uid = status === 'friends' ? safeUid : null;
 
       return {
         username: u.username,

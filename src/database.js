@@ -1114,6 +1114,7 @@ class DatabaseAdapter {
         batch.delete(this.firestore.collection('_private').doc(expiredKey));
         batch.delete(this.firestore.collection('backups').doc(expiredKey));
         batch.delete(this.firestore.collection('userData').doc(expiredKey));
+        batch.delete(this.firestore.collection('_login_attempts').doc(expiredKey));
         await batch.commit();
 
         // 3. Delete any remaining sessions
@@ -1178,12 +1179,13 @@ class DatabaseAdapter {
         }
       }
 
-      // Delete sessions
+      // Delete sessions and login throttle records
       for (const [tok, sess] of this.memoryCache.sessions.entries()) {
         if (sess.username && sess.username.toLowerCase() === key) {
           this.memoryCache.sessions.delete(tok);
         }
       }
+      this.memoryCache.loginAttempts.delete(key);
 
       purgedUsers.push(key);
     }
@@ -1541,7 +1543,7 @@ class DatabaseAdapter {
           username: fObj.username || fName,
           fullName: fObj.fullName || fObj.username || fName,
           photo: fObj.photo || '',
-          uid: extractSafeFirebaseUid(fObj, fName)
+          uid: null
         });
       }
     }
@@ -1568,7 +1570,7 @@ class DatabaseAdapter {
               username: targetUser.username || targetUname,
               fullName: targetUser.fullName || targetUser.username || targetUname,
               photo: targetUser.photo || '',
-              uid: extractSafeFirebaseUid(targetUser, targetUname)
+              uid: null
             });
           }
         }
@@ -1586,7 +1588,7 @@ class DatabaseAdapter {
           username: uObj.username || uname,
           fullName: uObj.fullName || uObj.username || uname,
           photo: uObj.photo || '',
-          uid: extractSafeFirebaseUid(uObj, uname)
+          uid: null
         });
       }
     }

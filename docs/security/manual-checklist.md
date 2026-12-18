@@ -18,6 +18,7 @@ Because startup secret enforcement was hardened (`V10`):
 - [ ] *(Opt-in, ask before enabling)* `ADMIN_TOTP_SECRET`: RFC 6238 TOTP 2FA for `/api/admin/login` is built & tested (disabled by default so existing admin login keeps working). To turn it on, generate a Base32 secret, enroll it in an authenticator app, and set `ADMIN_TOTP_SECRET` in Render.
 - [ ] *(Decision needed from owner)* `MIN_PASSWORD_LENGTH` is currently `6` (`src/common-passwords.js` now rejects common/breached passwords and >72 UTF-8 byte inputs). Confirm if we should raise `MIN_PASSWORD_LENGTH` from `6` to `8`.
 - [ ] *(Decision needed from owner)* **Anti-Bot Registration / Firebase App Check & CAPTCHA**: `/api/auth/register` enforces `authRateLimiter` (10/min/IP) and supports `REGISTRATION_ENABLED=false` emergency circuit breaker, plus per-account lockout and AI caps. Adding Cloudflare Turnstile / hCaptcha / Firebase App Check requires external console keys & client SDK approval (zero-dependency rule). Confirm whether to enable Firebase App Check and/or CAPTCHA on web signup.
+- [ ] *(Decision needed from owner)* **Minors / COPPA & `className` Field (`docs/security/minors.md`)**: `className` is hidden from strangers, search, and leaderboards. Confirm whether to add a 13+ / guardian-consent checkbox on registration or rename `className` to "Group / Track (Optional)".
 
 ## 2. Google Cloud Billing & Quota Alerts
 
