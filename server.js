@@ -350,6 +350,7 @@ app.use(helmet({
       formAction: ["'self'"],                   // Blocks injected <form action="https://evil"> exfiltration
       frameAncestors: ["'none'"],               // Strict CSP anti-clickjacking across all pages
       objectSrc: ["'none'"],
+      reportUri: ["/api/csp-report"],           // Browser CSP violation telemetry endpoint
       upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
     }
   },
@@ -456,10 +457,54 @@ app.options('*', cors(corsOptions));
 // Capture raw body buffer for cryptographic webhook signature verification
 app.use(express.json({
   limit: '2mb',
+  type: ['application/json', 'application/csp-report', 'application/*+json'],
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }
 }));
+
+// Emergency Operational Kill Switches (Incident Containment)
+function isEnvDisabled(name) {
+  return String(process.env[name] || 'true').toLowerCase() === 'false';
+}
+
+function isReadOnlyModeActive() {
+  return String(process.env.READ_ONLY_MODE || 'false').toLowerCase() === 'true';
+}
+
+app.use('/api', (req, res, next) => {
+  if (isReadOnlyModeActive() && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const p = req.path || '';
+    const allowedInReadOnly = p === '/csp-report' || p === '/auth/logout' || p.startsWith('/admin/');
+    if (!allowedInReadOnly) {
+      return res.status(503).json({
+        error: 'Service is temporarily in read-only maintenance mode. Please try again shortly.',
+        code: 'READ_ONLY_MODE'
+      });
+    }
+  }
+  return next();
+});
+
+app.use('/api/messages', (req, res, next) => {
+  if (isEnvDisabled('MESSAGING_ENABLED') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return res.status(503).json({
+      error: 'Direct messaging mutations are temporarily paused.',
+      code: 'MESSAGING_DISABLED'
+    });
+  }
+  return next();
+});
+
+app.use(['/api/payments/create-order', '/api/payments/redeem-coupon', '/api/upgrade'], (req, res, next) => {
+  if (isEnvDisabled('PAYMENTS_ENABLED') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return res.status(503).json({
+      error: 'Checkout and plan upgrades are temporarily paused.',
+      code: 'PAYMENTS_DISABLED'
+    });
+  }
+  return next();
+});
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // Deep Prototype Pollution, JSON Depth & Query-Operator Guard:
@@ -4321,6 +4366,89 @@ app.get("/api/admin/messages/:id/evidence", requireAdmin, async (req, res) => {
     logger.error("Admin evidence read error", { error: err.message });
     res.status(500).json({ error: "Failed to read evidence." });
   }
+});
+
+const recentCspReports = [];
+const MAX_CSP_REPORTS_BUFFER = 100;
+const cspReportRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 30,
+  message: 'Too many CSP reports submitted.',
+  keyGenerator: (req) => `csp:${getClientIp(req)}`
+});
+
+const CspReportInnerSchema = z.object({
+  'document-uri': z.string().max(512).optional(),
+  referrer: z.string().max(512).optional(),
+  'violated-directive': z.string().max(256).optional(),
+  'effective-directive': z.string().max(256).optional(),
+  'original-policy': z.string().max(2048).optional(),
+  'blocked-uri': z.string().max(512).optional(),
+  'status-code': z.number().int().min(0).max(999).optional(),
+  'source-file': z.string().max(512).optional(),
+  'line-number': z.number().int().min(0).max(1000000).optional(),
+  'column-number': z.number().int().min(0).max(1000000).optional()
+}).passthrough();
+
+const CspReportEnvelopeSchema = z.object({
+  'csp-report': CspReportInnerSchema
+}).strict();
+
+app.post('/api/csp-report', cspReportRateLimiter, (req, res) => {
+  const rawBytes = req.rawBody ? req.rawBody.length : Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8');
+  if (rawBytes > 16384) {
+    return res.status(413).json({ error: 'CSP report exceeds 16KB limit.', code: 'CSP_REPORT_TOO_LARGE' });
+  }
+  const parsed = CspReportEnvelopeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid CSP report format.', code: 'INVALID_CSP_REPORT' });
+  }
+  const inner = parsed.data['csp-report'];
+  const sanitized = {
+    timestamp: new Date().toISOString(),
+    documentUri: String(inner['document-uri'] || '').split('?')[0].slice(0, 256),
+    effectiveDirective: String(inner['effective-directive'] || inner['violated-directive'] || '').slice(0, 128),
+    blockedUri: String(inner['blocked-uri'] || '').split('?')[0].slice(0, 256),
+    sourceFile: String(inner['source-file'] || '').split('?')[0].slice(0, 256),
+    statusCode: inner['status-code'] ?? null
+  };
+  recentCspReports.push(sanitized);
+  if (recentCspReports.length > MAX_CSP_REPORTS_BUFFER) {
+    recentCspReports.shift();
+  }
+  logger.warn('CSP violation reported', sanitized);
+  return res.status(204).end();
+});
+
+app.get('/api/admin/security-events', requireAdmin, async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+  const auditEvents = typeof dbAdapter.getAdminAuditEvents === 'function'
+    ? await dbAdapter.getAdminAuditEvents(limit)
+    : [];
+  await dbAdapter.recordAdminAuditEvent({
+    action: 'admin.security_events.read',
+    outcome: 'allowed',
+    ip: req.ip,
+    requestId: req.requestId || req.id || '',
+    target: `limit=${limit}`
+  });
+  res.json({
+    success: true,
+    auditEvents,
+    cspReports: recentCspReports.slice(-limit).reverse(),
+    killSwitches: {
+      aiEnabled: !isEnvDisabled('AI_ENABLED'),
+      registrationEnabled: !isEnvDisabled('REGISTRATION_ENABLED'),
+      messagingEnabled: !isEnvDisabled('MESSAGING_ENABLED'),
+      paymentsEnabled: !isEnvDisabled('PAYMENTS_ENABLED'),
+      readOnlyMode: isReadOnlyModeActive()
+    },
+    sseStats: {
+      totalConnections: getTotalSseCount(),
+      activeUsers: messageSseClients.size,
+      activeIps: messageSseIpCounts.size
+    }
+  });
 });
 
 app.get('/api/admin/stats', requireAdmin, async (req, res) => {

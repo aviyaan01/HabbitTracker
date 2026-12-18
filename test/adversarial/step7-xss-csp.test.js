@@ -126,7 +126,7 @@ async function launchCdpSession(url) {
     try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (_) {}
   };
 
-  const waitForReady = async (pathSubstring, timeoutMs = 15000) => {
+  const waitForReady = async (pathSubstring, timeoutMs = 30000) => {
     const waitDeadline = Date.now() + timeoutMs;
     while (Date.now() < waitDeadline) {
       try {
