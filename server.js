@@ -306,6 +306,9 @@ app.use(helmet({
         "https://www.google.com",               // reCAPTCHA v2/invisible iframe for Firebase Phone Auth
         "https://recaptcha.google.com"          // reCAPTCHA fallback frame origin
       ],
+      baseUri: ["'self'"],                      // Blocks <base href> relative-script hijacking
+      formAction: ["'self'"],                   // Blocks injected <form action="https://evil"> exfiltration
+      frameAncestors: ["'none'"],               // Strict CSP anti-clickjacking across all pages
       objectSrc: ["'none'"],
       upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
     }
@@ -977,6 +980,18 @@ const UserSearchQuerySchema = z.object({
     )
 }).strict();
 
+const DANGEROUS_UNICODE_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+const SINGLE_LINE_UNICODE_RE = /[\u0000-\u001F\u007F\u200B\u202A-\u202E\u2066-\u2069\uFEFF\u0085\u2028\u2029]/;
+function isSafeUnicodeText(val, singleLine = false) {
+  if (typeof val !== 'string') return false;
+  return !(singleLine ? SINGLE_LINE_UNICODE_RE : DANGEROUS_UNICODE_RE).test(val);
+}
+function safeNfcTextSchema(schema, msg = 'Input contains prohibited control or bidirectional formatting characters.', singleLine = false) {
+  return schema
+    .refine(val => isSafeUnicodeText(val, singleLine), msg)
+    .transform(val => val.normalize('NFC'));
+}
+
 const SafeUsernameField = z.string()
   .trim()
   .regex(/^[a-z0-9_]{3,20}$/, 'Username must be 3-20 lowercase letters, numbers, or underscores.')
@@ -984,8 +999,8 @@ const SafeUsernameField = z.string()
 
 const RegisterInputSchema = z.object({
   username: SafeUsernameField,
-  fullName: z.string().trim().min(2, 'Full name must be 2-60 characters.').max(60, 'Full name must be 2-60 characters.'),
-  className: z.string().trim().min(1, 'Class must be 1-30 characters.').max(30, 'Class must be 1-30 characters.'),
+  fullName: safeNfcTextSchema(z.string().trim().min(2, 'Full name must be 2-60 characters.').max(60, 'Full name must be 2-60 characters.'), undefined, true),
+  className: safeNfcTextSchema(z.string().trim().min(1, 'Class must be 1-30 characters.').max(30, 'Class must be 1-30 characters.'), undefined, true),
   password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
 }).strict();
 
@@ -1021,11 +1036,11 @@ const GoogleAuthInputSchema = z.object({
 }).strict();
 
 const ProfileUpdateInputSchema = z.object({
-  fullName: z.string().trim().max(60).optional().or(z.literal('')),
-  className: z.string().trim().max(30).optional().or(z.literal('')),
+  fullName: safeNfcTextSchema(z.string().trim().max(60), undefined, true).optional().or(z.literal('')),
+  className: safeNfcTextSchema(z.string().trim().max(30), undefined, true).optional().or(z.literal('')),
   username: SafeUsernameField.optional(),
-  email: z.string().trim().max(120).optional().nullable().or(z.literal('')),
-  bloodGroup: z.string().trim().max(20).optional().or(z.literal('')),
+  email: safeNfcTextSchema(z.string().trim().max(120), undefined, true).optional().nullable().or(z.literal('')),
+  bloodGroup: safeNfcTextSchema(z.string().trim().max(20), undefined, true).optional().or(z.literal('')),
   photo: SafePhotoSchema.optional().or(z.literal('')),
   currentPassword: z.string().optional().or(z.literal('')),
   newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(128).optional().or(z.literal(''))
@@ -1035,19 +1050,19 @@ const FREE_PLAN_HABIT_LIMIT = 5;
 const MAX_BACKUP_BYTES = 900 * 1024; // 900 KB safety ceiling below Firestore's 1 MiB document limit
 
 const HabitEntrySchema = z.union([
-  z.string().trim().min(1, 'Habit name cannot be empty.').max(100, 'Habit name cannot exceed 100 characters.'),
+  safeNfcTextSchema(z.string().trim().min(1, 'Habit name cannot be empty.').max(100, 'Habit name cannot exceed 100 characters.'), undefined, true),
   z.object({
-    id: z.union([z.string().max(64), z.number()]).optional(),
-    name: z.string().trim().min(1, 'Habit name is required.').max(100, 'Habit name cannot exceed 100 characters.'),
-    category: z.string().max(64).optional(),
+    id: z.union([safeNfcTextSchema(z.string().max(64), undefined, true), z.number()]).optional(),
+    name: safeNfcTextSchema(z.string().trim().min(1, 'Habit name is required.').max(100, 'Habit name cannot exceed 100 characters.'), undefined, true),
+    category: safeNfcTextSchema(z.string().max(64)).optional(),
     streak: z.number().int().min(0).optional(),
-    completedDates: z.array(z.string().max(32)).max(2000).optional(),
-    days: z.array(z.string().max(16)).max(14).nullable().optional(),
-    reminderTime: z.string().max(32).nullable().optional(),
-    createdAt: z.union([z.string().max(64), z.number()]).optional(),
+    completedDates: z.array(safeNfcTextSchema(z.string().max(32))).max(2000).optional(),
+    days: z.array(safeNfcTextSchema(z.string().max(16))).max(14).nullable().optional(),
+    reminderTime: safeNfcTextSchema(z.string().max(32)).nullable().optional(),
+    createdAt: z.union([safeNfcTextSchema(z.string().max(64)), z.number()]).optional(),
     paused: z.boolean().optional(),
-    color: z.string().max(32).optional(),
-    icon: z.string().max(16).optional()
+    color: safeNfcTextSchema(z.string().max(32)).optional(),
+    icon: safeNfcTextSchema(z.string().max(16)).optional()
   }).strict()
 ]);
 
@@ -1202,7 +1217,7 @@ const DeliverPendingInputSchema = z.object({
 
 const SendMessageInputSchema = z.object({
   friendUsername: z.string().trim().min(1, "Friend username is required").max(30),
-  text: z.string().max(500, "Message text cannot exceed 500 characters.").optional(),
+  text: safeNfcTextSchema(z.string().max(500, "Message text cannot exceed 500 characters.")).optional(),
   replyToId: z.string().trim().min(1).max(80).optional(),
   habitSnapshot: z.object({
     completed: z.number().or(z.string().regex(/^\d+$/)).optional(),
@@ -1214,7 +1229,7 @@ const SendMessageInputSchema = z.object({
 
 const EditMessageInputSchema = z.object({
   conversationWith: z.string().trim().min(1, "conversationWith is required").max(30),
-  text: z.string().min(1, "Edited message cannot be empty.").max(500, "Message text cannot exceed 500 characters."),
+  text: safeNfcTextSchema(z.string().min(1, "Edited message cannot be empty.").max(500, "Message text cannot exceed 500 characters.")),
   expectedEditCount: z.number().int().min(0).max(100).optional()
 }).strict();
 
@@ -1226,7 +1241,7 @@ const ReactMessageInputSchema = z.object({
 
 const ReportMessageInputSchema = z.object({
   conversationWith: z.string().trim().min(1).max(30),
-  reason: z.string().trim().min(1).max(120).optional()
+  reason: safeNfcTextSchema(z.string().trim().min(1).max(120)).optional()
 }).strict();
 
 const AICoachInputSchema = z.object({
