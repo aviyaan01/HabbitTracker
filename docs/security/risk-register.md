@@ -10,8 +10,8 @@ Status legend:
 ## Part A: Video Top-11 Risks (V1–V11)
 | ID | Risk | Severity | Baseline Status | Proof / Test | Commit |
 |---|---|---|---|---|---|
-| V1 | Unprotected `/admin` page & admin APIs by URL guessing | High | OPEN | — | — |
-| V2 | IDOR (sequential/guessable IDs leaking other users' data) | Critical | OPEN | — | — |
+| V1 | Unprotected `/admin` page & admin APIs by URL guessing | High | VERIFIED-EXISTING / FIXED | `test/adversarial/step2-authz.test.js` (`requireAdmin` verified; added `X-Robots-Tag: noindex`, `no-store`) | Step 2 |
+| V2 | IDOR (sequential/guessable IDs leaking other users' data) | Critical | FIXED | `test/adversarial/step2-authz.test.js` (closed `/api/friends/:username` existence oracle 404 vs 403 + verified all IDOR routes) | Step 2 |
 | V3 | Price tampering (client modifies amount/plan in payment flow) | Critical | OPEN | — | — |
 | V4 | Coupon/promo abuse (unlimited/race redemptions) | High | OPEN | — | — |
 | V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | OPEN | — | — |
@@ -25,8 +25,8 @@ Status legend:
 ## Part A.2: Additional Security & Privacy Risks
 | ID | Risk | Severity | Step | Status | Proof | Commit |
 |---|---|---|---|---|---|---|
-| A2-01 | Sequential / guessable object IDs | Medium | Step 2 | OPEN | — | — |
-| A2-02 | Missing function-level authorization & spoofed headers | High | Step 2 | OPEN | — | — |
+| A2-01 | Sequential / guessable object IDs | Medium | Step 2 | FIXED | `src/database.js` (`msg_` & `nudge_` use `crypto.randomUUID()`), verified in `test/adversarial/step2-authz.test.js` | Step 2 |
+| A2-02 | Missing function-level authorization & spoofed headers | High | Step 2 | VERIFIED-EXISTING | `test/adversarial/step2-authz.test.js` (spoofed `X-Admin`/`X-Original-URL`/query params ignored across protected routes) | Step 2 |
 | A2-03 | Prototype pollution & unsafe object lookups | High | Step 3 | OPEN | — | — |
 | A2-04 | Client-trusted streaks / completions / leaderboard cheating | Medium | Step 11 | OPEN | — | — |
 | A2-05 | Plan & habit-limit bypass across sync/backup/import/restore | High | Step 11 | OPEN | — | — |
@@ -41,7 +41,7 @@ Status legend:
 | A2-14 | Weak passwords, common-password list, inconsistent trimming & timing side-channels | High | Step 5 | OPEN | — | — |
 | A2-15 | Username/email/password-reset enumeration | Medium | Step 5 | OPEN | — | — |
 | A2-16 | Session fixation & tokens surviving password change / logout | High | Step 5 | OPEN | — | — |
-| A2-17 | Admin account lockout, TOTP 2FA option & admin audit logging | High | Step 2 | OPEN | — | — |
+| A2-17 | Admin account lockout, TOTP 2FA option & admin audit logging | High | Step 2 | FIXED | Persistent `__admin__` lockout, `_admin_audit` log, opt-in RFC 6238 `ADMIN_TOTP_SECRET` in `server.js` + `step2-authz.test.js` | Step 2 |
 | A2-18 | Over-exposed API fields & stranger PII leaks (`uid`, `email`, `bloodGroup`) | High | Step 12 | OPEN | — | — |
 | A2-19 | Minors' data privacy (school `className` field, privacy defaults, COPPA/GDPR-K) | Medium | Step 12 | OPEN | — | — |
 | A2-20 | AI data sharing disclosure & PII exclusion in prompts | Medium | Step 9/12 | OPEN | — | — |

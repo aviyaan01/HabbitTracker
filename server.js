@@ -448,6 +448,9 @@ for (const [routePath, filename] of PUBLIC_STATIC_FILES.entries()) {
     if (filename === 'sw.js') {
       res.type('application/javascript; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache');
+    } else if (filename === 'admin.html') {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     } else if (filename.endsWith('.js')) {
       res.type('application/javascript; charset=utf-8');
     } else if (filename.endsWith('.css')) {
@@ -1106,8 +1109,9 @@ const ChallengeStartInputSchema = z.object({
 });
 
 const AdminLoginInputSchema = z.object({
-  password: z.string().min(1, 'Password is required').max(256)
-});
+  password: z.string().min(1, 'Password is required').max(256),
+  totpCode: z.string().trim().max(12).optional()
+}).strict();
 
 // =============================================
 // AUTH API
@@ -2451,11 +2455,7 @@ app.get('/api/friends/:username', requireAuth, async (req, res) => {
     const targetQueryUsername = req.params.username;
 
     const profile = await dbAdapter.getFriendProfile(currentUsername, targetQueryUsername);
-    if (!profile) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
-    if (!profile.isFriend) {
+    if (!profile || !profile.isFriend) {
       return res.status(403).json({
         error: 'Strict Privacy: You must be friends with this user to view their habit streaks, activity stats, or blood group.',
         isFriend: false
@@ -3416,18 +3416,110 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-// Admin login: Constant-time password check & cryptographically random token generation
-app.post('/api/admin/login', authRateLimiter, validateBody(AdminLoginInputSchema), (req, res) => {
-  const { password } = req.body || {};
+function verifyAdminTotp(totpCode, base32Secret) {
+  const secretClean = String(base32Secret || '').toUpperCase().replace(/=+$/g, '').replace(/\s+/g, '');
+  if (!secretClean) return false;
+  const codeStr = String(totpCode || '').trim();
+  if (!/^\d{6}$/.test(codeStr)) return false;
+
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  const keyBytes = [];
+  for (const ch of secretClean) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) return false;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      keyBytes.push((value >>> bits) & 0xff);
+    }
+  }
+  const key = Buffer.from(keyBytes);
+  if (key.length === 0) return false;
+
+  const currentStep = Math.floor(Date.now() / 1000 / 30);
+  const inputBuf = Buffer.from(codeStr, 'utf8');
+  let valid = false;
+  for (let delta = -1; delta <= 1; delta++) {
+    const stepBuf = Buffer.alloc(8);
+    stepBuf.writeBigUInt64BE(BigInt(currentStep + delta));
+    const hmac = crypto.createHmac('sha1', key).update(stepBuf).digest();
+    const offset = hmac[hmac.length - 1] & 0x0f;
+    const binCode =
+      ((hmac[offset] & 0x7f) << 24) |
+      ((hmac[offset + 1] & 0xff) << 16) |
+      ((hmac[offset + 2] & 0xff) << 8) |
+      (hmac[offset + 3] & 0xff);
+    const expected = String(binCode % 1000000).padStart(6, '0');
+    const expBuf = Buffer.from(expected, 'utf8');
+    if (crypto.timingSafeEqual(inputBuf, expBuf)) {
+      valid = true;
+    }
+  }
+  return valid;
+}
+
+// Admin login: Persistent lockout, constant-time password + optional RFC 6238 TOTP check & audit log
+app.post('/api/admin/login', authRateLimiter, validateBody(AdminLoginInputSchema), async (req, res) => {
+  const { password, totpCode } = req.body || {};
   const adminPassword = process.env.ADMIN_PASSWORD;
 
   if (!adminPassword) {
     return res.status(500).json({ error: 'Admin dashboard is not configured.' });
   }
 
-  if (!password || !timingSafeCompare(password, adminPassword)) {
-    return res.status(401).json({ error: 'Incorrect admin password.' });
+  const throttle = await dbAdapter.getLoginThrottle('__admin__');
+  if (throttle && throttle.lockedUntil && throttle.lockedUntil > Date.now()) {
+    const retryAfter = Math.max(1, Math.ceil((throttle.lockedUntil - Date.now()) / 1000));
+    await dbAdapter.recordAdminAuditEvent({
+      action: 'admin.login.locked',
+      outcome: 'blocked',
+      ip: req.ip,
+      requestId: req.requestId || req.id || ''
+    });
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({
+      error: `Too many failed admin login attempts. Try again in ${retryAfter} seconds.`,
+      code: 'ADMIN_LOCKED',
+      retryAfter
+    });
   }
+
+  const passOk = Boolean(password) && timingSafeCompare(password, adminPassword);
+  const totpSecret = (process.env.ADMIN_TOTP_SECRET || '').trim();
+  const totpOk = totpSecret ? verifyAdminTotp(totpCode, totpSecret) : true;
+
+  if (!passOk || !totpOk) {
+    const nextThrottle = await dbAdapter.recordLoginFailure('__admin__', {
+      windowMs: 15 * 60 * 1000,
+      threshold: 5,
+      baseLockMs: 30 * 1000,
+      maxLockMs: 30 * 60 * 1000
+    });
+    await dbAdapter.recordAdminAuditEvent({
+      action: 'admin.login.failed',
+      outcome: 'denied',
+      ip: req.ip,
+      requestId: req.requestId || req.id || '',
+      target: totpSecret && passOk && !totpOk ? 'totp_failed' : 'password_failed'
+    });
+    if (nextThrottle && nextThrottle.lockedUntil && nextThrottle.lockedUntil > Date.now()) {
+      const retryAfter = Math.max(1, Math.ceil((nextThrottle.lockedUntil - Date.now()) / 1000));
+      res.setHeader('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: `Too many failed admin login attempts. Try again in ${retryAfter} seconds.`,
+        code: 'ADMIN_LOCKED',
+        retryAfter
+      });
+    }
+    return res.status(401).json({
+      error: totpSecret && passOk && !totpOk ? 'Invalid or missing admin 2FA code.' : 'Incorrect admin password.'
+    });
+  }
+
+  await dbAdapter.clearLoginFailures('__admin__');
 
   // Issue a cryptographically random expiring session token
   const randomToken = crypto.randomBytes(32).toString('hex');
@@ -3440,6 +3532,13 @@ app.post('/api/admin/login', authRateLimiter, validateBody(AdminLoginInputSchema
     expiresAt
   });
 
+  await dbAdapter.recordAdminAuditEvent({
+    action: 'admin.login.success',
+    outcome: 'allowed',
+    ip: req.ip,
+    requestId: req.requestId || req.id || ''
+  });
+
   res.json({
     success: true,
     token: randomToken,
@@ -3448,12 +3547,18 @@ app.post('/api/admin/login', authRateLimiter, validateBody(AdminLoginInputSchema
 });
 
 // Admin logout: Revoke session token immediately
-app.post('/api/admin/logout', requireAdmin, (req, res) => {
+app.post('/api/admin/logout', requireAdmin, async (req, res) => {
   const token = extractAuthToken(req);
   if (token) {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     activeAdminSessions.delete(tokenHash);
   }
+  await dbAdapter.recordAdminAuditEvent({
+    action: 'admin.logout',
+    outcome: 'allowed',
+    ip: req.ip,
+    requestId: req.requestId || req.id || ''
+  });
   res.json({ success: true, message: 'Admin logged out successfully.' });
 });
 
@@ -3461,7 +3566,15 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
 // Admin moderation evidence viewer (encrypted at rest; decrypted only for authenticated admins)
 app.get("/api/admin/messages/:id/evidence", requireAdmin, async (req, res) => {
   try {
-    const evidence = await dbAdapter.getMessageEvidenceForAdmin(String(req.params.id || "").trim());
+    const targetId = String(req.params.id || "").trim();
+    const evidence = await dbAdapter.getMessageEvidenceForAdmin(targetId);
+    await dbAdapter.recordAdminAuditEvent({
+      action: 'admin.evidence.read',
+      outcome: evidence ? 'allowed' : 'not_found',
+      ip: req.ip,
+      requestId: req.requestId || req.id || '',
+      target: targetId
+    });
     if (!evidence) return res.status(404).json({ error: "Evidence record not found.", code: "NOT_FOUND" });
     // Expose editHistory only for reported messages
     if (!evidence.reported && evidence.payload) {
@@ -3478,6 +3591,13 @@ app.get('/api/admin/stats', requireAdmin, async (req, res) => {
   const limit = req.query.limit ? parseInt(req.query.limit, 10) : 50;
   const startAfter = req.query.startAfter ? String(req.query.startAfter).trim() : null;
   const page = await dbAdapter.getAllUsersForAdmin({ limit, startAfter });
+  await dbAdapter.recordAdminAuditEvent({
+    action: 'admin.stats.read',
+    outcome: 'allowed',
+    ip: req.ip,
+    requestId: req.requestId || req.id || '',
+    target: startAfter || 'first_page'
+  });
 
   res.json({
     success: true,

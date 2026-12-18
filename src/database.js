@@ -48,7 +48,8 @@ class DatabaseAdapter {
       usage: new Map(),
       webhookEvents: new Map(),
       loginAttempts: new Map(),
-      messageEvidence: new Map()
+      messageEvidence: new Map(),
+      adminAudit: []
     };
     this._messagePairLocks = new Map();
     this._nowProvider = () => new Date();
@@ -186,6 +187,9 @@ class DatabaseAdapter {
           this.memoryCache.messageEvidence.set(k, v);
         }
       }
+      if (Array.isArray(parsed.adminAudit)) {
+        this.memoryCache.adminAudit = parsed.adminAudit.slice(-1000);
+      }
     } catch (err) {
       await this.persistAsync();
     }
@@ -229,6 +233,10 @@ class DatabaseAdapter {
           const messageEvidenceObj = {};
           for (const [k, v] of this.memoryCache.messageEvidence.entries()) messageEvidenceObj[k] = v;
 
+          const adminAuditArr = Array.isArray(this.memoryCache.adminAudit)
+            ? this.memoryCache.adminAudit.slice(-1000)
+            : [];
+
           const payload = JSON.stringify({
             users: usersObj,
             sessions: sessionsObj,
@@ -238,7 +246,8 @@ class DatabaseAdapter {
             usage: usageObj,
             webhookEvents: webhookEventsObj,
             loginAttempts: loginAttemptsObj,
-            messageEvidence: messageEvidenceObj
+            messageEvidence: messageEvidenceObj,
+            adminAudit: adminAuditArr
           }, null, 2);
 
           const dir = path.dirname(this.dataPath);
@@ -1700,6 +1709,11 @@ class DatabaseAdapter {
     const target = String(targetUsername || '').toLowerCase().trim();
     if (!target) return false;
 
+    const normalizedEntry = {
+      ...(nudgeEntry || {}),
+      id: (nudgeEntry && nudgeEntry.id) || ('nudge_' + crypto.randomUUID())
+    };
+
     if (this.mode === 'firestore') {
       const targetPrivRef = this.firestore.collection('_private').doc(target);
       await this.firestore.runTransaction(async (tx) => {
@@ -1707,7 +1721,7 @@ class DatabaseAdapter {
         const existing = snap.exists && Array.isArray(snap.data().pendingNudges)
           ? snap.data().pendingNudges
           : [];
-        const updated = [...existing, nudgeEntry].slice(-MAX_PENDING_NUDGES);
+        const updated = [...existing, normalizedEntry].slice(-MAX_PENDING_NUDGES);
         tx.set(targetPrivRef, { pendingNudges: updated }, { merge: true });
       });
       return true;
@@ -1716,7 +1730,7 @@ class DatabaseAdapter {
     const liveTarget = this.memoryCache.users.get(target);
     if (!liveTarget) return false;
     const existing = Array.isArray(liveTarget.pendingNudges) ? liveTarget.pendingNudges : [];
-    liveTarget.pendingNudges = [...existing, nudgeEntry].slice(-MAX_PENDING_NUDGES);
+    liveTarget.pendingNudges = [...existing, normalizedEntry].slice(-MAX_PENDING_NUDGES);
     this.persistAsync();
     return true;
   }
@@ -1755,7 +1769,7 @@ class DatabaseAdapter {
       this.memoryCache.nudges = new Map();
     }
     const existing = this.memoryCache.nudges.get(recipientKey) || [];
-    const entry = { id: 'nudge_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), ...payload };
+    const entry = { id: 'nudge_' + crypto.randomUUID(), ...payload };
     this.memoryCache.nudges.set(recipientKey, [...existing, entry]);
     this.persistAsync();
     return entry;
@@ -2321,7 +2335,7 @@ class DatabaseAdapter {
         }
       }
       return {
-        id: "msg_" + Date.now() + "_" + crypto.randomBytes(4).toString("hex"),
+        id: "msg_" + crypto.randomUUID(),
         from: currentUsername,
         to: friendUsername,
         text: normalizedText,
@@ -3187,6 +3201,54 @@ class DatabaseAdapter {
     if (this.mode === 'async-local' && this.isInitialized) {
       this.persistAsync().catch(() => {});
     }
+  }
+
+  // =============================================
+  // ADMIN SECURITY AUDIT LOG (_admin_audit)
+  // =============================================
+  async recordAdminAuditEvent(event = {}) {
+    await this.init();
+    const cleanStr = (val, maxLen = 128) =>
+      String(val || '').replace(/[\r\n\x00-\x1f\x7f]/g, ' ').trim().slice(0, maxLen);
+
+    const record = {
+      id: 'audit_' + crypto.randomUUID(),
+      action: cleanStr(event.action || 'admin.event', 64),
+      outcome: cleanStr(event.outcome || 'info', 32),
+      ip: cleanStr(event.ip || '', 64),
+      requestId: cleanStr(event.requestId || '', 64),
+      target: cleanStr(event.target || '', 128),
+      timestamp: new Date().toISOString()
+    };
+
+    if (this.mode === 'firestore' && this.firestore) {
+      await this.firestore.collection('_admin_audit').doc(record.id).set(record);
+      return record;
+    }
+
+    if (!Array.isArray(this.memoryCache.adminAudit)) {
+      this.memoryCache.adminAudit = [];
+    }
+    this.memoryCache.adminAudit.push(record);
+    if (this.memoryCache.adminAudit.length > 1000) {
+      this.memoryCache.adminAudit = this.memoryCache.adminAudit.slice(-1000);
+    }
+    await this.persistAsync();
+    return record;
+  }
+
+  async getAdminAuditEvents(limit = 100) {
+    await this.init();
+    const capped = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 500);
+    if (this.mode === 'firestore' && this.firestore) {
+      const snap = await this.firestore.collection('_admin_audit')
+        .orderBy('timestamp', 'desc')
+        .limit(capped)
+        .get();
+      return snap.docs.map(d => d.data());
+    }
+    const arr = Array.isArray(this.memoryCache.adminAudit) ? this.memoryCache.adminAudit : [];
+    return arr.slice(-capped).reverse();
   }
 
   /**

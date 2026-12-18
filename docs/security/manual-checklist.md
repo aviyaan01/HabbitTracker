@@ -15,5 +15,6 @@ Because startup secret enforcement was hardened (`V10`):
 - [ ] `FIREBASE_PROJECT_ID=habbit-tracker-11111` (and `FIREBASE_SERVICE_ACCOUNT_KEY` JSON kept strictly in Render secret/env, never in git).
 - [ ] `GOOGLE_CLIENT_ID` (and `GOOGLE_ANDROID_CLIENT_ID` if Android app is shipped) & `GOOGLE_AUTH_ENABLED=true`.
 - [ ] `GEMINI_API_KEY` (if AI Coach enabled) + `GEMINI_MODEL=gemini-2.5-flash`.
+- [ ] *(Opt-in, ask before enabling)* `ADMIN_TOTP_SECRET`: RFC 6238 TOTP 2FA for `/api/admin/login` is built & tested (disabled by default so existing admin login keeps working). To turn it on, generate a Base32 secret, enroll it in an authenticator app, and set `ADMIN_TOTP_SECRET` in Render.
 
-*(Additional items for Firebase Console, GCP Budgets, GitHub Branch Protection, Dead Vercel/GitHub Pages removal, and Android Signing will be appended in Steps 2–15.)*
+*(Additional items for Firebase Console, GCP Budgets, GitHub Branch Protection, Dead Vercel/GitHub Pages removal, and Android Signing will be appended in Steps 3–15.)*
