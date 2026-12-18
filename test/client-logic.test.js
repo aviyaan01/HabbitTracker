@@ -899,4 +899,80 @@ this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsMo
     assert.ok(appSource.includes('footer.classList.toggle("is-editing", Boolean(chatEditTarget))'), 'must toggle compact edit mode class on chat footer');
     assert.ok(appSource.includes('Editing: ${preview}'), 'edit mode banner must show compact original message preview');
   });
+
+  test('Topbar unread conversations badge and friend card unread badges sync from /api/messages/conversations', async () => {
+    const appSource = fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8');
+
+    // Static check: loadState, loadSocialData, and openMessagesHub all refresh unread conversations summary
+    const loadStateSrc = extractFunctionSource(appSource, 'async function loadState(');
+    const loadSocialSrc = extractFunctionSource(appSource, 'async function loadSocialData(');
+    const openHubSrc = extractFunctionSource(appSource, 'function openMessagesHub(');
+    assert.ok(loadStateSrc.includes('refreshConversationsSummary('), 'loadState must fetch unread conversation summary on startup');
+    assert.ok(loadSocialSrc.includes('refreshConversationsSummary('), 'loadSocialData must refresh unread conversation summary during polling/refresh');
+    assert.ok(openHubSrc.includes('refreshConversationsSummary('), 'openMessagesHub must refresh unread conversation summary on open');
+
+    // Runtime simulation of refreshConversationsSummary updating topbar + friend button badges
+    const refreshSrc = extractFunctionSource(appSource, 'async function refreshConversationsSummary(');
+    let badgeNode = null;
+    let friendBadgeNode = null;
+    const msgBtn = {
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      querySelector(sel) { return sel === '#topbar-messages-unread-badge' ? badgeNode : null; },
+      appendChild(el) { badgeNode = el; }
+    };
+    const friendChatBtn = {
+      getAttribute(k) { return k === 'data-username' ? 'bob' : null; },
+      querySelector(sel) { return sel === '.friend-chat-unread-badge' ? friendBadgeNode : null; },
+      appendChild(el) { friendBadgeNode = el; }
+    };
+    const makeEl = () => ({
+      id: '',
+      className: '',
+      textContent: '',
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      remove() {
+        if (this === badgeNode) badgeNode = null;
+        if (this === friendBadgeNode) friendBadgeNode = null;
+      }
+    });
+    let mockTotal = 2;
+    let mockBobUnread = 3;
+    const ctx = {
+      currentUser: 'alice',
+      cachedConversationsMap: {},
+      cachedUnreadConversations: 0,
+      getAuthToken: () => 'tok_1',
+      apiFetch: async () => ({
+        ok: true,
+        json: async () => ({
+          totalUnreadConversations: mockTotal,
+          conversations: [{ friendUsername: 'bob', unreadCount: mockBobUnread }]
+        })
+      }),
+      document: {
+        getElementById(id) { return id === 'topbar-messages-btn' ? msgBtn : null; },
+        querySelectorAll(sel) { return sel === '[data-action="open-direct-chat"][data-username]' ? [friendChatBtn] : []; },
+        createElement: () => makeEl()
+      },
+      renderMessagesHubContent: () => {}
+    };
+    vm.runInNewContext(`${refreshSrc}\nthis.refreshConversationsSummary = refreshConversationsSummary;`, ctx);
+
+    await ctx.refreshConversationsSummary();
+    assert.strictEqual(ctx.cachedUnreadConversations, 2);
+    assert.ok(badgeNode, 'topbar unread badge must be created when totalUnreadConversations > 0');
+    assert.strictEqual(badgeNode.textContent, '2');
+    assert.ok(msgBtn.attrs['aria-label'].includes('2 conversations'), 'topbar aria-label must reflect unread count');
+    assert.ok(friendBadgeNode && friendBadgeNode.textContent === '3', 'friend card Message button must display per-friend unread badge');
+
+    // Clear when read
+    mockTotal = 0;
+    mockBobUnread = 0;
+    await ctx.refreshConversationsSummary();
+    assert.strictEqual(ctx.cachedUnreadConversations, 0);
+    assert.strictEqual(badgeNode, null, 'topbar unread badge must be removed when unread count drops to 0');
+    assert.strictEqual(friendBadgeNode, null, 'friend card unread badge must be removed when read');
+  });
 });

@@ -537,6 +537,7 @@
           if (currentUser) {
             await loadFromServer();
             loadFriendsList().catch(console.error);
+            refreshConversationsSummary().catch(() => {});
             setupFirestoreRealtimeListeners();
             firestoreSyncUserData().catch(console.error);
             startRealtimeSocialSync();
@@ -1666,10 +1667,13 @@
           }
           const closeBtn = document.getElementById("messages-hub-close-btn");
           if (closeBtn) closeBtn.focus();
-          if (currentUser && (!cachedFriends || cachedFriends.length === 0)) {
-            loadFriendsList().then(() => {
-              if (modal.classList.contains("open")) renderMessagesHubContent();
-            }).catch(() => {});
+          if (currentUser) {
+            refreshConversationsSummary().catch(() => {});
+            if (!cachedFriends || cachedFriends.length === 0) {
+              loadFriendsList().then(() => {
+                if (modal.classList.contains("open")) renderMessagesHubContent();
+              }).catch(() => {});
+            }
           }
         }
 
@@ -3449,8 +3453,11 @@
           const alarmBadge = totalActiveAlarmsToday > 0
             ? `<span class="topbar-icon-badge" aria-hidden="true">${totalActiveAlarmsToday}</span>`
             : '';
+          const msgAria = cachedUnreadConversations > 0
+            ? `Messages (${cachedUnreadConversations} ${cachedUnreadConversations === 1 ? 'conversation' : 'conversations'} with unread messages)`
+            : 'Messages';
           return `
-            <button type="button" class="topbar-icon-btn" id="topbar-messages-btn" data-action="open-messages-hub" aria-label="Messages" aria-expanded="false" aria-controls="messages-hub-modal" title="Messages">
+            <button type="button" class="topbar-icon-btn" id="topbar-messages-btn" data-action="open-messages-hub" aria-label="${esc(msgAria)}" aria-expanded="false" aria-controls="messages-hub-modal" title="Messages">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
               </svg>
@@ -4935,7 +4942,8 @@
             const [fRes, reqRes, lRes] = await Promise.allSettled([
               apiFetch('/api/friends'),
               apiFetch('/api/friends/requests'),
-              apiFetch('/api/leaderboard')
+              apiFetch('/api/leaderboard'),
+              refreshConversationsSummary()
             ]);
 
             if (fRes.status === 'fulfilled' && fRes.value.ok) {
@@ -5570,10 +5578,15 @@
             cachedUnreadConversations = Number(data.totalUnreadConversations) || 0;
             const btn = document.getElementById("topbar-messages-btn");
             if (btn) {
+              const msgAria = cachedUnreadConversations > 0
+                ? `Messages (${cachedUnreadConversations} ${cachedUnreadConversations === 1 ? "conversation" : "conversations"} with unread messages)`
+                : "Messages";
+              btn.setAttribute("aria-label", msgAria);
               const existing = btn.querySelector("#topbar-messages-unread-badge");
               if (cachedUnreadConversations > 0) {
                 if (existing) {
                   existing.textContent = String(cachedUnreadConversations);
+                  existing.setAttribute("aria-label", `${cachedUnreadConversations} conversations with unread messages`);
                 } else {
                   const sp = document.createElement("span");
                   sp.id = "topbar-messages-unread-badge";
@@ -5585,6 +5598,28 @@
               } else if (existing) {
                 existing.remove();
               }
+            }
+            if (typeof document.querySelectorAll === "function") {
+              document.querySelectorAll('[data-action="open-direct-chat"][data-username]').forEach(chatBtn => {
+                const uname = (chatBtn.getAttribute("data-username") || "").toLowerCase();
+                const conv = map[uname];
+                const u = conv ? (Number(conv.unreadCount) || 0) : 0;
+                const badge = chatBtn.querySelector(".friend-chat-unread-badge");
+                if (u > 0) {
+                  if (badge) {
+                    badge.textContent = String(u);
+                    badge.setAttribute("aria-label", `${u} unread`);
+                  } else {
+                    const sp = document.createElement("span");
+                    sp.className = "messages-hub-unread friend-chat-unread-badge";
+                    sp.setAttribute("aria-label", `${u} unread`);
+                    sp.textContent = String(u);
+                    chatBtn.appendChild(sp);
+                  }
+                } else if (badge) {
+                  badge.remove();
+                }
+              });
             }
             const hub = document.getElementById("messages-hub-modal");
             if (hub && hub.classList.contains("open")) renderMessagesHubContent();
@@ -7122,7 +7157,11 @@
         <!-- Direct Chat & Snapshot Button -->
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.06); display:flex; gap:8px;">
           <button class="chat-snapshot-share-btn" data-action="open-direct-chat" data-username="${esc(friend.username)}" style="flex:1; justify-content:center; padding:8px 14px; border-radius:12px; background:rgba(255,90,54,0.12); border:1px solid rgba(255,90,54,0.28); color:var(--ember); font-size:12.5px; font-weight:800;">
-            💬 Message
+            💬 Message${(() => {
+              const conv = cachedConversationsMap[(friend.username || '').toLowerCase()];
+              const u = conv ? (Number(conv.unreadCount) || 0) : 0;
+              return u > 0 ? ` <span class="messages-hub-unread friend-chat-unread-badge" aria-label="${u} unread">${u}</span>` : '';
+            })()}
           </button>
           <button class="chat-snapshot-share-btn" data-action="remove-friend" data-username="${esc(friend.username)}" style="flex:1; justify-content:center; padding:8px 14px; border-radius:12px; background:rgba(255,59,48,0.1); border:1px solid rgba(255,59,48,0.3); color:var(--danger); font-size:12.5px; font-weight:800;">
             ❌ Unfriend
