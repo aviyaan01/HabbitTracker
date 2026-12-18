@@ -5552,6 +5552,150 @@
           if (input) input.focus();
         }
 
+        let activeMsgPopoverRepositionFn = null;
+
+        function computeMessagePopoverPosition(anchorRect, containerRect, menuSize, options = {}) {
+          const pad = Number(options.pad) || 8;
+          const gap = Number(options.gap) || 8;
+          const viewportWidth = Number(options.viewportWidth) || 0;
+          const isNarrow = Boolean(options.isNarrow != null ? options.isNarrow : (viewportWidth > 0 && viewportWidth <= 480));
+          const isMe = Boolean(options.isMe);
+          const threadRect = options.threadRect || null;
+
+          if (!containerRect || !containerRect.width || !containerRect.height) {
+            return { mode: "sheet", left: pad, top: pad, maxHeight: 360, caretSide: "none", caretLeft: 24, outOfView: false };
+          }
+
+          if (anchorRect && threadRect) {
+            const outTop = anchorRect.bottom <= threadRect.top + 2;
+            const outBottom = anchorRect.top >= threadRect.bottom - 2;
+            if (outTop || outBottom) {
+              return { mode: isNarrow ? "sheet" : "popover", left: pad, top: pad, maxHeight: 300, caretSide: "none", caretLeft: 24, outOfView: true };
+            }
+          }
+
+          if (isNarrow) {
+            return {
+              mode: "sheet",
+              left: 0,
+              top: 0,
+              maxHeight: Math.max(180, Math.round(containerRect.height * 0.72)),
+              caretSide: "none",
+              caretLeft: 0,
+              outOfView: false
+            };
+          }
+
+          const menuW = Math.max(220, Math.min(Number(menuSize && menuSize.width) || 280, containerRect.width - pad * 2));
+          const naturalH = Math.max(140, Number(menuSize && menuSize.height) || 300);
+
+          const anchorLeftRel = anchorRect ? (anchorRect.left - containerRect.left) : containerRect.width / 2;
+          const anchorRightRel = anchorRect ? (anchorRect.right - containerRect.left) : containerRect.width / 2;
+          const anchorTopRel = anchorRect ? (anchorRect.top - containerRect.top) : containerRect.height / 2;
+          const anchorBottomRel = anchorRect ? (anchorRect.bottom - containerRect.top) : containerRect.height / 2;
+          const anchorCenterX = (anchorLeftRel + anchorRightRel) / 2;
+
+          const spaceBelow = containerRect.height - anchorBottomRel - gap - pad;
+          const spaceAbove = anchorTopRel - gap - pad;
+          const placeAbove = spaceBelow < Math.min(naturalH, 240) && spaceAbove > spaceBelow;
+          const maxAvailH = Math.max(140, Math.floor(placeAbove ? spaceAbove : Math.max(spaceBelow, containerRect.height - pad * 2)));
+          const finalH = Math.min(naturalH, maxAvailH);
+
+          const rawLeft = isMe ? (anchorRightRel - menuW) : anchorLeftRel;
+          const minLeft = pad;
+          const maxLeft = Math.max(pad, containerRect.width - menuW - pad);
+          const left = Math.round(Math.max(minLeft, Math.min(rawLeft, maxLeft)));
+
+          const rawTop = placeAbove ? (anchorTopRel - gap - finalH) : (anchorBottomRel + gap);
+          const minTop = pad;
+          const maxTop = Math.max(pad, containerRect.height - finalH - pad);
+          const top = Math.round(Math.max(minTop, Math.min(rawTop, maxTop)));
+
+          const caretLeft = Math.round(Math.max(16, Math.min(anchorCenterX - left - 6, menuW - 28)));
+          const caretSide = placeAbove ? "bottom" : "top";
+
+          return { mode: "popover", left, top, maxHeight: maxAvailH, caretSide, caretLeft, outOfView: false };
+        }
+
+        function positionMessageActionMenu(msgId, openerEl) {
+          const menu = document.getElementById("msg-action-menu");
+          const card = document.getElementById("msg-action-popover-card");
+          const body = document.getElementById("msg-action-menu-body");
+          const caret = document.getElementById("msg-action-popover-caret");
+          const chatCard = document.querySelector("#direct-chat-modal .modal-card");
+          const thread = document.getElementById("direct-chat-messages");
+          if (!menu || !card || !chatCard) return true;
+
+          let anchor = openerEl && openerEl.isConnected ? openerEl : null;
+          if (!anchor && msgId) {
+            const safeId = (typeof CSS !== "undefined" && CSS.escape) ? CSS.escape(msgId) : String(msgId).replace(/["\\]/g, "\\$&");
+            anchor = document.querySelector(`#direct-chat-messages .chat-msg-row[data-msg-id="${safeId}"] .chat-msg-more-btn`)
+              || document.querySelector(`#direct-chat-messages .chat-msg-row[data-msg-id="${safeId}"]`);
+          }
+          const msg = activeChatMessages.find(m => m && m.id === msgId);
+          const isMe = msg ? (String(msg.from || "").toLowerCase() === String(currentUser || "").toLowerCase()) : false;
+
+          card.classList.remove("mode-sheet", "mode-popover", "caret-top", "caret-bottom");
+          card.style.maxHeight = "";
+          card.style.left = "";
+          card.style.top = "";
+          if (body) body.style.maxHeight = "";
+
+          const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+          const containerRect = chatCard.getBoundingClientRect();
+          const threadRect = thread ? thread.getBoundingClientRect() : null;
+          const anchorRect = anchor ? anchor.getBoundingClientRect() : null;
+
+          if (vw <= 480) {
+            menu.classList.add("sheet-mode");
+            menu.classList.remove("popover-mode");
+            card.classList.add("mode-sheet");
+            if (caret) caret.style.display = "none";
+            if (anchorRect && threadRect && (anchorRect.bottom <= threadRect.top + 2 || anchorRect.top >= threadRect.bottom - 2)) {
+              return false;
+            }
+            const sheetMaxH = Math.max(180, Math.round(containerRect.height * 0.72));
+            card.style.maxHeight = `${sheetMaxH}px`;
+            if (body) body.style.maxHeight = `${Math.max(120, sheetMaxH - 52)}px`;
+            return true;
+          }
+
+          menu.classList.remove("sheet-mode");
+          menu.classList.add("popover-mode");
+          card.classList.add("mode-popover");
+          const menuSize = {
+            width: card.offsetWidth || 280,
+            height: card.offsetHeight || 290
+          };
+          const pos = computeMessagePopoverPosition(anchorRect, containerRect, menuSize, {
+            isMe,
+            viewportWidth: vw,
+            isNarrow: false,
+            threadRect
+          });
+          if (pos.outOfView) return false;
+
+          card.style.left = `${pos.left}px`;
+          card.style.top = `${pos.top}px`;
+          card.style.maxHeight = `${pos.maxHeight}px`;
+          if (body) body.style.maxHeight = `${Math.max(110, pos.maxHeight - 52)}px`;
+          if (caret) {
+            caret.style.display = "block";
+            caret.style.left = `${pos.caretLeft}px`;
+            card.classList.add(pos.caretSide === "bottom" ? "caret-bottom" : "caret-top");
+          }
+          return true;
+        }
+
+        function detachMsgPopoverListeners() {
+          if (!activeMsgPopoverRepositionFn) return;
+          const thread = document.getElementById("direct-chat-messages");
+          if (thread) thread.removeEventListener("scroll", activeMsgPopoverRepositionFn);
+          window.removeEventListener("resize", activeMsgPopoverRepositionFn);
+          if (window.visualViewport) window.visualViewport.removeEventListener("resize", activeMsgPopoverRepositionFn);
+          activeMsgPopoverRepositionFn = null;
+        }
+
         function openMessageActionMenu(msgId, openerEl) {
           const msg = activeChatMessages.find(m => m && m.id === msgId);
           if (!msg || msg.deletedForEveryone) return;
@@ -5580,23 +5724,38 @@
 
           body.innerHTML = reactBar + rows;
           menu.classList.add("open");
-          menu.style.display = "flex";
+          menu.style.display = "block";
           menu.setAttribute("aria-hidden", "false");
+          positionMessageActionMenu(msgId, openerEl);
+
+          detachMsgPopoverListeners();
+          activeMsgPopoverRepositionFn = () => {
+            const m = document.getElementById("msg-action-menu");
+            if (!m || !m.classList.contains("open")) return;
+            const visible = positionMessageActionMenu(activeMsgMenuTargetId, lastMsgMenuOpener);
+            if (!visible) closeMessageActionMenu(false);
+          };
+          const thread = document.getElementById("direct-chat-messages");
+          if (thread) thread.addEventListener("scroll", activeMsgPopoverRepositionFn, { passive: true });
+          window.addEventListener("resize", activeMsgPopoverRepositionFn, { passive: true });
+          if (window.visualViewport) window.visualViewport.addEventListener("resize", activeMsgPopoverRepositionFn, { passive: true });
+
           if (typeof history !== "undefined" && history.pushState && (!history.state || history.state.sheet !== "msg-menu")) {
             try { history.pushState({ tab: activeTab, sheet: "msg-menu" }, "", window.location.href); } catch (_) {}
           }
-          const closeBtn = document.getElementById("msg-action-menu-close-btn");
-          if (closeBtn) closeBtn.focus();
+          const firstItem = body.querySelector("button:not([disabled])") || document.getElementById("msg-action-menu-close-btn");
+          if (firstItem) firstItem.focus();
         }
 
         function closeMessageActionMenu(restoreFocus = true) {
+          detachMsgPopoverListeners();
           const menu = document.getElementById("msg-action-menu");
           if (!menu) return;
-          menu.classList.remove("open");
+          menu.classList.remove("open", "sheet-mode", "popover-mode");
           menu.style.display = "none";
           menu.setAttribute("aria-hidden", "true");
           if (lastMsgMenuOpener && lastMsgMenuOpener.setAttribute) lastMsgMenuOpener.setAttribute("aria-expanded", "false");
-          if (restoreFocus && lastMsgMenuOpener && typeof lastMsgMenuOpener.focus === "function") {
+          if (restoreFocus && lastMsgMenuOpener && lastMsgMenuOpener.isConnected && typeof lastMsgMenuOpener.focus === "function") {
             lastMsgMenuOpener.focus();
           }
         }
@@ -8183,7 +8342,7 @@
             case 'open-direct-chat': openDirectChatModal(target.getAttribute('data-username')); break;
             case 'open-msg-menu': openMessageActionMenu(target.getAttribute('data-msg-id'), target); break;
             case 'close-msg-menu': closeMessageActionMenu(true); break;
-            case 'close-msg-menu-backdrop': if (e.target && e.target.id === 'msg-action-menu') closeMessageActionMenu(true); break;
+            case 'close-msg-menu-backdrop': if (e.target && (e.target.id === 'msg-action-menu' || e.target.classList.contains('msg-popover-backdrop'))) closeMessageActionMenu(true); break;
             case 'msg-menu-react': {
               const em = target.getAttribute('data-emoji');
               const mid = activeMsgMenuTargetId;

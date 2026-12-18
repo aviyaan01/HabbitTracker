@@ -729,6 +729,47 @@
               </button>
             </div>
           </div>
+
+          <!-- Message Action Popover / Sheet (Anchored inside chat dialog) -->
+          <div class="msg-popover-layer" id="msg-action-menu" aria-hidden="true">
+            <div class="msg-popover-backdrop" data-action="close-msg-menu-backdrop"></div>
+            <div class="msg-popover-card msg-action-sheet" id="msg-action-popover-card" role="menu" aria-label="Message actions" data-stop-propagation="true">
+              <span class="msg-popover-caret" id="msg-action-popover-caret" aria-hidden="true"></span>
+              <div class="msg-action-sheet-header">
+                <span class="msg-action-sheet-title">Message Actions</span>
+                <button type="button" class="sheet-close-btn" id="msg-action-menu-close-btn" data-action="close-msg-menu" aria-label="Close message actions">✕</button>
+              </div>
+              <div id="msg-action-menu-body" class="msg-action-sheet-body"></div>
+            </div>
+          </div>
+
+          <!-- Unsend (Delete for Everyone) Confirmation inside chat dialog -->
+          <div class="msg-inner-modal-layer" id="msg-unsend-confirm-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-unsend-title" data-action="close-unsend-confirm-backdrop">
+            <div class="modal-card settings-sheet-card msg-inner-card" style="max-width:360px;" data-stop-propagation="true">
+              <div class="settings-sheet-header">
+                <h2 id="msg-unsend-title" class="settings-sheet-title">🗑️ Delete for everyone?</h2>
+                <button type="button" class="sheet-close-btn" id="msg-unsend-close-btn" data-action="close-unsend-confirm" aria-label="Cancel">✕</button>
+              </div>
+              <div class="settings-sheet-body">
+                <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--muted);">Delete for everyone? The message will be removed from this chat. People may have already seen or copied it.</p>
+                <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
+                  <button type="button" class="btn btn-secondary" style="min-height:44px;padding:0 18px;" data-action="close-unsend-confirm">Cancel</button>
+                  <button type="button" class="btn btn-primary" id="msg-unsend-confirm-btn" style="min-height:44px;padding:0 18px;background:var(--danger);border-color:var(--danger);color:#fff;" data-action="confirm-unsend-message">Delete for everyone</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Message Info inside chat dialog -->
+          <div class="msg-inner-modal-layer" id="msg-info-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-info-title" data-action="close-msg-info-backdrop">
+            <div class="modal-card settings-sheet-card msg-inner-card" style="max-width:360px;" data-stop-propagation="true">
+              <div class="settings-sheet-header">
+                <h2 id="msg-info-title" class="settings-sheet-title">ℹ️ Message Info</h2>
+                <button type="button" class="sheet-close-btn" id="msg-info-close-btn" data-action="close-msg-info" aria-label="Close message info">✕</button>
+              </div>
+              <div class="settings-sheet-body" id="msg-info-body"></div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1026,45 +1067,6 @@
               <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Press Escape (or Android Back) to close the drawer, Settings, or Messages sheet first. Pressing Back from another tab returns to Daily before exiting.</p>
             </section>
           </div>
-        </div>
-      </div>
-
-      <!-- Message Action Menu Sheet (Keyboard, Long-press & Right-click) -->
-      <div class="modal-overlay msg-menu-overlay" id="msg-action-menu" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Message actions" data-action="close-msg-menu-backdrop">
-        <div class="modal-card msg-action-sheet" role="menu" data-stop-propagation="true">
-          <div class="msg-action-sheet-header">
-            <span class="msg-action-sheet-title">Message Actions</span>
-            <button type="button" class="sheet-close-btn" id="msg-action-menu-close-btn" data-action="close-msg-menu" aria-label="Close message actions">✕</button>
-          </div>
-          <div id="msg-action-menu-body" class="msg-action-sheet-body"></div>
-        </div>
-      </div>
-
-      <!-- Unsend (Delete for Everyone) Confirmation Modal -->
-      <div class="modal-overlay" id="msg-unsend-confirm-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-unsend-title" data-action="close-unsend-confirm-backdrop">
-        <div class="modal-card settings-sheet-card" style="max-width:380px;" data-stop-propagation="true">
-          <div class="settings-sheet-header">
-            <h2 id="msg-unsend-title" class="settings-sheet-title">🗑️ Delete for everyone?</h2>
-            <button type="button" class="sheet-close-btn" id="msg-unsend-close-btn" data-action="close-unsend-confirm" aria-label="Cancel">✕</button>
-          </div>
-          <div class="settings-sheet-body">
-            <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--muted);">Delete for everyone? The message will be removed from this chat. People may have already seen or copied it.</p>
-            <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;">
-              <button type="button" class="btn btn-secondary" style="min-height:44px;padding:0 18px;" data-action="close-unsend-confirm">Cancel</button>
-              <button type="button" class="btn btn-primary" id="msg-unsend-confirm-btn" style="min-height:44px;padding:0 18px;background:var(--danger);border-color:var(--danger);color:#fff;" data-action="confirm-unsend-message">Delete for everyone</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Message Info Modal -->
-      <div class="modal-overlay" id="msg-info-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-info-title" data-action="close-msg-info-backdrop">
-        <div class="modal-card settings-sheet-card" style="max-width:380px;" data-stop-propagation="true">
-          <div class="settings-sheet-header">
-            <h2 id="msg-info-title" class="settings-sheet-title">ℹ️ Message Info</h2>
-            <button type="button" class="sheet-close-btn" id="msg-info-close-btn" data-action="close-msg-info" aria-label="Close message info">✕</button>
-          </div>
-          <div class="settings-sheet-body" id="msg-info-body"></div>
         </div>
       </div>
 
