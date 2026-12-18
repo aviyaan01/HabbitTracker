@@ -101,6 +101,8 @@ async function startTestApp() {
   }
 
   async function close() {
+    if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     await new Promise((resolve) => setTimeout(resolve, 60));
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}

@@ -13,12 +13,15 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-// Ensure test environment variables are set before importing app
+// Ensure test environment variables and an isolated DB_PATH are set before importing app
+const securityTestTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ht-sec-test-'));
 process.env.NODE_ENV = 'test';
 process.env.DB_STORAGE_MODE = 'local';
+process.env.DB_PATH = path.join(securityTestTmpDir, 'db.json');
 process.env.ADMIN_PASSWORD = 'TestAdminPassword123!Secure';
 process.env.SESSION_SECRET = 'TestSessionSecret1234567890!Secure';
 process.env.PAYMENT_WEBHOOK_SECRET = 'TestPaymentWebhookSecret1234567890!';
@@ -43,8 +46,13 @@ describe('Habit Tracker Security Audit Test Suite', () => {
 
   after(async () => {
     if (server) {
+      if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
     }
+    try {
+      fs.rmSync(securityTestTmpDir, { recursive: true, force: true });
+    } catch (_) {}
   });
 
   // =================================================================

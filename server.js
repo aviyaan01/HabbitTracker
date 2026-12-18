@@ -894,9 +894,7 @@ const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '
 
 // NOTE: Centralized in src/reserved-usernames.js (kept in sync with firestore.rules isReservedUsername())
 const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername, isPrototypePollutionKey } = require('./src/reserved-usernames');
-
-// Unified minimum password length across register, profile update, restore, and sync-offline-account
-const MIN_PASSWORD_LENGTH = 6;
+const { MIN_PASSWORD_LENGTH, validateNewPassword } = require('./src/common-passwords');
 
 // =============================================
 // INPUT VALIDATION ENGINE (Zod)
@@ -1240,6 +1238,14 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
     });
   }
 
+  const pwPolicy = validateNewPassword(password, normalizedUser);
+  if (!pwPolicy.ok) {
+    return res.status(400).json({
+      error: pwPolicy.error,
+      code: pwPolicy.code
+    });
+  }
+
   // Include soft-deleted accounts so their usernames remain reserved during recovery.
   const existingUser = await dbAdapter.getUser(normalizedUser, { includeDeleted: true });
   if (existingUser) {
@@ -1380,7 +1386,7 @@ app.post('/api/auth/login', authRateLimiter, validateBody(LoginInputSchema), asy
   });
 });
 
-// User logout
+// User logout (current session)
 app.post('/api/auth/logout', async (req, res) => {
   const token = extractAuthToken(req);
 
@@ -1389,6 +1395,12 @@ app.post('/api/auth/logout', async (req, res) => {
   }
 
   res.json({ success: true, message: 'Logged out successfully.' });
+});
+
+// Revoke ALL active sessions for the authenticated user across every device
+app.post('/api/auth/logout-all', requireAuth, async (req, res) => {
+  await dbAdapter.deleteUserSessions(req.user);
+  res.json({ success: true, message: 'All active sessions have been revoked.' });
 });
 
 // Safe Public Client Configuration (Safe for frontend, exposes NO secrets)
@@ -1846,6 +1858,10 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
     let passwordChanged = false;
     // 7. Handle Password Update (Only when non-empty password is submitted; passwords are NOT trimmed)
     if (newPassword && typeof newPassword === 'string' && newPassword.length >= MIN_PASSWORD_LENGTH) {
+      const pwPolicy = validateNewPassword(newPassword, effectiveUsername);
+      if (!pwPolicy.ok) {
+        return res.status(400).json({ error: pwPolicy.error, code: pwPolicy.code });
+      }
       if (user.password) {
         const curCheck = currentPassword ? await verifyPasswordWithLegacyTrim(currentPassword, user.password) : { ok: false };
         if (!curCheck.ok) {
@@ -1917,28 +1933,60 @@ app.delete('/api/user/account', requireAuth, async (req, res) => {
   }
 });
 
-// Restore soft-deleted account within 30-day recovery window
+// Restore soft-deleted account within 30-day recovery window (with persistent lockout & timing equalization)
 app.post('/api/user/restore', authRateLimiter, validateBody(RestoreInputSchema), async (req, res) => {
   try {
     const { username: targetUsername, password } = req.body;
-
     const cleanUser = targetUsername;
-    const user = await dbAdapter.getUser(cleanUser, { includeDeleted: true });
-    if (!user || !user.isDeleted) {
-      return res.status(404).json({ error: 'No deactivated account pending recovery found for this username.' });
-    }
-    if (user.deletionScheduledAt && new Date(user.deletionScheduledAt) < new Date()) {
-      return res.status(410).json({ error: 'The 30-day recovery window for this account has expired.' });
+    const lockoutCfg = getLoginLockoutConfig();
+
+    const throttle = await dbAdapter.getLoginThrottle(cleanUser);
+    if (throttle && throttle.lockedUntil && throttle.lockedUntil > Date.now()) {
+      const retryAfter = Math.max(1, Math.ceil((throttle.lockedUntil - Date.now()) / 1000));
+      res.setHeader('Retry-After', String(retryAfter));
+      return res.status(429).json({
+        error: 'Too many failed restore attempts. Please try again later.',
+        code: 'ACCOUNT_TEMPORARILY_LOCKED',
+        retryAfter
+      });
     }
 
-    const storedPassword = user.password || user.passwordHash;
-    if (!storedPassword) {
-      return res.status(401).json({ error: 'This account has no password set and cannot be restored with password sign-in.' });
+    const user = await dbAdapter.getUser(cleanUser, { includeDeleted: true });
+    const isExpired = Boolean(user && user.deletionScheduledAt && new Date(user.deletionScheduledAt) < new Date());
+    const storedPassword = (user && user.isDeleted && !isExpired) ? (user.password || user.passwordHash) : null;
+
+    if (!user || !user.isDeleted || isExpired || !storedPassword) {
+      dummyBcryptCompareCount += 1;
+      await verifyPassword(password, DUMMY_BCRYPT_HASH);
+      const nextThrottle = await dbAdapter.recordLoginFailure(cleanUser, lockoutCfg);
+      if (nextThrottle && nextThrottle.lockedUntil && nextThrottle.lockedUntil > Date.now()) {
+        const retryAfter = Math.max(1, Math.ceil((nextThrottle.lockedUntil - Date.now()) / 1000));
+        res.setHeader('Retry-After', String(retryAfter));
+        return res.status(429).json({
+          error: 'Too many failed restore attempts. Please try again later.',
+          code: 'ACCOUNT_TEMPORARILY_LOCKED',
+          retryAfter
+        });
+      }
+      return res.status(401).json({ error: 'Unable to restore account with these credentials.' });
     }
+
     const restoreCheck = await verifyPasswordWithLegacyTrim(password, storedPassword);
     if (!restoreCheck.ok) {
-      return res.status(401).json({ error: 'Incorrect password.' });
+      const nextThrottle = await dbAdapter.recordLoginFailure(cleanUser, lockoutCfg);
+      if (nextThrottle && nextThrottle.lockedUntil && nextThrottle.lockedUntil > Date.now()) {
+        const retryAfter = Math.max(1, Math.ceil((nextThrottle.lockedUntil - Date.now()) / 1000));
+        res.setHeader('Retry-After', String(retryAfter));
+        return res.status(429).json({
+          error: 'Too many failed restore attempts. Please try again later.',
+          code: 'ACCOUNT_TEMPORARILY_LOCKED',
+          retryAfter
+        });
+      }
+      return res.status(401).json({ error: 'Unable to restore account with these credentials.' });
     }
+
+    await dbAdapter.clearLoginFailures(cleanUser);
     if (restoreCheck.usedLegacyTrim) {
       const newHash = await hashPassword(password);
       await dbAdapter.saveUser(cleanUser, { password: newHash });
@@ -2272,19 +2320,34 @@ async function verifySyncIdentityProof(req, existingUser) {
     }
   }
 
-  // 3. Check password (exact match first; legacy trimmed fallback for pre-migration accounts)
+  // 3. Check password (exact match first; legacy trimmed fallback for pre-migration accounts + per-account lockout)
   if (password && typeof password === 'string') {
     if (existingUser) {
+      const lockoutCfg = getLoginLockoutConfig();
+      const targetKey = existingUser.username.toLowerCase().trim();
+      const throttle = await dbAdapter.getLoginThrottle(targetKey);
+      if (throttle && throttle.lockedUntil && throttle.lockedUntil > Date.now()) {
+        const retryAfter = Math.max(1, Math.ceil((throttle.lockedUntil - Date.now()) / 1000));
+        return { verified: false, status: 429, retryAfter, error: 'Too many failed verification attempts. Please try again later.' };
+      }
       const pwCheck = await verifyPasswordWithLegacyTrim(password, existingUser.password);
       if (pwCheck.ok) {
+        await dbAdapter.clearLoginFailures(targetKey);
         return { verified: true, method: 'password', usedLegacyTrim: pwCheck.usedLegacyTrim };
+      }
+      const nextThrottle = await dbAdapter.recordLoginFailure(targetKey, lockoutCfg);
+      if (nextThrottle && nextThrottle.lockedUntil && nextThrottle.lockedUntil > Date.now()) {
+        const retryAfter = Math.max(1, Math.ceil((nextThrottle.lockedUntil - Date.now()) / 1000));
+        return { verified: false, status: 429, retryAfter, error: 'Too many failed verification attempts. Please try again later.' };
       }
       return { verified: false, error: 'Incorrect account password.' };
     } else {
-      if (password.length >= MIN_PASSWORD_LENGTH) {
+      const candidateUsername = String((req.body && req.body.username) || '').trim().toLowerCase();
+      const pwPolicy = validateNewPassword(password, candidateUsername);
+      if (pwPolicy.ok) {
         return { verified: true, method: 'password' };
       }
-      return { verified: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.` };
+      return { verified: false, error: pwPolicy.error };
     }
   }
 
@@ -2321,6 +2384,10 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
     const proof = await verifySyncIdentityProof(req, existingUser);
 
     if (!proof.verified) {
+      if (proof.status === 429) {
+        if (proof.retryAfter) res.setHeader('Retry-After', String(proof.retryAfter));
+        return res.status(429).json({ error: proof.error, code: 'ACCOUNT_TEMPORARILY_LOCKED', retryAfter: proof.retryAfter });
+      }
       return res.status(401).json({ error: proof.error || 'Authentication proof required.' });
     }
 

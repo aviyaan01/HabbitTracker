@@ -15,7 +15,7 @@ Status legend:
 | V3 | Price tampering (client modifies amount/plan in payment flow) | Critical | FIXED | `test/adversarial/step4-payments.test.js` (`CreateOrderInputSchema.strict()`, persisted `_orders`, integer minor-unit verification) | Step 4 |
 | V4 | Coupon/promo abuse (unlimited/race redemptions) | High | FIXED | `test/adversarial/step4-payments.test.js` (transactional `_coupons` + 20x concurrency race + global/per-user limits + `docs/security/payments.md`) | Step 4 |
 | V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | FIXED | `test/adversarial/step3-mass-assignment.test.js` (`.strict()` on all Zod schemas, removed `.passthrough()`/`z.any()`, centralized `PROTECTED_USER_FIELDS`) | Step 3 |
-| V6 | OTP / password brute force (missing rate limit / lockout) | High | OPEN | — | — |
+| V6 | OTP / password brute force (missing rate limit / lockout) | High | FIXED | `test/adversarial/step5-auth.test.js` (persistent per-account lockout added to `/api/auth/login`, `/api/user/restore`, `/api/auth/sync-offline-account`) | Step 5 |
 | V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
 | V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | OPEN | — | — |
 | V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | OPEN | — | — |
@@ -38,9 +38,9 @@ Status legend:
 | A2-11 | Open redirect on login/query params | Medium | Step 6 | OPEN | — | — |
 | A2-12 | Log injection & PII/token leakage in logs | Medium | Step 6/12 | OPEN | — | — |
 | A2-13 | ReDoS & huge/deep JSON / HPP parameter pollution | Medium | Step 6/10 | OPEN | — | — |
-| A2-14 | Weak passwords, common-password list, inconsistent trimming & timing side-channels | High | Step 5 | OPEN | — | — |
-| A2-15 | Username/email/password-reset enumeration | Medium | Step 5 | OPEN | — | — |
-| A2-16 | Session fixation & tokens surviving password change / logout | High | Step 5 | OPEN | — | — |
+| A2-14 | Weak passwords, common-password list, inconsistent trimming & timing side-channels | High | Step 5 | FIXED | `src/common-passwords.js` (breached password list, username==password check, 72-byte UTF-8 bcrypt limit), timing parity verified | Step 5 |
+| A2-15 | Username/email/password-reset enumeration | Medium | Step 5 | FIXED | `test/adversarial/step5-auth.test.js` (`login` + `restore` uniform 401 & dummy bcrypt parity, `/api/friends/:username` uniform 403) | Step 5 |
+| A2-16 | Session fixation & tokens surviving password change / logout | High | Step 5 | FIXED | Added `POST /api/auth/logout-all`, session rotation & revocation on password change/restore/delete verified in `step5-auth.test.js` | Step 5 |
 | A2-17 | Admin account lockout, TOTP 2FA option & admin audit logging | High | Step 2 | FIXED | Persistent `__admin__` lockout, `_admin_audit` log, opt-in RFC 6238 `ADMIN_TOTP_SECRET` in `server.js` + `step2-authz.test.js` | Step 2 |
 | A2-18 | Over-exposed API fields & stranger PII leaks (`uid`, `email`, `bloodGroup`) | High | Step 12 | OPEN | — | — |
 | A2-19 | Minors' data privacy (school `className` field, privacy defaults, COPPA/GDPR-K) | Medium | Step 12 | OPEN | — | — |
