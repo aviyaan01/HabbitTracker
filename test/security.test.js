@@ -37,6 +37,8 @@ describe('Habit Tracker Security Audit Test Suite', () => {
   before(async () => {
     await new Promise((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
+        server.keepAliveTimeout = 60000;
+        server.headersTimeout = 65000;
         const port = server.address().port;
         baseUrl = `http://127.0.0.1:${port}`;
         resolve();

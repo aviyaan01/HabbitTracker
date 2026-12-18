@@ -18,7 +18,7 @@ Status legend:
 | V6 | OTP / password brute force (missing rate limit / lockout) | High | FIXED | `test/adversarial/step5-auth.test.js` (persistent per-account lockout added to `/api/auth/login`, `/api/user/restore`, `/api/auth/sync-offline-account`) | Step 5 |
 | V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
 | V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | FIXED | `test/adversarial/step7-xss-csp.test.js` (real headless Chrome DOM+CSP verification across all tabs/chat/history, `esc()` on `renderHistory`/`renderDaily`/`renderAccountPage`, safe `importData()` sanitizer) | Step 7 |
-| V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | OPEN | — | — |
+| V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | FIXED | `src/media-guard.js` (PNG/JPEG/WebP magic-byte + <=2048x2048 dim + polyglot checks), `docs/security/uploads-design.md`, `test/adversarial/step8-uploads.test.js` | Step 8 |
 | V10 | Exposed `/.env`, `/.git/*`, DB/rules files, hardcoded/weak secrets, history leaks | Critical | FIXED | `test/adversarial/step1-secrets.test.js` (66 paths + startup >=32 char secrets + evidence key + canary log test) | Step 1 |
 | V11 | SQL/NoSQL injection & exposed DB consoles (`/adminer`, `/console`, operator injection) | High | FIXED | `test/adversarial/step6-injection.test.js` + `docs/security/sql-rules.md` (query operator/HPP array guard + uniform 404 console paths) | Step 6 |
 

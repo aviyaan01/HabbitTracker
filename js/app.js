@@ -4676,6 +4676,10 @@
         function handleProfilePhotoSelect(event) {
           const file = event.target.files && event.target.files[0];
           if (!file) return;
+          if (!/^image\/(?:png|jpeg|jpg|webp)$/i.test(file.type || '')) {
+            showToast('⚠️ Only PNG, JPEG, or WebP images are supported for avatars.');
+            return;
+          }
           if (file.size > 12 * 1024 * 1024) {
             showToast('⚠️ Image size exceeds 12MB. Please choose a smaller photo.');
             return;
@@ -4697,13 +4701,11 @@
                 tempAvatarPhoto = canvas.toDataURL('image/jpeg', 0.86);
                 updateAvatarPreviewDisplay(tempAvatarPhoto);
               } catch (err) {
-                tempAvatarPhoto = e.target.result;
-                updateAvatarPreviewDisplay(tempAvatarPhoto);
+                showToast('⚠️ Could not process image safely. Please try a different photo.');
               }
             };
             img.onerror = function () {
-              tempAvatarPhoto = e.target.result;
-              updateAvatarPreviewDisplay(tempAvatarPhoto);
+              showToast('⚠️ Invalid or unsupported image file. Please choose a PNG, JPEG, or WebP photo.');
             };
             img.src = e.target.result;
           };

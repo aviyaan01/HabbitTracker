@@ -1010,15 +1010,16 @@ const LoginInputSchema = z.object({
 }).strict();
 
 const { isSafeExternalHttpsUrl } = require('./src/net-guard');
+const { validateSafeAvatarDataUri } = require('./src/media-guard');
 
-const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
+const SafePhotoSchema = z.string().trim().max(132000).refine(val => {
   if (!val) return true;
   if (/^https:\/\//i.test(val)) {
     return isSafeExternalHttpsUrl(val);
   }
-  return /^data:image\/(?:jpe?g|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(val);
+  return validateSafeAvatarDataUri(val).ok;
 }, {
-  message: 'Photo must be a public HTTPS URL (no private/loopback hosts) or a base64 image data URI up to 120KB.'
+  message: 'Photo must be a public HTTPS URL (no private/loopback hosts) or a verified PNG/JPEG/WebP image up to 2048x2048.'
 }).optional().nullable();
 
 const RestoreInputSchema = z.object({
