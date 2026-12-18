@@ -29,7 +29,40 @@ function extractSafeFirebaseUid(obj, fallbackUsername = '') {
 }
 
 // NOTE: Centralized in src/reserved-usernames.js (kept in sync with firestore.rules isReservedUsername())
-const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername } = require('./reserved-usernames');
+const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername, isPrototypePollutionKey } = require('./reserved-usernames');
+
+const PROTECTED_USER_FIELDS = new Set([
+  'plan',
+  'role',
+  'isAdmin',
+  'emailVerified',
+  'firebaseUid',
+  'firebase_uid',
+  'uid',
+  'googleSub',
+  'isDeleted',
+  'deletedAt',
+  'deletionScheduledAt',
+  'authProvider',
+  'friends',
+  'friendRequests',
+  'sentFriendRequests',
+  'blockedUsers',
+  'pendingNudges',
+  'createdAt'
+]);
+
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripProtectedUserFields(patch) {
+  if (!patch || typeof patch !== 'object') return {};
+  const clean = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (UNSAFE_OBJECT_KEYS.has(k) || PROTECTED_USER_FIELDS.has(k)) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
 
 class DatabaseAdapter {
   constructor() {
@@ -483,6 +516,7 @@ class DatabaseAdapter {
   async saveUser(username, userData) {
     if (!username || !userData || typeof userData !== 'object') return false;
     const key = username.toLowerCase().trim();
+    if (!key || isPrototypePollutionKey(key)) return false;
 
     if (this.mode === 'firestore') {
       // Partial update support: split into public doc (client-visible) and _private doc (server-only)
@@ -492,7 +526,9 @@ class DatabaseAdapter {
 
       const publicData = {};
       const privateData = {};
-      for (const [k, v] of Object.entries(userData)) {
+      for (const k of Object.keys(userData)) {
+        if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+        const v = userData[k];
         if (v === undefined) continue;
         if (k === 'cloudBackup' || k === 'backup') continue;
         if (PRIVATE_FIELDS.has(k)) {
@@ -532,7 +568,9 @@ class DatabaseAdapter {
 
     const existing = this.memoryCache.users.get(key) || {};
     const definedUpdates = {};
-    for (const [k, v] of Object.entries(userData)) {
+    for (const k of Object.keys(userData)) {
+      if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+      const v = userData[k];
       if (v === undefined || k === 'cloudBackup' || k === 'backup') continue;
       definedUpdates[k] = v;
     }
@@ -3285,4 +3323,6 @@ class DatabaseAdapter {
 
 const dbAdapter = new DatabaseAdapter();
 dbAdapter.DatabaseAdapter = DatabaseAdapter;
+dbAdapter.PROTECTED_USER_FIELDS = PROTECTED_USER_FIELDS;
+dbAdapter.stripProtectedUserFields = stripProtectedUserFields;
 module.exports = dbAdapter;

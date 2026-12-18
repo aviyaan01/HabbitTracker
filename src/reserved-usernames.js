@@ -38,9 +38,34 @@ function isSystemAccount(username, userObj = null) {
 
 const isReservedUsername = isSystemAccount;
 
+const PROTOTYPE_DANGEROUS_KEYS = Object.freeze([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'tostring',
+  'valueof',
+  'tolocalestring',
+  'hasownproperty',
+  'isprototypeof',
+  'propertyisenumerable',
+  '__definegetter__',
+  '__definesetter__',
+  '__lookupgetter__',
+  '__lookupsetter__'
+]);
+
+const PROTOTYPE_DANGEROUS_SET = new Set(PROTOTYPE_DANGEROUS_KEYS);
+
+function isPrototypePollutionKey(val) {
+  if (!val || typeof val !== 'string') return false;
+  return PROTOTYPE_DANGEROUS_SET.has(val.toLowerCase().trim());
+}
+
 module.exports = {
   RESERVED_USERNAMES,
   SYSTEM_ACCOUNTS,
   isSystemAccount,
-  isReservedUsername
+  isReservedUsername,
+  PROTOTYPE_DANGEROUS_KEYS,
+  isPrototypePollutionKey
 };

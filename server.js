@@ -397,6 +397,37 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
+// Deep Prototype Pollution Guard: Reject any own key named __proto__, constructor, or prototype in parsed body/query/params
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RAW_PROTO_QUERY_RE = /(?:^|[?&])(?:__proto__|constructor|prototype)(?:=|\[|%5b)/i;
+function containsForbiddenProtoKey(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 25) return false;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      if (containsForbiddenProtoKey(node[i], depth + 1)) return true;
+    }
+    return false;
+  }
+  const ownKeys = Object.getOwnPropertyNames(node);
+  for (const key of ownKeys) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) return true;
+    if (containsForbiddenProtoKey(node[key], depth + 1)) return true;
+  }
+  return false;
+}
+
+app.use((req, res, next) => {
+  if (
+    RAW_PROTO_QUERY_RE.test(String(req.originalUrl || req.url || '')) ||
+    containsForbiddenProtoKey(req.body) ||
+    containsForbiddenProtoKey(req.query) ||
+    containsForbiddenProtoKey(req.params)
+  ) {
+    return res.status(400).json({ error: 'Forbidden property key in payload.', code: 'FORBIDDEN_KEY' });
+  }
+  return next();
+});
+
 // Reject traversal segments, null bytes, backslashes, and dotfiles early with uniform non-reflective 404
 app.use((req, res, next) => {
   const rawUrl = String(req.originalUrl || req.url || '').split('?')[0].split('#')[0];
@@ -854,7 +885,7 @@ async function aiCoachRateLimiter(req, res, next) {
 const ALLOWED_NUDGE_EMOJIS = ['🔥', '👏', '💪', '⚡', '🎉', '❤️', '🌟', '🚀'];
 
 // NOTE: Centralized in src/reserved-usernames.js (kept in sync with firestore.rules isReservedUsername())
-const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername } = require('./src/reserved-usernames');
+const { SYSTEM_ACCOUNTS, isSystemAccount, isReservedUsername, isPrototypePollutionKey } = require('./src/reserved-usernames');
 
 // Unified minimum password length across register, profile update, restore, and sync-offline-account
 const MIN_PASSWORD_LENGTH = 6;
@@ -911,19 +942,24 @@ const UserSearchQuerySchema = z.object({
         .min(2, 'Search query must be between 2 and 30 characters.')
         .max(30, 'Search query must be between 2 and 30 characters.')
     )
-});
+}).strict();
+
+const SafeUsernameField = z.string()
+  .trim()
+  .regex(/^[a-z0-9_]{3,20}$/, 'Username must be 3-20 lowercase letters, numbers, or underscores.')
+  .refine(val => !isPrototypePollutionKey(val), 'This username is not available.');
 
 const RegisterInputSchema = z.object({
-  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Username must be 3-20 lowercase letters, numbers, or underscores.'),
+  username: SafeUsernameField,
   fullName: z.string().trim().min(2, 'Full name must be 2-60 characters.').max(60, 'Full name must be 2-60 characters.'),
   className: z.string().trim().min(1, 'Class must be 1-30 characters.').max(30, 'Class must be 1-30 characters.'),
   password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
-});
+}).strict();
 
 const LoginInputSchema = z.object({
   username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Enter a valid username.'),
   password: z.string().min(1, 'Password is required').max(128)
-});
+}).strict();
 
 const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
   if (!val) return true;
@@ -933,20 +969,29 @@ const SafePhotoSchema = z.string().trim().max(120000).refine(val => {
 }).optional().nullable();
 
 const RestoreInputSchema = z.object({
-  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/, 'Enter a valid username.'),
+  username: SafeUsernameField,
   password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`).max(128)
-});
+}).strict();
+
+const GoogleAuthInputSchema = z.object({
+  credential: z.string().max(8192).optional(),
+  access_token: z.string().max(4096).optional(),
+  restoreAccount: z.boolean().optional(),
+  // Legacy unused client fields kept only so handler can return domain-specific ACCESS_TOKEN_NOT_SUPPORTED / CREDENTIAL_REQUIRED codes
+  email: z.string().max(120).optional(),
+  name: z.string().max(120).optional()
+}).strict();
 
 const ProfileUpdateInputSchema = z.object({
   fullName: z.string().trim().max(60).optional().or(z.literal('')),
   className: z.string().trim().max(30).optional().or(z.literal('')),
-  username: z.string().trim().regex(/^[a-z0-9_]{3,20}$/).optional(),
+  username: SafeUsernameField.optional(),
   email: z.string().trim().max(120).optional().nullable().or(z.literal('')),
   bloodGroup: z.string().trim().max(20).optional().or(z.literal('')),
   photo: SafePhotoSchema.optional().or(z.literal('')),
   currentPassword: z.string().optional().or(z.literal('')),
   newPassword: z.string().min(MIN_PASSWORD_LENGTH).max(128).optional().or(z.literal(''))
-}).passthrough();
+}).strict();
 
 const FREE_PLAN_HABIT_LIMIT = 5;
 const MAX_BACKUP_BYTES = 900 * 1024; // 900 KB safety ceiling below Firestore's 1 MiB document limit
@@ -954,28 +999,38 @@ const MAX_BACKUP_BYTES = 900 * 1024; // 900 KB safety ceiling below Firestore's 
 const HabitEntrySchema = z.union([
   z.string().trim().min(1, 'Habit name cannot be empty.').max(100, 'Habit name cannot exceed 100 characters.'),
   z.object({
-    name: z.string().trim().min(1, 'Habit name is required.').max(100, 'Habit name cannot exceed 100 characters.')
-  }).passthrough()
+    id: z.union([z.string().max(64), z.number()]).optional(),
+    name: z.string().trim().min(1, 'Habit name is required.').max(100, 'Habit name cannot exceed 100 characters.'),
+    category: z.string().max(64).optional(),
+    streak: z.number().int().min(0).optional(),
+    completedDates: z.array(z.string().max(32)).max(2000).optional(),
+    days: z.array(z.string().max(16)).max(14).nullable().optional(),
+    reminderTime: z.string().max(32).nullable().optional(),
+    createdAt: z.union([z.string().max(64), z.number()]).optional(),
+    paused: z.boolean().optional(),
+    color: z.string().max(32).optional(),
+    icon: z.string().max(16).optional()
+  }).strict()
 ]);
 
 const ActivityInputSchema = z.object({
   highestStreak: z.number().or(z.string()).optional(),
   todayCompleted: z.number().or(z.string()).optional(),
   todayTotal: z.number().or(z.string()).optional()
-}).passthrough();
+}).strict();
 
 const SyncDataInnerSchema = z.object({
   basic_habit_names: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
   habits: z.array(HabitEntrySchema).max(100).optional(),
   activity: ActivityInputSchema.optional()
-}).passthrough();
+}).strict();
 
 const SyncInputSchema = z.object({
   basic_habit_names: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
   habits: z.array(HabitEntrySchema).max(100).optional(),
   activity: ActivityInputSchema.optional(),
   data: SyncDataInnerSchema.optional()
-}).passthrough();
+}).strict();
 
 const CompletionsDaySchema = z.record(
   z.string().max(128),
@@ -993,28 +1048,59 @@ const DailyTaskItemSchema = z.object({
   text: z.string().max(200).optional(),
   done: z.boolean().optional(),
   reminderTime: z.string().max(32).nullable().optional()
-}).passthrough();
+}).strict();
 
 const DailyTasksSchema = z.record(
   z.string().max(64),
   z.array(DailyTaskItemSchema).max(200)
 ).refine((obj) => Object.keys(obj).length <= 2000, 'Too many daily task date entries in backup.');
 
-const BoundedRecordSchema = z.record(
-  z.string().max(128),
-  z.any()
-).refine((obj) => Object.keys(obj).length <= 500, 'Too many entries in backup metadata map.');
+const WeeklyMetaSchema = z.object({
+  focus: z.string().max(300).optional(),
+  reward: z.string().max(300).optional(),
+  affirmation: z.string().max(300).optional(),
+  profileName: z.string().max(100).optional(),
+  goalPercent: z.number().min(0).max(100).optional(),
+  weekStart: z.string().max(32).optional()
+}).strict();
+
+const HabitHistoryEntrySchema = z.object({
+  date: z.string().max(32),
+  time: z.string().max(64).optional(),
+  realTimeStr: z.string().max(32).optional(),
+  status: z.union([z.boolean(), z.string().max(32), z.number()])
+}).strict();
+
+const HabitHistorySchema = z.record(
+  z.string().max(64),
+  z.array(HabitHistoryEntrySchema).max(1000)
+).refine((obj) => Object.keys(obj).length <= 500, 'Too many entries in habitHistory.');
+
+const ActiveChallengeEntrySchema = z.union([
+  z.string().max(64),
+  z.object({
+    id: z.string().max(64),
+    startedAt: z.union([z.number(), z.string().max(64)]).optional()
+  }).strict()
+]);
 
 const BackupInputSchema = z.object({
+  version: z.string().max(16).optional(),
+  app: z.string().max(32).optional(),
+  username: z.string().max(30).optional(),
   habits: z.array(HabitEntrySchema).max(500).optional(),
   completions: CompletionsSchema.optional(),
   dailyTasks: DailyTasksSchema.optional(),
-  weeklyMeta: BoundedRecordSchema.optional(),
-  habitHistory: BoundedRecordSchema.optional(),
-  activeChallenges: z.array(z.any()).max(200).optional(),
+  weeklyMeta: WeeklyMetaSchema.optional(),
+  habitHistory: HabitHistorySchema.optional(),
+  activeChallenges: z.array(ActiveChallengeEntrySchema).max(200).optional(),
   activity: ActivityInputSchema.optional(),
+  userStats: z.object({
+    totalPoints: z.number().optional(),
+    currentStreak: z.number().optional()
+  }).strict().optional(),
   exportedAt: z.string().max(64).optional()
-}).passthrough();
+}).strict();
 
 function extractHabitNames(rawHabits) {
   if (!Array.isArray(rawHabits)) return [];
@@ -1049,24 +1135,32 @@ function checkHabitPlanLimit(user, habitNames) {
 }
 
 const SyncOfflineAccountSchema = z.object({
-  username: z.string().trim().min(3).max(30),
-  email: z.string().trim().max(120).optional(),
+  username: z.string().trim().min(3).max(30).refine(val => !isPrototypePollutionKey(val), 'This username is not available.'),
+  email: z.string().trim().max(120).optional().nullable(),
   fullName: z.string().trim().max(80).optional(),
+  className: z.string().trim().max(30).optional(),
   photo: SafePhotoSchema,
   password: z.string().max(128).optional(),
-  idToken: z.string().optional()
-}).passthrough();
+  idToken: z.string().optional(),
+  habits: z.array(HabitEntrySchema).max(100).optional()
+}).strict();
 
 const FriendActionInputSchema = z.object({
   friendUsername: z.string().trim().min(1, 'Friend username is required').max(30)
-});
+}).strict();
 
 const NudgeInputSchema = z.object({
   friendUsername: z.string().trim().min(1, 'Friend username is required').max(30),
   emoji: z.string().max(10).optional(),
   requireToUid: z.boolean().optional(),
   strict: z.boolean().optional()
-});
+}).strict();
+
+const DeliverPendingInputSchema = z.object({
+  username: z.string().trim().max(30).optional(),
+  idToken: z.string().max(8192).optional(),
+  firebaseUid: z.string().max(256).optional()
+}).strict();
 
 const SendMessageInputSchema = z.object({
   friendUsername: z.string().trim().min(1, "Friend username is required").max(30),
@@ -1077,36 +1171,45 @@ const SendMessageInputSchema = z.object({
     total: z.number().or(z.string().regex(/^\d+$/)).optional(),
     streak: z.number().or(z.string().regex(/^\d+$/)).optional(),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z?)?$/, "Date must be in YYYY-MM-DD or ISO 8601 format").optional()
-  }).optional()
-});
+  }).strict().optional()
+}).strict();
 
 const EditMessageInputSchema = z.object({
   conversationWith: z.string().trim().min(1, "conversationWith is required").max(30),
   text: z.string().min(1, "Edited message cannot be empty.").max(500, "Message text cannot exceed 500 characters."),
   expectedEditCount: z.number().int().min(0).max(100).optional()
-});
+}).strict();
 
 const ALLOWED_MESSAGE_REACTIONS = ["👍", "❤️", "🔥", "🎉", "😂", "👏"];
 const ReactMessageInputSchema = z.object({
   conversationWith: z.string().trim().min(1).max(30),
   emoji: z.string().refine(v => ALLOWED_MESSAGE_REACTIONS.includes(v), { message: "Unsupported reaction emoji." })
-});
+}).strict();
 
 const ReportMessageInputSchema = z.object({
   conversationWith: z.string().trim().min(1).max(30),
   reason: z.string().trim().min(1).max(120).optional()
-});
+}).strict();
 
 const AICoachInputSchema = z.object({
   prompt: z.string().trim().min(1, 'Prompt is required').max(2000),
   streak: z.number().int().nonnegative().optional(),
   completionRate: z.number().min(0).max(100).optional(),
-  habits: z.array(z.any()).max(100).optional()
-});
+  habits: z.array(
+    z.union([
+      z.string().max(300),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.record(z.string().max(64), z.unknown()),
+      z.array(z.unknown())
+    ])
+  ).max(100).optional()
+}).strict();
 
 const ChallengeStartInputSchema = z.object({
   challengeId: z.string().trim().min(1, 'challengeId is required').max(50)
-});
+}).strict();
 
 const AdminLoginInputSchema = z.object({
   password: z.string().min(1, 'Password is required').max(256),
@@ -1122,7 +1225,7 @@ app.post('/api/auth/register', authRateLimiter, validateBody(RegisterInputSchema
   const { username, fullName, className, password } = req.body;
   const normalizedUser = username;
 
-  if (isSystemAccount(normalizedUser)) {
+  if (isSystemAccount(normalizedUser) || isPrototypePollutionKey(normalizedUser)) {
     return res.status(400).json({
       error: 'This username is not available. Please choose another one.',
       code: 'RESERVED_USERNAME'
@@ -1167,7 +1270,7 @@ app.get('/api/auth/check-username', authRateLimiter, async (req, res) => {
   if (!/^[a-z0-9_]{3,20}$/.test(username)) {
     return res.json({ available: false, reason: 'invalid_format', error: 'Username must be 3-20 lowercase letters, numbers, or underscores.' });
   }
-  if (isSystemAccount(username)) {
+  if (isSystemAccount(username) || isPrototypePollutionKey(username)) {
     return res.json({ available: false, username, reason: 'reserved', error: 'This username is not available. Please choose another one.' });
   }
   const user = await dbAdapter.getUser(username, { includeDeleted: true });
@@ -1441,7 +1544,7 @@ async function verifyGoogleIdToken(credential) {
 }
 
 // Google Sign-In Endpoint with Strict Cryptographic ID Token Verification (ADR 0010)
-app.post('/api/auth/google', authRateLimiter, async (req, res) => {
+app.post('/api/auth/google', authRateLimiter, validateBody(GoogleAuthInputSchema), async (req, res) => {
   try {
     const { credential, access_token, restoreAccount } = req.body || {};
 
@@ -1641,7 +1744,7 @@ app.put('/api/user/profile', requireAuth, validateBody(ProfileUpdateInputSchema)
           });
         }
 
-        if (isSystemAccount(normalizedNewUser)) {
+        if (isSystemAccount(normalizedNewUser) || isPrototypePollutionKey(normalizedNewUser)) {
           return res.status(400).json({ error: 'This username is reserved and cannot be chosen.' });
         }
 
@@ -2203,7 +2306,7 @@ app.post('/api/auth/sync-offline-account', authRateLimiter, validateBody(SyncOff
       });
     }
 
-    if (isSystemAccount(normUser, existingUser)) {
+    if (isSystemAccount(normUser, existingUser) || isPrototypePollutionKey(normUser)) {
       return res.status(401).json({ error: 'System accounts cannot be modified or synced.', code: 'SYSTEM_ACCOUNT_LOCKED' });
     }
 
@@ -2554,7 +2657,7 @@ app.post('/api/friends/nudge', requireAuth, nudgeRateLimiter, validateBody(Nudge
 app.post('/api/nudge', requireAuth, nudgeRateLimiter, validateBody(NudgeInputSchema), handleNudge);
 
 // Deliver queued nudges for authenticated user once Firebase UID is cryptographically verified (ADR 0014)
-app.post('/api/nudges/deliver-pending', requireAuth, async (req, res) => {
+app.post('/api/nudges/deliver-pending', requireAuth, validateBody(DeliverPendingInputSchema), async (req, res) => {
   try {
     const currentUsername = req.user;
     if (req.body && req.body.username && String(req.body.username).toLowerCase().trim() !== currentUsername.toLowerCase()) {

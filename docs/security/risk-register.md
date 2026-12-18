@@ -14,7 +14,7 @@ Status legend:
 | V2 | IDOR (sequential/guessable IDs leaking other users' data) | Critical | FIXED | `test/adversarial/step2-authz.test.js` (closed `/api/friends/:username` existence oracle 404 vs 403 + verified all IDOR routes) | Step 2 |
 | V3 | Price tampering (client modifies amount/plan in payment flow) | Critical | OPEN | — | — |
 | V4 | Coupon/promo abuse (unlimited/race redemptions) | High | OPEN | — | — |
-| V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | OPEN | — | — |
+| V5 | Mass assignment (`role:admin`, `plan:pro`, `emailVerified:true`, `__proto__`) | Critical | FIXED | `test/adversarial/step3-mass-assignment.test.js` (`.strict()` on all Zod schemas, removed `.passthrough()`/`z.any()`, centralized `PROTECTED_USER_FIELDS`) | Step 3 |
 | V6 | OTP / password brute force (missing rate limit / lockout) | High | OPEN | — | — |
 | V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
 | V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | OPEN | — | — |
@@ -27,7 +27,7 @@ Status legend:
 |---|---|---|---|---|---|---|
 | A2-01 | Sequential / guessable object IDs | Medium | Step 2 | FIXED | `src/database.js` (`msg_` & `nudge_` use `crypto.randomUUID()`), verified in `test/adversarial/step2-authz.test.js` | Step 2 |
 | A2-02 | Missing function-level authorization & spoofed headers | High | Step 2 | VERIFIED-EXISTING | `test/adversarial/step2-authz.test.js` (spoofed `X-Admin`/`X-Original-URL`/query params ignored across protected routes) | Step 2 |
-| A2-03 | Prototype pollution & unsafe object lookups | High | Step 3 | OPEN | — | — |
+| A2-03 | Prototype pollution & unsafe object lookups | High | Step 3 | FIXED | Deep `__proto__`/`constructor`/`prototype` key blocker + `isPrototypePollutionKey` username check in `test/adversarial/step3-mass-assignment.test.js` | Step 3 |
 | A2-04 | Client-trusted streaks / completions / leaderboard cheating | Medium | Step 11 | OPEN | — | — |
 | A2-05 | Plan & habit-limit bypass across sync/backup/import/restore | High | Step 11 | OPEN | — | — |
 | A2-06 | Username / friend / message race conditions & TOCTOU | High | Step 11 | OPEN | — | — |
