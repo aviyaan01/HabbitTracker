@@ -5583,9 +5583,16 @@
           const bannerText = document.getElementById("chat-composer-banner-text");
           const sendLabel = document.getElementById("direct-chat-send-label");
           if (!banner || !bannerText) return;
+          const footer = banner.parentElement || (typeof document.querySelector === "function" ? document.querySelector("#direct-chat-modal .chat-footer-controls") : null);
+          if (footer && footer.classList) {
+            footer.classList.toggle("is-editing", Boolean(chatEditTarget));
+            footer.classList.toggle("is-replying", Boolean(!chatEditTarget && chatReplyTarget));
+          }
           if (chatEditTarget) {
             banner.style.display = "flex";
-            bannerText.textContent = "✏️ Editing message";
+            const rawPreview = String(chatEditTarget.originalText || "").replace(/\s+/g, " ").trim();
+            const preview = rawPreview.length > 48 ? `${rawPreview.slice(0, 48)}…` : rawPreview;
+            bannerText.textContent = preview ? `✏️ Editing: ${preview}` : "✏️ Editing message";
             if (sendLabel) sendLabel.textContent = "✓ Save";
           } else if (chatReplyTarget) {
             banner.style.display = "flex";
@@ -5594,6 +5601,18 @@
           } else {
             banner.style.display = "none";
             if (sendLabel) sendLabel.textContent = "Send";
+          }
+          if (typeof document.querySelectorAll === "function") {
+            document.querySelectorAll("#direct-chat-messages .chat-msg-row.is-editing-target").forEach(el => {
+              if (!chatEditTarget || el.getAttribute("data-msg-id") !== chatEditTarget.id) {
+                el.classList.remove("is-editing-target");
+              }
+            });
+            if (chatEditTarget && chatEditTarget.id && typeof document.querySelector === "function") {
+              const safeId = (typeof CSS !== "undefined" && CSS.escape) ? CSS.escape(chatEditTarget.id) : String(chatEditTarget.id).replace(/["\\]/g, "\\$&");
+              const activeRow = document.querySelector(`#direct-chat-messages .chat-msg-row[data-msg-id="${safeId}"]`);
+              if (activeRow && activeRow.classList) activeRow.classList.add("is-editing-target");
+            }
           }
         }
 
@@ -5604,6 +5623,17 @@
           chatReplyTarget = null;
           chatEditTarget = { id: msg.id, originalText: msg.text || "", editCount: Number(msg.editCount) || 0, savedDraft };
           updateChatComposerModeUI();
+          if (typeof document.querySelector === "function") {
+            const scrollTargetIntoView = () => {
+              const safeId = (typeof CSS !== "undefined" && CSS.escape) ? CSS.escape(msg.id) : String(msg.id).replace(/["\\]/g, "\\$&");
+              const targetRow = document.querySelector(`#direct-chat-messages .chat-msg-row[data-msg-id="${safeId}"]`);
+              if (targetRow && typeof targetRow.scrollIntoView === "function") {
+                try { targetRow.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) { targetRow.scrollIntoView(); }
+              }
+            };
+            if (typeof requestAnimationFrame === "function") requestAnimationFrame(scrollTargetIntoView);
+            else scrollTargetIntoView();
+          }
           if (input) {
             input.value = msg.text || "";
             input.focus();
@@ -6110,8 +6140,9 @@
 
             if (msg.deletedForEveryone) {
               const tombText = isMe ? "You deleted this message" : "🚫 This message was deleted";
-              return `
-        <div class="chat-msg-row ${isMe ? "me" : "them"}" data-msg-id="${esc(msg.id)}">
+              const isEditingTarget = Boolean(chatEditTarget && chatEditTarget.id === msg.id);
+            return `
+        <div class="chat-msg-row ${isMe ? "me" : "them"}${isEditingTarget ? " is-editing-target" : ""}" data-msg-id="${esc(msg.id)}">
           <div class="chat-bubble ${isMe ? "me" : "them"} chat-tombstone">${tombText}</div>
           <div class="chat-msg-time">${esc(timeStr)}</div>
         </div>`;
@@ -6155,8 +6186,9 @@
               }).join("")}</div>`;
             }
 
+            const isEditingTarget = Boolean(chatEditTarget && chatEditTarget.id === msg.id);
             return `
-        <div class="chat-msg-row ${isMe ? "me" : "them"}" data-msg-id="${esc(msg.id)}">
+        <div class="chat-msg-row ${isMe ? "me" : "them"}${isEditingTarget ? " is-editing-target" : ""}" data-msg-id="${esc(msg.id)}">
           <div class="chat-msg-bubble-wrap">
             <div class="chat-bubble ${isMe ? "me" : "them"}">
               ${replyHtml}
