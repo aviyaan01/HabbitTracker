@@ -159,22 +159,36 @@ async function backfillFirestoreUserUid(username, uid, email) {
 
 // Production Secrets Validation & Hygiene
 const KNOWN_DEFAULTS = new Set([
-  'secret', 'secret123', 'admin', 'admin123', 'password', 'password123',
-  '12345678', '1234567890', 'changeme', 'default', 'root', 'test1234',
-  'supersecret', 'secretpassword'
+  'secret', 'secret123', 'admin', 'admin123', 'admin@123', 'password', 'password123',
+  '123456', '12345678', '1234567890', 'changeme', 'changeme123', 'default', 'root',
+  'test', 'test1234', 'supersecret', 'supersecret123', 'secretpassword',
+  'qwerty123', 'letmein', 'adminadmin', 'habbittracker-dev-evidence-key',
+  'your_random_session_secret_key_here',
+  'your_payment_webhook_secret_min_16_chars',
+  'your_payment_webhook_secret_min_32_chars',
+  'your_stripe_webhook_secret',
+  'your_secure_admin_password_min_16_chars',
+  'your_64_hex_char_encryption_key',
+  'your_dedicated_64_hex_char_evidence_key'
 ]);
+const PLACEHOLDER_SECRET_RE = /^your_(?:random|payment|stripe|secure|dedicated|64_hex|secret)[a-z0-9_]*$/i;
+const REPEATED_WEAK_TOKENS = ['supersecret123', 'admin@123', '123456', 'password', 'secret', 'changeme'];
 
 function validateSecretsConfig(options = {}) {
   const exitOnError = options.exitOnError !== false;
   const isProd = process.env.NODE_ENV === 'production';
   const errors = [];
 
-  const checkSecret = (name, val, minLen = 16) => {
+  const checkSecret = (name, val, minLen = 32) => {
     if (!val || typeof val !== 'string' || !val.trim()) {
       return `${name} is missing.`;
     }
     const clean = val.trim();
-    if (KNOWN_DEFAULTS.has(clean.toLowerCase())) {
+    const lower = clean.toLowerCase();
+    const isRepeatedWeak = REPEATED_WEAK_TOKENS.some(
+      tok => lower === tok || (lower.startsWith(tok) && lower.slice(tok.length).startsWith(tok))
+    );
+    if (KNOWN_DEFAULTS.has(lower) || PLACEHOLDER_SECRET_RE.test(lower) || isRepeatedWeak) {
       return `${name} is set to an insecure default value. A strong unique secret is required.`;
     }
     if (clean.length < minLen) {
@@ -184,12 +198,15 @@ function validateSecretsConfig(options = {}) {
   };
 
   const adminPassErr = checkSecret('ADMIN_PASSWORD', process.env.ADMIN_PASSWORD, 16);
-  const sessionSecretErr = checkSecret('SESSION_SECRET', process.env.SESSION_SECRET, 16);
-  const paymentSecretErr = checkSecret('PAYMENT_WEBHOOK_SECRET', process.env.PAYMENT_WEBHOOK_SECRET, 16);
+  const sessionSecretErr = checkSecret('SESSION_SECRET', process.env.SESSION_SECRET, 32);
+  const webhookSecretVal = process.env.PAYMENT_WEBHOOK_SECRET || process.env.STRIPE_WEBHOOK_SECRET;
+  const paymentSecretErr = checkSecret('PAYMENT_WEBHOOK_SECRET', webhookSecretVal, 32);
+  const evidenceKeyErr = checkSecret('MESSAGE_EVIDENCE_KEY', process.env.MESSAGE_EVIDENCE_KEY, 32);
 
   if (adminPassErr) errors.push(adminPassErr);
   if (sessionSecretErr) errors.push(sessionSecretErr);
   if (paymentSecretErr) errors.push(paymentSecretErr);
+  if (evidenceKeyErr) errors.push(evidenceKeyErr);
 
   // Forbid NODE_ENV=test on production cloud runtimes (Render, Cloud Run / K_SERVICE)
   if (process.env.NODE_ENV === 'test' && (process.env.RENDER || process.env.K_SERVICE)) {
@@ -231,7 +248,7 @@ function validateSecretsConfig(options = {}) {
     if (errors.length > 0) {
       errors.forEach(err => logger.error('FATAL SECURITY CONFIGURATION ERROR', { error: err }));
       logger.error('The server refuses to start in production with unsafe secrets.');
-      logger.error('Please configure strong secrets (>= 16 characters) in your environment.');
+      logger.error('Please configure strong secrets (ADMIN_PASSWORD >= 16 chars; SESSION_SECRET, PAYMENT_WEBHOOK_SECRET, MESSAGE_EVIDENCE_KEY >= 32 chars).');
       if (exitOnError) {
         process.exit(1);
       }
@@ -379,6 +396,30 @@ app.use(express.json({
   }
 }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+// Reject traversal segments, null bytes, backslashes, and dotfiles early with uniform non-reflective 404
+app.use((req, res, next) => {
+  const rawUrl = String(req.originalUrl || req.url || '').split('?')[0].split('#')[0];
+  let decoded = rawUrl;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const nextDecoded = decodeURIComponent(decoded);
+      if (nextDecoded === decoded) break;
+      decoded = nextDecoded;
+    } catch (_) {
+      return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    }
+  }
+  const combined = `${rawUrl}\n${decoded}`;
+  const hasNullOrBackslash = combined.includes('\0') || combined.includes('\\');
+  const hasTraversal = /(^|[\\/])\.\.([\\/]|$)/.test(combined);
+  const isWellKnownAllowed = /^\/\.well-known\/security\.txt$/i.test(decoded);
+  const hasDotfile = !decoded.startsWith('/api/') && !isWellKnownAllowed && /(^|\/)\.[^/]*/.test(combined);
+  if (hasNullOrBackslash || hasTraversal || hasDotfile) {
+    return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+  }
+  return next();
+});
 
 // Static files serving — explicit allowlist of public web assets only (never serve repo root)
 const PUBLIC_STATIC_FILES = new Map([
@@ -3499,10 +3540,15 @@ if (process.env.NODE_ENV === 'test') {
 }
 
 // =============================================
-// 404 CATCH-ALL FOR API ROUTES
+// 404 CATCH-ALL FOR API ROUTES & UNMATCHED PATHS
+// Uniform JSON 404 prevents Express default path-reflecting HTML and existence oracles
 // =============================================
 app.all('/api/*', (req, res) => {
   res.status(404).json({ error: 'API endpoint not found', code: 'NOT_FOUND' });
+});
+
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
 });
 
 // =============================================

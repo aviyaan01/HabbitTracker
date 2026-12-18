@@ -1880,8 +1880,29 @@ class DatabaseAdapter {
   }
 
   _getEvidenceEncryptionKey() {
-    const raw = process.env.MESSAGE_EVIDENCE_KEY || process.env.SESSION_SECRET || "habbittracker-dev-evidence-key";
+    const dedicated = (process.env.MESSAGE_EVIDENCE_KEY || '').trim();
+    if (dedicated) {
+      if (process.env.NODE_ENV === 'production' && dedicated.length < 32) {
+        throw new Error('MESSAGE_EVIDENCE_KEY must be at least 32 characters in production.');
+      }
+      return crypto.createHash("sha256").update(dedicated).digest();
+    }
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('MESSAGE_EVIDENCE_KEY must be configured in production.');
+    }
+    const raw = process.env.SESSION_SECRET || "habbittracker-dev-evidence-key";
     return crypto.createHash("sha256").update(String(raw)).digest();
+  }
+
+  _getEvidenceDecryptionKeys() {
+    const keys = [this._getEvidenceEncryptionKey()];
+    const prevRaw = (process.env.MESSAGE_EVIDENCE_KEY_PREV || '').trim();
+    if (prevRaw) {
+      for (const prev of prevRaw.split(',').map((s) => s.trim()).filter(Boolean)) {
+        keys.push(crypto.createHash("sha256").update(prev).digest());
+      }
+    }
+    return keys;
   }
 
   _encryptEvidence(payloadObj) {
@@ -1901,14 +1922,22 @@ class DatabaseAdapter {
 
   _decryptEvidence(encObj) {
     if (!encObj || !encObj.iv || !encObj.tag || !encObj.ciphertext) return null;
-    const key = this._getEvidenceEncryptionKey();
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(encObj.iv, "base64"));
-    decipher.setAuthTag(Buffer.from(encObj.tag, "base64"));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(encObj.ciphertext, "base64")),
-      decipher.final()
-    ]);
-    return JSON.parse(decrypted.toString("utf8"));
+    const keys = this._getEvidenceDecryptionKeys();
+    const ivBuf = Buffer.from(encObj.iv, "base64");
+    const tagBuf = Buffer.from(encObj.tag, "base64");
+    const ctBuf = Buffer.from(encObj.ciphertext, "base64");
+    let lastErr = null;
+    for (const key of keys) {
+      try {
+        const decipher = crypto.createDecipheriv("aes-256-gcm", key, ivBuf);
+        decipher.setAuthTag(tagBuf);
+        const decrypted = Buffer.concat([decipher.update(ctBuf), decipher.final()]);
+        return JSON.parse(decrypted.toString("utf8"));
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('Unable to decrypt moderation evidence');
   }
 
   _createMessageError(status, code, message) {

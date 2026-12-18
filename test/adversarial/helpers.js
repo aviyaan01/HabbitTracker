@@ -32,7 +32,7 @@ async function startTestApp() {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   async function req(method, urlPath, { body, rawBody, token, headers = {} } = {}) {
-    const hdrs = { ...headers };
+    const hdrs = { Connection: 'close', ...headers };
     if (token) hdrs['Authorization'] = `Bearer ${token}`;
     let payload = rawBody;
     if (rawBody === undefined && body !== undefined) {

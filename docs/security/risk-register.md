@@ -19,7 +19,7 @@ Status legend:
 | V7 | AI prompt injection / system-prompt leak / token exfiltration | Medium | OPEN | — | — |
 | V8 | Stored XSS (`<script>alert('hacked')</script>`, SVG/img/attr payloads) | High | OPEN | — | — |
 | V9 | Unrestricted file upload (`shell.php`, SVG/polyglot, magic-byte bypass) | High | OPEN | — | — |
-| V10 | Exposed `/.env`, `/.git/*`, DB/rules files, hardcoded/weak secrets, history leaks | Critical | OPEN | — | — |
+| V10 | Exposed `/.env`, `/.git/*`, DB/rules files, hardcoded/weak secrets, history leaks | Critical | FIXED | `test/adversarial/step1-secrets.test.js` (66 paths + startup >=32 char secrets + evidence key + canary log test) | Step 1 |
 | V11 | SQL/NoSQL injection & exposed DB consoles (`/adminer`, `/console`, operator injection) | High | OPEN | — | — |
 
 ## Part A.2: Additional Security & Privacy Risks
@@ -32,7 +32,7 @@ Status legend:
 | A2-05 | Plan & habit-limit bypass across sync/backup/import/restore | High | Step 11 | OPEN | — | — |
 | A2-06 | Username / friend / message race conditions & TOCTOU | High | Step 11 | OPEN | — | — |
 | A2-07 | Webhook replay, currency/amount mismatch & missing refund handling | Critical | Step 4 | OPEN | — | — |
-| A2-08 | Path traversal (`%2e%2e`, double encoding, null byte, backslash) | High | Step 1/6 | OPEN | — | — |
+| A2-08 | Path traversal (`%2e%2e`, double encoding, null byte, backslash) | High | Step 1/6 | FIXED | Early URL decode/dotfile/backslash/null-byte guard + `test/adversarial/step1-secrets.test.js` (uniform 404) | Step 1 |
 | A2-09 | Command injection / `eval` / `Function` usage | High | Step 6 | OPEN | — | — |
 | A2-10 | SSRF & unsafe external avatar/URL fetching | Medium | Step 6/8 | OPEN | — | — |
 | A2-11 | Open redirect on login/query params | Medium | Step 6 | OPEN | — | — |
@@ -47,7 +47,7 @@ Status legend:
 | A2-20 | AI data sharing disclosure & PII exclusion in prompts | Medium | Step 9/12 | OPEN | — | — |
 | A2-21 | Denial-of-wallet (AI caps, SSE connection caps, Firestore scans, GCP budget alerts) | High | Step 10 | OPEN | — | — |
 | A2-22 | Fake-account spam & missing registration/APP-Check/CAPTCHA guidance | Medium | Step 10 | OPEN | — | — |
-| A2-23 | Secrets in git history & missing CI secret scanning | High | Step 1 | OPEN | — | — |
+| A2-23 | Secrets in git history & missing CI secret scanning | High | Step 1 | FIXED | 729-commit scan (`docs/security/secret-rotation.md`), `scripts/scan-secrets.js`, `.husky/pre-commit`, CI `secret-scan` job | Step 1 |
 | A2-24 | Unpinned GitHub Actions & CI dependency audit gates | Medium | Step 14 | OPEN | — | — |
 | A2-25 | Branch protection, 2FA & disabling dead Vercel/GitHub Pages deploys | High | Step 14 | OPEN | — | — |
 | A2-26 | Firebase API key restrictions, App Check, TTL & PITR backups | High | Step 14 | OPEN | — | — |

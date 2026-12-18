@@ -5,53 +5,7 @@
 
 # ── 1. Secret scan ───────────────────────────────────────────────────────────
 echo "[pre-commit] Scanning staged files for secrets..."
-node -e "
-const { execSync } = require('child_process');
-const fs = require('fs');
-
-// Patterns that indicate a real secret (not a placeholder/example)
-const SECRET_PATTERNS = [
-  { name: 'Google OAuth Client Secret', pattern: /GOCSPX-[A-Za-z0-9_-]{28}/ },
-  { name: 'Gemini / Google API key',    pattern: /AIza[0-9A-Za-z_-]{35}/ },
-  { name: 'Firebase service account private_key', pattern: /-----BEGIN (RSA )?PRIVATE KEY-----/ },
-  { name: 'Generic high-entropy secret (>= 40 chars)', pattern: /['\"]([A-Za-z0-9+/=_-]{40,})['\"]/ },
-];
-
-// Files that are allowed to mention these patterns (examples, docs, lockfiles)
-const ALLOWLIST_FILES = [
-  '.env.example', 'SECURITY.md', 'docs/', 'README',
-  'test/', 'skills-lock.json', 'package-lock.json', '.agents/'
-];
-
-let stagedFiles;
-try {
-  stagedFiles = execSync('git diff --cached --name-only --diff-filter=d', { encoding: 'utf8' })
-    .split('\n').filter(Boolean);
-} catch (e) {
-  process.exit(0); // Not in a git repo — skip
-}
-
-let found = [];
-for (const f of stagedFiles) {
-  if (!fs.existsSync(f)) continue;
-  if (ALLOWLIST_FILES.some(al => f.includes(al))) continue;
-  const content = fs.readFileSync(f, 'utf8');
-  for (const { name, pattern } of SECRET_PATTERNS) {
-    if (pattern.test(content)) {
-      found.push({ file: f, secret: name });
-    }
-  }
-}
-
-if (found.length > 0) {
-  console.error('\n[pre-commit] BLOCKED: Possible secrets detected in staged files:');
-  found.forEach(({ file, secret }) => console.error('  ' + secret + ' in ' + file));
-  console.error('\nRemove the secrets and use environment variables instead (.env.example for docs).');
-  console.error('If this is a false positive, add the file to the ALLOWLIST_FILES in .husky/pre-commit.\n');
-  process.exit(1);
-}
-console.log('[pre-commit] Secret scan passed.');
-"
+node scripts/scan-secrets.js --staged
 
 if [ $? -ne 0 ]; then
   exit 1

@@ -1,0 +1,19 @@
+# Manual Production & Console Security Checklist
+
+Items below **cannot** be automated inside repository code and must be configured or verified by the repository owner in external consoles before deploying.
+
+## 1. Render Environment Variables (REQUIRED before next deploy)
+
+Because startup secret enforcement was hardened (`V10`):
+
+- [ ] `SESSION_SECRET`: >= 32 random chars (separate from all other keys).
+- [ ] `PAYMENT_WEBHOOK_SECRET` (or `STRIPE_WEBHOOK_SECRET`): >= 32 random chars.
+- [ ] `MESSAGE_EVIDENCE_KEY`: **NEWLY REQUIRED in production**, >= 32 chars, distinct from `SESSION_SECRET`.
+- [ ] `ADMIN_PASSWORD`: strong unique password (>= 16 chars; rotate from any prior temporary value).
+- [ ] `CORS_ORIGIN`: exact production origin (`https://habbittracker-2.onrender.com`, no `*` wildcard).
+- [ ] `DB_STORAGE_MODE=firestore`
+- [ ] `FIREBASE_PROJECT_ID=habbit-tracker-11111` (and `FIREBASE_SERVICE_ACCOUNT_KEY` JSON kept strictly in Render secret/env, never in git).
+- [ ] `GOOGLE_CLIENT_ID` (and `GOOGLE_ANDROID_CLIENT_ID` if Android app is shipped) & `GOOGLE_AUTH_ENABLED=true`.
+- [ ] `GEMINI_API_KEY` (if AI Coach enabled) + `GEMINI_MODEL=gemini-2.5-flash`.
+
+*(Additional items for Firebase Console, GCP Budgets, GitHub Branch Protection, Dead Vercel/GitHub Pages removal, and Android Signing will be appended in Steps 2–15.)*

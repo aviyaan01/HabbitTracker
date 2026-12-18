@@ -7,8 +7,23 @@ on:
     branches: ["**"]
 
 jobs:
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Scan tracked files for secrets
+        run: node scripts/scan-secrets.js --all
+
   test:
     name: Test Suite
+    needs: secret-scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
