@@ -53,4 +53,4 @@ Status legend:
 | A2-26 | Firebase API key restrictions, App Check, TTL & PITR backups | High | Step 14 | OPEN | — | — |
 | A2-27 | Android keystore hygiene, exported components, deep links & WebView security | High | Step 14 | OPEN | — | — |
 | A2-28 | Missing security monitoring, CSP reports, kill switches & restore drills | Medium | Step 15 | OPEN | — | — |
-| A2-29 | Security headers (`CSP`, `HSTS`, `no-store`, `CORS Origin: null`, error masking) | High | Step 13 | OPEN | — | — |
+| A2-29 | Security headers (`CSP`, `HSTS`, `no-store`, `CORS Origin: null`, error masking) | High | Step 13 | FIXED | Rejected `Origin: null`/`file://` CORS (`403 CORS_FORBIDDEN`), added `Permissions-Policy`, `Referrer-Policy`, `HSTS includeSubDomains`, `/api/*` `no-store`, prod `/api/health` error masking, `/robots.txt` & `security.txt` (`step13-http.test.js`) | Step 13 |

@@ -354,8 +354,27 @@ app.use(helmet({
     }
   },
   crossOriginEmbedderPolicy: false,
-  crossOriginResourcePolicy: { policy: "cross-origin" }
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+  hsts: {
+    maxAge: 31536000,
+    includeSubDomains: true,
+    preload: true
+  },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  frameguard: { action: 'deny' }
 }));
+
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  next();
+});
+
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
 
 // CORS Configuration: Read allowlist from environment, support Android WebView and mobile apps
 const rawCorsOrigin = (process.env.CORS_ORIGIN || '').trim();
@@ -381,9 +400,9 @@ const isOriginAllowed = (origin) => {
 
   const lower = origin.trim().toLowerCase().replace(/\/+$/, '');
 
-  // Android WebView loaded from file:///android_asset/ sends Origin: null or Origin: file://
+  // Reject opaque/null origins (sandboxed iframes / data URLs) and file:// origins; Android uses WebViewAssetLoader
   if (lower === 'null' || lower === 'file://' || lower.startsWith('file://')) {
-    return true;
+    return false;
   }
 
   // Android WebViewAssetLoader domain
@@ -396,8 +415,8 @@ const isOriginAllowed = (origin) => {
     return true;
   }
 
-  // Local development hostnames (localhost / 127.0.0.1 / [::1] on any port)
-  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(lower)) {
+  // Local development hostnames (localhost / 127.0.0.1 / [::1] on any port) in non-production
+  if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(lower)) {
     return true;
   }
 
@@ -410,7 +429,10 @@ const corsOptions = {
     if (isOriginAllowed(origin)) {
       return callback(null, true);
     }
-    return callback(new Error(`CORS policy violation: Origin ${origin} not permitted.`));
+    const corsErr = new Error(`CORS policy violation: Origin ${origin} not permitted.`);
+    corsErr.status = 403;
+    corsErr.code = 'CORS_FORBIDDEN';
+    return callback(corsErr);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
@@ -562,6 +584,23 @@ for (const [routePath, filename] of PUBLIC_STATIC_FILES.entries()) {
     res.sendFile(path.join(__dirname, filename));
   });
 }
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send('User-agent: *\nDisallow: /admin\nDisallow: /admin.html\nDisallow: /api/\n');
+});
+
+app.get('/.well-known/security.txt', (req, res) => {
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(
+    'Contact: mailto:security@habbittracker.example\n' +
+    'Expires: 2027-12-31T23:59:59.000Z\n' +
+    'Preferred-Languages: en, bn\n' +
+    'Policy: /privacy-policy.html\n'
+  );
+});
 
 // =============================================
 // ASYNCHRONOUS DATABASE & SESSION ENGINE
@@ -4327,6 +4366,11 @@ app.get(['/api/health', '/health'], async (req, res) => {
       });
     }
 
+    logger.warn('Database health probe degraded', { mode: dbAdapter.mode, error: dbHealth.error, latencyMs });
+    const safeDbError = process.env.NODE_ENV === 'production'
+      ? 'Database connectivity probe failed.'
+      : dbHealth.error;
+
     return res.status(503).json({
       status: 'unhealthy',
       uptime: process.uptime(),
@@ -4334,14 +4378,18 @@ app.get(['/api/health', '/health'], async (req, res) => {
       database: {
         mode: dbAdapter.mode,
         healthy: false,
-        error: dbHealth.error,
+        error: safeDbError,
         latencyMs
       }
     });
   } catch (err) {
+    logger.error('Health endpoint exception', { error: err.message });
+    const safeErrMsg = process.env.NODE_ENV === 'production'
+      ? 'Service health probe failed.'
+      : err.message;
     return res.status(503).json({
       status: 'unhealthy',
-      error: err.message,
+      error: safeErrMsg,
       database: {
         mode: dbAdapter ? dbAdapter.mode : 'unknown',
         healthy: false
