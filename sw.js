@@ -3,7 +3,7 @@
 // Network-First with cache fallback
 // =============================================
 
-const CACHE_NAME = 'habbittracker-v21';
+const CACHE_NAME = 'habbittracker-v22';
 const ASSETS = [
   './',
   './index.html',
@@ -11,8 +11,12 @@ const ASSETS = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  './css/tokens.css',
   './css/app.css',
   './css/login.css',
+  './fonts/HindSiliguri-400.woff2',
+  './fonts/HindSiliguri-600.woff2',
+  './assets/icons.svg',
   './js/auth-guard.js',
   './js/app.js',
   './js/login-guard.js',

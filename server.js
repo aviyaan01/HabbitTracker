@@ -601,9 +601,13 @@ const PUBLIC_STATIC_FILES = new Map([
   ['/manifest.json', 'manifest.json'],
   ['/icon-192.png', 'icon-192.png'],
   ['/icon-512.png', 'icon-512.png'],
+  ['/css/tokens.css', 'css/tokens.css'],
   ['/css/app.css', 'css/app.css'],
   ['/css/login.css', 'css/login.css'],
   ['/css/admin.css', 'css/admin.css'],
+  ['/fonts/HindSiliguri-400.woff2', 'fonts/HindSiliguri-400.woff2'],
+  ['/fonts/HindSiliguri-600.woff2', 'fonts/HindSiliguri-600.woff2'],
+  ['/assets/icons.svg', 'assets/icons.svg'],
   ['/js/auth-guard.js', 'js/auth-guard.js'],
   ['/js/app.js', 'js/app.js'],
   ['/js/login-guard.js', 'js/login-guard.js'],
@@ -623,6 +627,12 @@ for (const [routePath, filename] of PUBLIC_STATIC_FILES.entries()) {
       res.type('application/javascript; charset=utf-8');
     } else if (filename.endsWith('.css')) {
       res.type('text/css; charset=utf-8');
+    } else if (filename.endsWith('.woff2')) {
+      res.type('font/woff2');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (filename.endsWith('.svg')) {
+      res.type('image/svg+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
     } else if (filename === 'manifest.json') {
       res.type('application/manifest+json; charset=utf-8');
     }
