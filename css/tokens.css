@@ -1,0 +1,217 @@
+/* ==========================================================================
+ * HabbitTracker Design Tokens — Khata (Light) & Night (Dark)
+ * Custom notebook-derived palette (0 Tailwind default color collisions)
+ * ========================================================================== */
+
+@font-face {
+  font-family: 'Hind Siliguri';
+  src: url('../fonts/HindSiliguri-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Hind Siliguri';
+  src: url('../fonts/HindSiliguri-600.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Fallback font metric overrides to prevent layout shift (CLS) */
+@font-face {
+  font-family: 'Hind Siliguri Fallback';
+  src: local('Nirmala UI'), local('Segoe UI'), local('Roboto'), local('Arial');
+  size-adjust: 102%;
+  ascent-override: 98%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+}
+
+:root,
+[data-theme="khata"] {
+  /* Core Khata Palette */
+  --paper: #F3F4EE;
+  --paper-elev: #FAFAF6;
+  --paper-done: #E9ECE2;
+  --rule-line: #CFD6CA;
+  --control-edge: #6E7B8C;
+  --focus-ring: #18407D;
+  --ink: #14233C;
+  --ink-muted: #46566E;
+  --margin-red: #B8292F;
+  --pen-blue: #1D4B8F;
+  --on-pen-blue: #FAFAF6;
+
+  /* Semantic Status Colors (distinct from --margin-red) */
+  --danger: #8E1F2E;
+  --danger-bg: #F6E6E8;
+  --warning: #8A4A0B;
+  --warning-bg: #F7EFE2;
+  --success: #145D4B;
+  --success-bg: #E5F0EC;
+
+  /* Typography, Radii, Spacing & Motion */
+  --font-sans: 'Hind Siliguri', 'Hind Siliguri Fallback', 'Nirmala UI', system-ui, -apple-system, sans-serif;
+  --radius-check: 6px;
+  --radius-ctrl: 8px;
+  --radius-sheet: 10px;
+  --radius-pill: 999px;
+  --motion-fast: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Mapped app aliases (no glow shadows, no glass blur) */
+  --surface: var(--paper);
+  --surface-container-lowest: var(--paper-elev);
+  --surface-container-low: var(--paper);
+  --surface-container: var(--paper-done);
+  --surface-container-high: var(--paper-done);
+  --surface-container-highest: var(--rule-line);
+  --on-surface: var(--ink);
+  --on-surface-variant: var(--ink-muted);
+  --inverse-surface: var(--ink);
+  --inverse-on-surface: var(--paper-elev);
+  --card: var(--paper-elev);
+  --card-active: var(--paper-done);
+  --line: var(--rule-line);
+  --line-active: var(--control-edge);
+  --track: var(--paper-done);
+  --muted: var(--ink-muted);
+  --subtle: var(--ink-muted);
+  --accent: var(--pen-blue);
+  --ember: var(--pen-blue);
+  --violet: var(--pen-blue);
+  --tide: var(--success);
+  --gold: var(--warning);
+  --marigold: var(--warning);
+  --crimson: var(--danger);
+  --bg-grad: var(--paper);
+  --glow-ember: none;
+  --glow-tide: none;
+  --glow-marigold: none;
+  --font: var(--font-sans);
+  --mono: var(--font-sans);
+  color-scheme: light;
+}
+
+[data-theme="night"] {
+  --paper: #14181F;
+  --paper-elev: #1C222C;
+  --paper-done: #192029;
+  --rule-line: #2E3746;
+  --control-edge: #7C899E;
+  --focus-ring: #8CB8F2;
+  --ink: #EAEFF5;
+  --ink-muted: #9AA7BA;
+  --margin-red: #E85D63;
+  --pen-blue: #6CA0E8;
+  --on-pen-blue: #101620;
+
+  --danger: #F28B94;
+  --danger-bg: #321A20;
+  --warning: #EBB354;
+  --warning-bg: #2E2414;
+  --success: #5CC8A4;
+  --success-bg: #152B25;
+
+  --surface: var(--paper);
+  --surface-container-lowest: var(--paper-elev);
+  --surface-container-low: var(--paper);
+  --surface-container: var(--paper-done);
+  --surface-container-high: var(--paper-done);
+  --surface-container-highest: var(--rule-line);
+  --on-surface: var(--ink);
+  --on-surface-variant: var(--ink-muted);
+  --inverse-surface: var(--ink);
+  --inverse-on-surface: var(--paper-elev);
+  --card: var(--paper-elev);
+  --card-active: var(--paper-done);
+  --line: var(--rule-line);
+  --line-active: var(--control-edge);
+  --track: var(--paper-done);
+  --muted: var(--ink-muted);
+  --subtle: var(--ink-muted);
+  --accent: var(--pen-blue);
+  --ember: var(--pen-blue);
+  --violet: var(--pen-blue);
+  --tide: var(--success);
+  --gold: var(--warning);
+  --marigold: var(--warning);
+  --crimson: var(--danger);
+  --bg-grad: var(--paper);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] {
+    --paper: #14181F;
+    --paper-elev: #1C222C;
+    --paper-done: #192029;
+    --rule-line: #2E3746;
+    --control-edge: #7C899E;
+    --focus-ring: #8CB8F2;
+    --ink: #EAEFF5;
+    --ink-muted: #9AA7BA;
+    --margin-red: #E85D63;
+    --pen-blue: #6CA0E8;
+    --on-pen-blue: #101620;
+
+    --danger: #F28B94;
+    --danger-bg: #321A20;
+    --warning: #EBB354;
+    --warning-bg: #2E2414;
+    --success: #5CC8A4;
+    --success-bg: #152B25;
+
+    --surface: var(--paper);
+    --surface-container-lowest: var(--paper-elev);
+    --surface-container-low: var(--paper);
+    --surface-container: var(--paper-done);
+    --surface-container-high: var(--paper-done);
+    --surface-container-highest: var(--rule-line);
+    --on-surface: var(--ink);
+    --on-surface-variant: var(--ink-muted);
+    --inverse-surface: var(--ink);
+    --inverse-on-surface: var(--paper-elev);
+    --card: var(--paper-elev);
+    --card-active: var(--paper-done);
+    --line: var(--rule-line);
+    --line-active: var(--control-edge);
+    --track: var(--paper-done);
+    --muted: var(--ink-muted);
+    --subtle: var(--ink-muted);
+    --accent: var(--pen-blue);
+    --ember: var(--pen-blue);
+    --violet: var(--pen-blue);
+    --tide: var(--success);
+    --gold: var(--warning);
+    --marigold: var(--warning);
+    --crimson: var(--danger);
+    --bg-grad: var(--paper);
+    color-scheme: dark;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ui-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.ui-icon-sm {
+  width: 16px;
+  height: 16px;
+}
