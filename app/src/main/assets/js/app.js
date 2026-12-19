@@ -370,62 +370,14 @@
         let authMode = 'login';
         let accountAuthMode = 'login';
         let currentPlan = localStorage.getItem(STORAGE_PRO_KEY) || 'free';
-        function migrateThemeId(raw) {
-          try {
-            if (typeof raw !== 'string') return 'khata';
-            const val = raw.trim().toLowerCase();
-            if (val === 'khata' || val === 'night' || val === 'auto') return val;
-            if (val === 'daylight') return 'khata';
-            if (val === 'default' || val === 'ember' || val === 'sunset' || val === 'sakura' || val === 'ocean' || val === 'matrix') return 'night';
-            return 'khata';
-          } catch (_) {
-            return 'khata';
-          }
-        }
-        let currentTheme = 'khata';
-        try {
-          const savedThemeRaw = localStorage.getItem(STORAGE_THEME_KEY);
-          currentTheme = migrateThemeId(savedThemeRaw);
-          if (savedThemeRaw && savedThemeRaw !== currentTheme) {
-            localStorage.setItem(STORAGE_THEME_KEY, currentTheme);
-          }
-        } catch (_) {
-          currentTheme = 'khata';
-        }
+        let currentTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'default';
         let activeChallenges = JSON.parse(localStorage.getItem(STORAGE_ACTIVE_CHALL_KEY) || '[]');
         let referralCode = localStorage.getItem(STORAGE_REFERRAL_KEY) || generateReferralCode();
-        function svgIcon(name, cls = '') {
-          return `<svg class="ui-icon ${cls}" aria-hidden="true"><use href="assets/icons.svg#icon-${name}"></use></svg>`;
-        }
-        function renderTallyMarksSvg(count) {
-          const n = Math.max(0, Number(count) || 0);
-          const capped = Math.min(n, 15);
-          const groups = Math.floor(capped / 5);
-          const rem = n <= 19 ? (n % 5) : 0;
-          const groupW = 24;
-          const paths = [];
-          let x = 2;
-          for (let g = 0; g < groups; g++) {
-            for (let i = 0; i < 4; i++) {
-              paths.push(`<path d="M${x + i * 5} 3v16"/>`);
-            }
-            paths.push(`<path d="M${x - 2} 17L${x + 17} 5"/>`);
-            x += groupW;
-          }
-          for (let r = 0; r < rem; r++) {
-            paths.push(`<path d="M${x + r * 5} 3v16"/>`);
-          }
-          const w = Math.max(16, x + rem * 5 + 2);
-          return `<span class="tally-wrap" role="img" aria-label="${n}-day streak">` +
-            `<svg class="tally-svg" width="${w}" height="22" viewBox="0 0 ${w} 22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">${paths.join('')}</svg>` +
-            `<span class="tally-num">${n}</span>` +
-            `</span>`;
-        }
         const NAV_TABS = [
-          { id: 'daily', label: 'Daily', icon: svgIcon('daily') },
-          { id: 'weekly', label: 'Weekly', icon: svgIcon('weekly') },
-          { id: 'monthly', label: 'Monthly', icon: svgIcon('monthly') },
-          { id: 'friends', label: 'Friends', icon: svgIcon('friends') }
+          { id: 'daily', label: 'Daily', icon: '📅' },
+          { id: 'weekly', label: 'Weekly', icon: '📊' },
+          { id: 'monthly', label: 'Monthly', icon: '🗓️' },
+          { id: 'friends', label: 'Friends', icon: '👥' }
         ];
 
         function resolveInitialTab(searchStr) {
@@ -454,23 +406,19 @@
         const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
         const VISUAL_THEMES = [
-          { id: 'khata', name: 'Khata', iconName: 'sun', bg: '#F3F4EE', accent: '#1D4B8F', desc: 'Ruled paper & ballpoint ink' },
-          { id: 'night', name: 'Night', iconName: 'moon', bg: '#14181F', accent: '#6CA0E8', desc: 'Calm study desk dark mode' },
-          { id: 'auto', name: 'Automatic', iconName: 'auto', bg: '#F3F4EE', accent: '#1D4B8F', desc: 'Follows system appearance' }
+          { id: 'default', name: 'Ember & Tide', icon: '🔥', bg: '#171210', accent: '#ff5a36', desc: 'Roasted Charcoal & Ember Glow' },
+          { id: 'daylight', name: 'Daylight', icon: '☀️', bg: '#f8fafc', accent: '#0284c7', desc: 'Soft Porcelain & Sky Blue Glow' },
+          { id: 'sakura', name: 'Sakura', icon: '🌸', bg: '#1a0a1a', accent: '#f472b6', desc: 'Nocturnal Pink & Violet' },
+          { id: 'ocean', name: 'Ocean', icon: '🌊', bg: '#030d1a', accent: '#38bdf8', desc: 'Abyss Navy & Celestial Blue' },
+          { id: 'sunset', name: 'Sunset', icon: '🌅', bg: '#1c0a00', accent: '#fb923c', desc: 'Warm Amber & Horizon' },
+          { id: 'matrix', name: 'Matrix', icon: '💻', bg: '#000d00', accent: '#22c55e', desc: 'Terminal Cyber & Emerald' }
         ];
 
         // Restore saved theme on startup
-        document.documentElement.setAttribute('data-theme', currentTheme);
-        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-          const colorSchemeMq = window.matchMedia('(prefers-color-scheme: dark)');
-          const handleSystemThemeChange = () => {
-            if (currentTheme === 'auto') {
-              document.documentElement.setAttribute('data-theme', 'auto');
-            }
-          };
-          if (typeof colorSchemeMq.addEventListener === 'function') {
-            colorSchemeMq.addEventListener('change', handleSystemThemeChange);
-          }
+        if (currentTheme && currentTheme !== 'default') {
+          document.documentElement.setAttribute('data-theme', currentTheme);
+        } else {
+          document.documentElement.removeAttribute('data-theme');
         }
 
         // Referral code generator
@@ -1501,18 +1449,16 @@
         }
 
         function setTheme(themeId) {
-          const nextId = migrateThemeId(themeId);
-          currentTheme = nextId;
-          try {
-            localStorage.setItem(STORAGE_THEME_KEY, nextId);
-          } catch (_) {}
-          document.documentElement.setAttribute('data-theme', nextId);
+          currentTheme = themeId;
+          localStorage.setItem(STORAGE_THEME_KEY, themeId);
+          if (themeId === 'default') document.documentElement.removeAttribute('data-theme');
+          else document.documentElement.setAttribute('data-theme', themeId);
           isThemeMenuOpen = false;
           render();
-          const activeObj = VISUAL_THEMES.find(t => t.id === nextId);
+          const activeObj = VISUAL_THEMES.find(t => t.id === themeId);
           const sm = document.getElementById('settings-modal');
           if (sm && sm.classList.contains('open')) renderSettingsModalContent();
-          showToast(`Theme applied: ${activeObj ? activeObj.name : nextId}`, 1500);
+          showToast(`${activeObj ? activeObj.icon : '🎨'} Theme applied: ${activeObj ? activeObj.name : themeId}`, 1500);
         }
 
         let lastSettingsOpener = null;
@@ -1560,63 +1506,63 @@
           const themesHtml = VISUAL_THEMES.map(t => {
             const isActive = currentTheme === t.id;
             return `<button type="button" class="settings-theme-pill ${isActive ? 'active' : ''}" data-action="set-theme" data-theme-id="${t.id}" aria-pressed="${isActive}">
-              <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-${t.iconName}"></use></svg>
+              <span>${t.icon}</span>
               <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.name)}</span>
-              ${isActive ? '<svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-pen-tick"></use></svg>' : ''}
+              ${isActive ? '<span style="font-size:11px;font-weight:800;color:var(--ember);">✓</span>' : ''}
             </button>`;
           }).join("");
 
           body.innerHTML = `
             <section class="settings-section" aria-label="Appearance">
-              <h3 class="settings-section-title">Appearance</h3>
+              <h3 class="settings-section-title">🎨 Appearance (6 Themes)</h3>
               <div class="settings-theme-grid">${themesHtml}</div>
             </section>
             <section class="settings-section" aria-label="Backup and Data">
-              <h3 class="settings-section-title">${svgIcon('cloud', 'ui-icon-sm')} Backup &amp; Data (${syncText})</h3>
+              <h3 class="settings-section-title">🛡️ Backup &amp; Data (${syncText})</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="backup-cloud">
-                  <span class="settings-row-label">${svgIcon('cloud', 'ui-icon-sm')}<span>Backup to cloud account</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>☁️ Backup to Cloud Account</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="restore-cloud">
-                  <span class="settings-row-label">${svgIcon('download', 'ui-icon-sm')}<span>Restore from cloud account</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>📥 Restore from Cloud Account</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="export-backup">
-                  <span class="settings-row-label">${svgIcon('download', 'ui-icon-sm')}<span>Export backup JSON</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>💾 Export Backup JSON</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="import-backup">
-                  <span class="settings-row-label">${svgIcon('upload', 'ui-icon-sm')}<span>Import backup JSON</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>📂 Import Backup JSON</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn danger" data-action="clear-all-data">
-                  <span class="settings-row-label">${svgIcon('trash', 'ui-icon-sm')}<span>Clear all local habit data</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>🧹 Clear All Local Habit Data</span><span aria-hidden="true">›</span>
                 </button>
               </div>
             </section>
             <section class="settings-section" aria-label="Account and Privacy">
-              <h3 class="settings-section-title">${svgIcon('lock', 'ui-icon-sm')} Account &amp; Privacy</h3>
+              <h3 class="settings-section-title">🔐 Account &amp; Privacy</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="open-edit-profile-from-settings">
-                  <span class="settings-row-label">${svgIcon('edit', 'ui-icon-sm')}<span>Edit profile</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>✏️ Edit Profile</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="open-change-password-from-settings">
-                  <span class="settings-row-label">${svgIcon('lock', 'ui-icon-sm')}<span>Change password</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>🔑 Change Password</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="open-privacy-info">
-                  <span class="settings-row-label">${svgIcon('shield', 'ui-icon-sm')}<span>Privacy &amp; data protection</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>🔒 Privacy &amp; Data Protection Info</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn" data-action="handle-logout">
-                  <span class="settings-row-label">${svgIcon('logout', 'ui-icon-sm')}<span>Log out (${esc(currentUser || "Guest")})</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>🚪 Log Out (${esc(currentUser || "Guest")})</span><span aria-hidden="true">›</span>
                 </button>
                 <button type="button" class="settings-row-btn danger" data-action="handle-delete-account">
-                  <span class="settings-row-label">${svgIcon('trash', 'ui-icon-sm')}<span>Delete account &amp; all data</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>🗑️ Delete Account &amp; All Data</span><span aria-hidden="true">›</span>
                 </button>
               </div>
             </section>
             <section class="settings-section" aria-label="Alarms and Notifications">
-              <h3 class="settings-section-title">${svgIcon('bell', 'ui-icon-sm')} Alarms &amp; Notifications</h3>
+              <h3 class="settings-section-title">🔔 Alarms &amp; Notifications</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="open-ringtone-from-settings">
-                  <span class="settings-row-label">${svgIcon('bell', 'ui-icon-sm')}<span>Alarms &amp; notifications (ringtone &amp; vibration)</span></span>
-                  ${svgIcon('chevron-right', 'ui-icon-sm')}
+                  <span>🔔 Alarms &amp; Notifications (Ringtone, 30s Trimmer &amp; Vibration)</span>
+                  <span aria-hidden="true">›</span>
                 </button>
               </div>
             </section>
@@ -1779,48 +1725,48 @@
             </button>
             <nav class="nav-drawer-group" aria-label="Primary drawer links">
               <button type="button" class="nav-drawer-item ${activeTab === 'account' ? 'active' : ''}" data-action="drawer-nav" data-tab="account">
-                <span class="nav-drawer-item-left">${svgIcon('user', 'ui-icon-sm')}<span>Profile</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">👤</span><span>Profile</span></span>
+                <span aria-hidden="true">›</span>
               </button>
               <button type="button" class="nav-drawer-item ${activeTab === 'friends' ? 'active' : ''}" data-action="drawer-nav" data-tab="friends">
-                <span class="nav-drawer-item-left">${svgIcon('friends', 'ui-icon-sm')}<span>Friends &amp; Requests</span></span>
-                ${pendingReqCount > 0 ? `<span class="nav-drawer-badge">${pendingReqCount}</span>` : svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">👥</span><span>Friends &amp; Requests</span></span>
+                ${pendingReqCount > 0 ? `<span class="nav-drawer-badge">${pendingReqCount}</span>` : '<span aria-hidden="true">›</span>'}
               </button>
               <button type="button" class="nav-drawer-item" data-action="drawer-nav" data-tab="leaderboard">
-                <span class="nav-drawer-item-left">${svgIcon('trophy', 'ui-icon-sm')}<span>Leaderboard</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🏆</span><span>Leaderboard</span></span>
+                <span aria-hidden="true">›</span>
               </button>
               <button type="button" class="nav-drawer-item ${activeTab === 'history' ? 'active' : ''}" data-action="drawer-nav" data-tab="history">
-                <span class="nav-drawer-item-left">${svgIcon('history', 'ui-icon-sm')}<span>History</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">📜</span><span>History</span></span>
+                <span aria-hidden="true">›</span>
               </button>
             </nav>
             <div class="nav-drawer-divider" role="separator"></div>
             <div class="nav-drawer-group">
               <button type="button" class="nav-drawer-item" data-action="drawer-open-alarms">
-                <span class="nav-drawer-item-left">${svgIcon('bell', 'ui-icon-sm')}<span>Alarms &amp; Notifications</span></span>
-                ${activeAlarmsCount > 0 ? `<span class="nav-drawer-badge">${activeAlarmsCount}</span>` : svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🔔</span><span>Alarms &amp; Notifications</span></span>
+                ${activeAlarmsCount > 0 ? `<span class="nav-drawer-badge">${activeAlarmsCount}</span>` : '<span aria-hidden="true">›</span>'}
               </button>
               <button type="button" class="nav-drawer-item" data-action="drawer-open-upcoming">
-                <span class="nav-drawer-item-left">${svgIcon('sparkles', 'ui-icon-sm')}<span>Challenges, AI Coach &amp; Upgrade</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🚀</span><span>Challenges, AI Coach &amp; Upgrade</span></span>
+                <span aria-hidden="true">›</span>
               </button>
             </div>
             <div class="nav-drawer-divider" role="separator"></div>
             <div class="nav-drawer-group">
               <button type="button" class="nav-drawer-item" data-action="drawer-open-help">
-                <span class="nav-drawer-item-left">${svgIcon('help', 'ui-icon-sm')}<span>Help</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">❓</span><span>Help</span></span>
+                <span aria-hidden="true">›</span>
               </button>
               <a class="nav-drawer-item" href="privacy-policy.html" target="_blank" rel="noopener noreferrer">
-                <span class="nav-drawer-item-left">${svgIcon('shield', 'ui-icon-sm')}<span>Privacy Policy</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🛡️</span><span>Privacy Policy</span></span>
+                <span aria-hidden="true">↗</span>
               </a>
             </div>
             <div class="nav-drawer-footer">
               <button type="button" class="nav-drawer-item logout" data-action="drawer-logout">
-                <span class="nav-drawer-item-left">${svgIcon('logout', 'ui-icon-sm')}<span>Log out</span></span>
-                ${svgIcon('chevron-right', 'ui-icon-sm')}
+                <span class="nav-drawer-item-left"><span aria-hidden="true">🚪</span><span>Log out</span></span>
+                <span aria-hidden="true">›</span>
               </button>
             </div>
           `;
@@ -3289,14 +3235,14 @@
           const sparkBars = last7.map(pct => `<div class="sparkline-bar"><b style="height:${pct}%"></b></div>`).join('');
 
           return `<div class="card section glance-compact-card">
-    <div class="glance-head">
-      <span class="glance-title">Today's summary</span>
-      <span class="glance-sub">Last 7 days</span>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+      <span style="font-size:10px;font-weight:800;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;">At a Glance</span>
+      <span style="font-family:var(--mono);font-size:8.5px;color:var(--muted);letter-spacing:0.04em;">Last 7 days</span>
     </div>
     <div class="stats-grid">
-      <div class="stat-card"><div class="stat-card-value tally-stat">${renderTallyMarksSvg(bestStreak)}</div><div class="stat-card-label">Best streak</div></div>
-      <div class="stat-card"><div class="stat-card-value accent">${weekDone}</div><div class="stat-card-label">This week</div></div>
-      <div class="stat-card"><div class="stat-card-value">${allDone}</div><div class="stat-card-label">All time</div></div>
+      <div class="stat-card"><div class="stat-card-value amber">🔥 ${bestStreak}</div><div class="stat-card-label">Best Streak</div></div>
+      <div class="stat-card"><div class="stat-card-value accent">${weekDone}</div><div class="stat-card-label">This Week</div></div>
+      <div class="stat-card"><div class="stat-card-value violet">${allDone}</div><div class="stat-card-label">All Time</div></div>
     </div>
     <div class="sparkline" title="Last 7 days progress" role="img" aria-label="Last 7 days sparkline">${sparkBars}</div>
   </div>`;
@@ -3398,12 +3344,12 @@
     ${showLabel ? `<text x="50%" y="52%" text-anchor="middle" dominant-baseline="middle" class="donut-pct" style="font-size:${size * 0.22}px">${pct}%</text>` : ''}
   </svg>`;
         }
-        function checkIcon() { return `<svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.8l4.6 4.7L19.5 6.5"/></svg>`; }
-        function pencilIcon() { return svgIcon('edit', 'ui-icon-sm'); }
-        function trashIcon() { return svgIcon('trash', 'ui-icon-sm'); }
-        function chevLeft() { return svgIcon('chevron-left', 'ui-icon-sm'); }
-        function chevRight() { return svgIcon('chevron-right', 'ui-icon-sm'); }
-        function bellIcon() { return svgIcon('bell', 'ui-icon-sm'); }
+        function checkIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`; }
+        function pencilIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`; }
+        function trashIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`; }
+        function chevLeft() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`; }
+        function chevRight() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`; }
+        function bellIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`; }
         function downloadIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`; }
         function uploadIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`; }
         function keyIcon() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3M18.5 4.5l3 3"/></svg>`; }
@@ -3542,7 +3488,7 @@
     <div class="tab-indicator-glide" id="main-tab-indicator"></div>
     ${NAV_TABS.map(t => {
       const label = (t.id === 'account' && !currentUser) ? 'Login' : t.label;
-      const icon = (t.id === 'account' && !currentUser) ? svgIcon('lock') : t.icon;
+      const icon = (t.id === 'account' && !currentUser) ? '🔐' : t.icon;
       const badge = (t.id === 'friends' && pendingReqCount > 0)
         ? `<span class="tab-badge" aria-label="${pendingReqCount} friend requests">${pendingReqCount}</span>`
         : '';
@@ -3590,22 +3536,22 @@
           const themeSwitcherHtml = `
       <div class="topbar-theme-wrap ${isThemeMenuOpen ? 'open' : ''}" id="topbar-theme-wrap">
         <button class="topbar-theme-btn" data-action="toggle-theme-menu" title="Theme: ${esc(activeThemeObj.name)} (Click to switch)" aria-label="Visual Theme Switcher" aria-haspopup="true">
-          <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-${activeThemeObj.iconName}"></use></svg>
-          <span class="topbar-theme-dot" style="background:${activeThemeObj.accent};"></span>
+          <span class="topbar-theme-icon">${activeThemeObj.icon}</span>
+          <span class="topbar-theme-dot" style="background:${activeThemeObj.accent};box-shadow:0 0 8px ${activeThemeObj.accent};"></span>
           <span class="topbar-theme-name">${esc(activeThemeObj.name)}</span>
           <svg class="topbar-theme-arrow" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="topbar-theme-menu" id="topbar-theme-menu" style="display:${isThemeMenuOpen ? 'flex' : 'none'};" >
           <div class="theme-menu-header">
-            <span class="theme-menu-title">Appearance</span>
-            <button class="theme-menu-cycle-btn" data-action="cycle-next-theme" title="Cycle to next palette">Next</button>
+            <span class="theme-menu-title">🎨 Visual Theme</span>
+            <button class="theme-menu-cycle-btn" data-action="cycle-next-theme" title="Cycle to next palette">↻ Next</button>
           </div>
           ${VISUAL_THEMES.map(t => {
             const isActive = currentTheme === t.id;
             return `
               <button class="theme-menu-item ${isActive ? 'active' : ''}" data-action="set-theme" data-theme-id="${t.id}" style="--item-accent:${t.accent};">
-                <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : 'var(--control-edge)'};">
-                  <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-${t.iconName}"></use></svg>
+                <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : (t.id === 'daylight' ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.12)')};">
+                  ${t.icon}
                 </div>
                 <div class="theme-menu-text">
                   <div class="theme-menu-name">
@@ -3690,29 +3636,29 @@
             else if (status === 'upcoming') stateBadge = `<span class="missed-badge" style="color:var(--muted);" aria-label="Not time yet">Upcoming</span>`;
             else if (status === 'missed') stateBadge = `<span class="missed-badge" aria-label="Time passed">Missed</span>`;
 
-            const daysLabel = (h.days && h.days.length) ? `<span class="days-badge">${h.days.map(esc).join(', ')}</span>` : '';
+            const daysLabel = (h.days && h.days.length) ? `<span class="days-badge">📅 ${h.days.map(esc).join(',')}</span>` : '';
             const streak = getStreak(h, dateStr);
-            const streakBadge = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak} days" aria-label="${streak}-day streak">${streak}d</span>` : '';
+            const streakBadge = streak >= 2 ? `<span class="streak-badge" title="Streak: ${streak} days" aria-label="${streak} day streak">🔥 ${streak}</span>` : '';
 
-            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}" title="Alarm set for ${esc(formatLogTime(h.reminderTime))}. Click to edit">${svgIcon('bell', 'ui-icon-sm')} ${esc(formatLogTime(h.reminderTime))}</span>` : '';
-            const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}"
+            const alarmBadge = h.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}" title="Alarm set for ${esc(formatLogTime(h.reminderTime))}. Click to edit">⏰ ${esc(formatLogTime(h.reminderTime))}</span>` : '';
+            const alarmBtn = `<button class="icon-btn ${h.reminderTime ? 'alarm-active' : ''}" style="${h.reminderTime ? 'color:var(--ember);' : ''}" data-action="open-alarm" data-type="habit" data-id="${esc(h.id)}"
         aria-label="${esc(h.name)} Alarm ${h.reminderTime ? '(' + esc(formatLogTime(h.reminderTime)) + ')' : ''}" title="${h.reminderTime ? 'Alarm set for ' + esc(formatLogTime(h.reminderTime)) : 'Set Alarm'}">${bellIcon()}</button>`;
 
             let checkboxEl;
             if (status === 'missed') {
-              checkboxEl = `<div class="lock-icon" title="Missed — 30 minute time limit passed" aria-label="Locked" role="img">${svgIcon('lock', 'ui-icon-sm')}</div>`;
+              checkboxEl = `<div class="lock-icon" title="Missed — 30 minute time limit passed" aria-label="Locked" role="img">🔒</div>`;
             } else {
               checkboxEl = `<div class="chk ${done ? 'done' : ''} ${status === 'not_scheduled' ? 'missed' : ''}"
-        role="checkbox" aria-checked="${done}" aria-label="${esc(h.name)}${done ? ' (Done)' : ''}"
+        role="checkbox" aria-checked="${done}" aria-label="${esc(h.name)}"
         data-action="${locked ? '' : 'toggle-habit'}" data-date="${esc(dateStr)}" data-habit-id="${esc(h.id)}">${done ? checkIcon() : ''}</div>`;
             }
 
-            return `<div class="habit-row ${done ? 'done' : ''} ${status === 'missed' ? 'locked-row' : ''}" role="listitem">
-      <div class="khata-margin-cell">${checkboxEl}</div>
+            return `<div class="habit-row ${status === 'missed' ? 'locked-row' : ''}" role="listitem">
+      ${checkboxEl}
       <div class="habit-name ${done ? 'done' : ''}">
         <span class="habit-title-text">${esc(h.name)}</span>
-        ${done ? '<span class="sr-only">Done</span>' : ''}
-        <div class="habit-meta-row">${alarmBadge}${daysLabel}${streakBadge}${stateBadge}</div>
+        ${alarmBadge}
+        ${daysLabel}${streakBadge}${stateBadge}
       </div>
       <div class="row-actions">
         ${alarmBtn}
@@ -3722,9 +3668,9 @@
     </div>`;
           }).join('') : `
     <div class="empty-state-box">
-      <div class="empty-state-icon">${svgIcon('daily')}</div>
-      <div class="empty-state-title">No habits for today</div>
-      <div class="empty-state-desc">Write a habit below and tap <strong>+ Add</strong> to begin.</div>
+      <div class="empty-state-icon">🌱</div>
+      <div class="empty-state-title">No Habits Added Yet</div>
+      <div class="empty-state-desc">You haven't added any habits yet. Type a habit name below and click <strong>+ Add</strong> to start your journey!</div>
     </div>`;
 
           // Add habit input row
@@ -3746,18 +3692,17 @@
         </div>
       </div>`;
             }
-            const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}" title="Alarm set for ${esc(formatLogTime(t.reminderTime))}. Click to edit">${svgIcon('bell', 'ui-icon-sm')} ${esc(formatLogTime(t.reminderTime))}</span>` : '';
-            const taskAlarmBtn = `<button class="icon-btn ${t.reminderTime ? 'alarm-active' : ''}"
+            const taskAlarmBadge = t.reminderTime ? `<span class="reminder-badge" data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}" title="Alarm set for ${esc(formatLogTime(t.reminderTime))}. Click to edit">⏰ ${esc(formatLogTime(t.reminderTime))}</span>` : '';
+            const taskAlarmBtn = `<button class="icon-btn ${t.reminderTime ? 'alarm-active' : ''}" style="${t.reminderTime ? 'color:var(--ember);' : ''}"
               data-action="open-alarm" data-type="task" data-id="${esc(t.id)}" data-date="${esc(dateStr)}"
               aria-label="${esc(t.name)} Alarm ${t.reminderTime ? '(' + esc(formatLogTime(t.reminderTime)) + ')' : ''}"
               title="${t.reminderTime ? 'Alarm set for ' + esc(formatLogTime(t.reminderTime)) : 'Set Alarm'}">${bellIcon()}</button>`;
 
-            return `<div class="habit-row ${t.done ? 'done' : ''}" role="listitem">
-      <div class="khata-margin-cell"><div class="chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}${t.done ? ' (Done)' : ''}"
-        data-action="toggle-task" data-date="${esc(dateStr)}" data-task-id="${esc(t.id)}">${t.done ? checkIcon() : ''}</div></div>
+            return `<div class="habit-row" role="listitem">
+      <div class="chk ${t.done ? 'done' : ''}" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.name)}"
+        data-action="toggle-task" data-date="${esc(dateStr)}" data-task-id="${esc(t.id)}">${t.done ? checkIcon() : ''}</div>
       <div class="habit-name ${t.done ? 'done' : ''}">
         <span class="habit-title-text">${esc(t.name)}</span>
-        ${t.done ? '<span class="sr-only">Done</span>' : ''}
         ${taskAlarmBadge}
       </div>
       <div class="row-actions">
@@ -3767,17 +3712,18 @@
       </div>
     </div>`;
           }).join('') : `
-    <div class="empty-state-box empty-state-compact">
-      <div class="empty-state-title">No extra tasks for today</div>
-      <div class="empty-state-desc">Add one-off tasks alongside your daily habits.</div>
+    <div class="empty-state-box" style="padding:22px 14px;border-style:dotted;margin-bottom:12px;">
+      <div style="font-size:24px;margin-bottom:6px;">📝</div>
+      <div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:4px;">No Extra Tasks for Today</div>
+      <div style="font-size:12px;color:var(--muted);max-width:280px;margin:0 auto;">Keep track of extra tasks and goals alongside your daily habits.</div>
     </div>`;
 
           const notifBanner = (notifPermission === 'default' && !sessionStorage.getItem('dismiss_notif_banner')) ? `
     <div class="notif-banner" id="reminder-notif-banner" role="alert">
-      <span>${svgIcon('bell', 'ui-icon-sm')} Please allow reminder notifications.</span>
+      <span>🔔 Please allow reminder notifications!</span>
       <div style="display:flex;align-items:center;gap:8px;">
         <button class="notif-banner-btn" data-action="request-notif-perm" aria-label="Enable notifications">Enable</button>
-        <button class="icon-btn" data-action="dismiss-notif-banner" aria-label="Dismiss banner" title="Dismiss">${svgIcon('close', 'ui-icon-sm')}</button>
+        <button data-action="dismiss-notif-banner" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:15px;padding:3px 6px;line-height:1;" aria-label="Dismiss banner" title="Dismiss">✕</button>
       </div>
     </div>` : '';
 
@@ -3808,11 +3754,10 @@
         data-action="shift-day" data-delta="1" data-keydown-action="shift-day" data-delta="1">${chevRight()}</div>
     </div>
   </div>
-  <div class="card section khata-habits-card">
-    <div class="khata-margin" aria-hidden="true"></div>
+  <div class="card section">
     <div class="habits-header-row">
       <div class="habits-header-left">
-        <h2 class="stitle" style="margin:0;">Daily Habits</h2>
+        <h2 class="stitle" style="margin:0;">Habits</h2>
         <span class="habits-count-badge">${todaysHabits.length}</span>
       </div>
       ${progressWidget}
@@ -3820,16 +3765,15 @@
     <div class="habits-progress-track-bar">
       <div class="habits-progress-fill-bar" style="width:${combinedPct}%"></div>
     </div>
-    <div class="khata-list" role="list">${habitRows}</div>
+    <div role="list">${habitRows}</div>
     ${addHabitSection}
   </div>
-  <div class="card section khata-habits-card">
-    <div class="khata-margin" aria-hidden="true"></div>
-    <div class="habits-header-row" style="margin-bottom:8px;">
-      <h2 class="stitle" style="margin:0;">Extra Tasks</h2>
+  <div class="card section">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <h2 class="stitle" style="margin:0;">Extra Tasks for Today</h2>
       ${tList.length > 0 ? `<span class="habits-count-badge">${tList.filter(t => t.done).length}/${tList.length}</span>` : ''}
     </div>
-    <div class="khata-list" role="list">${taskRows}</div>
+    <div role="list">${taskRows}</div>
     <div class="add-row">
       <input id="new-task-input-daily" placeholder="Add extra task for today..." aria-label="New task name"
         data-keydown-action="add-task-enter" data-date="${dateStr}" data-input-id="new-task-input-daily" />
@@ -5200,14 +5144,17 @@
         <div class="leaderboard-header" style="flex-wrap:wrap;gap:8px;">
           <div style="flex:1;min-width:200px;">
             <div style="display:flex;align-items:center;gap:6px;">
-              ${svgIcon('trophy', 'ui-icon-sm')}
-              <h2 style="font-size:16px;font-weight:700;color:var(--ink);margin:0;">Weekly Standings</h2>
+              <span style="font-size:20px;">🏆</span>
+              <h2 style="font-size:16px;font-weight:900;color:var(--ink);margin:0;">Friends Consistency League</h2>
             </div>
-            <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">
-              Ranked by habit streaks, completion rate, and consistency.
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
+              Weekly leaderboard ranked by habit streaks, completion rate, and consistency.
             </div>
           </div>
+
         </div>
+
+        ${top3.length > 0 ? `<div class="leaderboard-podium" style="display:flex;gap:8px;margin-bottom:12px;width:100%;box-sizing:border-box;">${podiumHtml}</div>` : ''}
 
         <div style="width:100%;overflow:hidden;box-sizing:border-box;">
           <table class="leaderboard-table" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0 5px;">
@@ -7498,10 +7445,10 @@
             return `<div class="card section">
       <h2 class="stitle">Overall Progress</h2>
       <div class="empty-state-box" style="margin:0;">
-        <div class="empty-state-icon">${svgIcon('weekly')}</div>
-        <div class="empty-state-title">This week's check-ins</div>
-        <div class="empty-state-desc">Add habits on the Daily tab to track your 7-day consistency.</div>
-        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">Add habits</button>
+        <div class="empty-state-icon">📈</div>
+        <div class="empty-state-title">Weekly Progress Tracking</div>
+        <div class="empty-state-desc">Add habits on the Daily tab to track your 7-day consistency chart and achieve weekly goals.</div>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Add Habits</button>
       </div>
     </div>`;
           }
@@ -7535,9 +7482,9 @@
             return `<div class="card section">
       <h2 class="stitle">Weekly Habit Grid</h2>
       <div class="empty-state-box" style="margin:0;">
-        <div class="empty-state-icon">${svgIcon('monthly')}</div>
-        <div class="empty-state-title">Weekly habit grid</div>
-        <div class="empty-state-desc">Add your first habit below to monitor completion each day.</div>
+        <div class="empty-state-icon">📅</div>
+        <div class="empty-state-title">Your 7-Day Matrix is Ready</div>
+        <div class="empty-state-desc">Build your weekly rhythm. Add your first habit below to monitor completion every day of the week.</div>
         <div class="add-row" style="max-width:380px;margin:0 auto;">
           <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
             data-keydown-action="add-habit-enter"/>
@@ -7759,10 +7706,10 @@
           if (!habits.length) {
             return `<div class="card section">
       <div class="empty-state-box" style="padding:48px 16px;">
-        <div class="empty-state-icon">${svgIcon('history')}</div>
-        <div class="empty-state-title">No past check-ins yet</div>
-        <div class="empty-state-desc">Completed habits and timestamps will appear here.</div>
-        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">Add habits</button>
+        <div class="empty-state-icon">📜</div>
+        <div class="empty-state-title">No Activity History</div>
+        <div class="empty-state-desc">Every time you complete a habit, a permanent completion log with timestamps will appear here.</div>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Add Habits</button>
       </div>
     </div>`;
           }
