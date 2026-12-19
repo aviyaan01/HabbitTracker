@@ -587,7 +587,7 @@ describe('Auth Session Hardening, Timeouts & API_BASE Security', () => {
     assert.ok(navMatch, 'NAV_TABS config must exist in js/app.js');
     const resolveSrc = extractFunctionSource(appSource, 'function resolveInitialTab(');
 
-    const ctx = { URLSearchParams };
+    const ctx = { URLSearchParams, svgIcon: (n) => `<svg>${n}</svg>` };
     vm.runInNewContext(`const NAV_TABS = [${navMatch[1]}];
 ${resolveSrc}
 this.NAV_TABS = NAV_TABS; this.resolveInitialTab = resolveInitialTab;`, ctx);

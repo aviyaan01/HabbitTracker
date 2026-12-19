@@ -5,28 +5,27 @@
   <script src="js/auth-guard.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#120E0C">
+  <meta name="theme-color" content="#F3F4EE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14181F" media="(prefers-color-scheme: dark)">
   <meta name="description"
-    content="HabbitTracker — Track your daily habits with streaks, reminders, AI coaching, and premium analytics.">
+    content="HabbitTracker — Track your daily habits with streaks, reminders, AI coaching, and partner check-ins.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="HabbitTracker">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-    rel="stylesheet">
+  <link rel="preload" href="fonts/HindSiliguri-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/HindSiliguri-600.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Google Identity Services is used only for Drive app-data backup authorization. -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Firebase App, Auth & Cloud Firestore SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
-  <title>HabbitTracker — Your AI Habit Coach</title>
+  <title>HabbitTracker — Daily Habit Notebook</title>
+  <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
 
