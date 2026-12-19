@@ -3,7 +3,7 @@
 // Network-First with cache fallback
 // =============================================
 
-const CACHE_NAME = 'habbittracker-v21';
+const CACHE_NAME = 'habbittracker-v23';
 const ASSETS = [
   './',
   './index.html',
