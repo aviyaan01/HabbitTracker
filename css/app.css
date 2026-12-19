@@ -7174,6 +7174,20 @@ a:focus-visible {
   border: 1px solid var(--rule-line) !important;
   box-shadow: none !important;
 }
+.stat-card {
+  background: var(--paper) !important;
+  border: 1px solid var(--rule-line) !important;
+  box-shadow: none !important;
+}
+.add-row input, input, textarea, select {
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+  border: 1.5px solid var(--control-edge) !important;
+}
+input::placeholder, textarea::placeholder {
+  color: var(--ink-muted) !important;
+  opacity: 1 !important;
+}
 
 /* Primary Buttons: Ballpoint Blue */
 .btn-primary, .add-btn, .notif-banner-btn, .msg-send-btn {

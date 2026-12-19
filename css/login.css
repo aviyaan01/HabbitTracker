@@ -504,5 +504,6 @@ button[type="submit"], .btn-primary {
   border: 1px solid var(--pen-blue) !important;
   box-shadow: none !important;
 }
-.text-ink-primary { color: var(--ink) !important; }
-.text-ink-secondary, .text-muted { color: var(--ink-muted) !important; }
+.text-ink-primary, label { color: var(--ink) !important; }
+.text-ink-secondary, .text-muted, .text-ink-muted { color: var(--ink-muted) !important; }
+input::placeholder { color: var(--ink-muted) !important; opacity: 1 !important; }
