@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
-    <style name="Theme.HabitTracker" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.HabitTracker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/khata_paper</item>
+        <item name="android:statusBarColor">@color/khata_paper_elev</item>
+        <item name="android:navigationBarColor">@color/khata_paper_elev</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorPrimary">@color/khata_pen_blue</item>
+    </style>
 </resources>

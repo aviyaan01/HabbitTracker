@@ -339,9 +339,7 @@ img {
     }
 
 .glass-panel {
-      background-color: rgba(26, 20, 17, 0.72);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      background-color: rgba(26, 20, 17, 0.72);-webkit-backdrop-filter: blur(20px);
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
     .glass-input {
@@ -476,3 +474,35 @@ a:focus-visible {
   justify-content: center;
 }
 
+
+
+/* Khata & Night Login Overrides (tokens from css/tokens.css) */
+body, .bg-paper {
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+  font-family: var(--font-sans) !important;
+}
+.ambient-fixed-backdrop { display: none !important; }
+.glass-panel {
+  background: var(--paper-elev) !important;
+  border: 1px solid var(--rule-line) !important;
+  box-shadow: none !important;
+}
+.login-glass-input, input, select, textarea {
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+  border: 1.5px solid var(--control-edge) !important;
+  border-radius: var(--radius-ctrl) !important;
+}
+input:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2.5px solid var(--focus-ring) !important;
+  outline-offset: 2px !important;
+}
+button[type="submit"], .btn-primary {
+  background: var(--pen-blue) !important;
+  color: var(--on-pen-blue) !important;
+  border: 1px solid var(--pen-blue) !important;
+  box-shadow: none !important;
+}
+.text-ink-primary { color: var(--ink) !important; }
+.text-ink-secondary, .text-muted { color: var(--ink-muted) !important; }

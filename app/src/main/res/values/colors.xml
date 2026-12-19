@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="khata_paper">#F3F4EE</color>
+    <color name="khata_paper_elev">#FAFAF6</color>
+    <color name="khata_pen_blue">#1D4B8F</color>
+    <color name="khata_ink">#14233C</color>
+    <color name="night_paper">#14181F</color>
+    <color name="night_paper_elev">#1C222C</color>
+    <color name="night_pen_blue">#6CA0E8</color>
+</resources>
