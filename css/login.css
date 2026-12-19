@@ -37,7 +37,6 @@ button, input, optgroup, select, textarea {
 
 button, [type="button"], [type="submit"] {
   -webkit-appearance: button;
-  appearance: button;
   background-color: transparent;
   background-image: none;
   cursor: pointer;
@@ -209,9 +208,12 @@ img {
 .text-ember { color: var(--pen-blue); }
 .text-tide { color: var(--ink-muted); }
 .text-emerald-400 { color: var(--success); }
-.text-red-400 { color: var(--danger); }
+.text-red-400 { color: var(--ink-muted); }
+.text-\[\var(--ink-muted)\] { color: var(--ink-muted); }
 
-.bg-paper { background-color: var(--paper); }
+.bg-paper { background-color: var(--ink); }
+.bg-\[\var(--ink-muted)\] { background-color: var(--ink-muted); }
+.bg-\[\var(--ink)\]\/65 { background-color: rgba(18, 14, 12, 0.65); }
 .bg-black\/80 { background-color: rgba(0, 0, 0, 0.8); }
 .bg-white\/\[0\.04\] { background-color: rgba(255, 255, 255, 0.04); }
 .bg-white\/10 { background-color: rgba(255, 255, 255, 0.1); }
@@ -231,6 +233,8 @@ img {
 .to-ember-light { --tw-gradient-to: var(--pen-blue); }
 .to-ember\/20 { --tw-gradient-to: rgba(255, 90, 54, 0.2); }
 .to-tide { --tw-gradient-to: var(--ink-muted); }
+.to-\[\var(--pen-blue)\] { --tw-gradient-to: var(--pen-blue); }
+.to-\[\var(--ink-muted)\] { --tw-gradient-to: var(--ink-muted); }
 
 /* Borders & Radii */
 .border { border-width: 1px; }
@@ -259,6 +263,7 @@ img {
 .shadow-\[0_0_15px_rgba\(255\,90\,54\,0\.4\)\] { box-shadow: 0 0 15px rgba(255, 90, 54, 0.4); }
 .shadow-\[0_0_20px_rgba\(255\,90\,54\,0\.45\)\] { box-shadow: 0 0 20px rgba(255, 90, 54, 0.45); }
 .drop-shadow-sm { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.05)); }
+.backdrop-blur-sm {   }
 .opacity-40 { opacity: 0.4; }
 .opacity-70 { opacity: 0.7; }
 .mix-blend-luminosity { mix-blend-mode: luminosity; }
@@ -499,6 +504,5 @@ button[type="submit"], .btn-primary {
   border: 1px solid var(--pen-blue) !important;
   box-shadow: none !important;
 }
-.text-ink-primary, label { color: var(--ink) !important; }
-.text-ink-secondary, .text-muted, .text-ink-muted { color: var(--ink-muted) !important; }
-input::placeholder { color: var(--ink-muted) !important; opacity: 1 !important; }
+.text-ink-primary { color: var(--ink) !important; }
+.text-ink-secondary, .text-muted { color: var(--ink-muted) !important; }

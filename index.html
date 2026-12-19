@@ -5,27 +5,28 @@
   <script src="js/auth-guard.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#F3F4EE" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#14181F" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#120E0C">
   <meta name="description"
-    content="HabbitTracker — Track your daily habits with streaks, reminders, AI coaching, and partner check-ins.">
+    content="HabbitTracker — Track your daily habits with streaks, reminders, AI coaching, and premium analytics.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="HabbitTracker">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="preload" href="fonts/HindSiliguri-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/HindSiliguri-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
   <!-- Google Identity Services is used only for Drive app-data backup authorization. -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Firebase App, Auth & Cloud Firestore SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
-  <title>HabbitTracker — Daily Habit Notebook</title>
-  <link rel="stylesheet" href="css/tokens.css">
+  <title>HabbitTracker — Your AI Habit Coach</title>
   <link rel="stylesheet" href="css/app.css">
 </head>
 
@@ -128,32 +129,34 @@
   <div class="modal-overlay" id="pricing-modal" aria-hidden="true" role="dialog">
     <div class="modal-card">
       <!-- Modal Header (Sticky) -->
-      <div style="padding:18px 20px 14px;border-bottom:1px solid var(--rule-line);background:var(--paper-elev);display:flex;flex-direction:column;gap:12px;">
+      <div style="padding:18px 20px 14px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(20,15,13,0.92);display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div style="display:inline-flex;align-items:center;gap:8px;">
-            <div style="display:inline-flex;align-items:center;gap:6px;background:var(--paper-done);border:1px solid var(--control-edge);padding:4px 10px;border-radius:var(--radius-ctrl);font-size:12px;font-weight:700;color:var(--pen-blue);">
-              <span>Upcoming &amp; Pro Hub</span>
+            <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(255,90,54,0.12);border:1px solid rgba(255,90,54,0.3);padding:3px 10px;border-radius:20px;font-size:10.5px;font-weight:800;color:var(--ember);letter-spacing:0.04em;">
+              <span>🚀 UPCOMING &amp; PRO HUB</span>
             </div>
           </div>
-          <button data-action="hide-pricing-modal" class="icon-btn" aria-label="Close">
-            <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-close"></use></svg>
-          </button>
+          <button data-action="hide-pricing-modal"
+            style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all .15s ease;"
+            aria-label="Close">✕</button>
         </div>
 
         <!-- Segmented Tab Navigation -->
         <div class="upcoming-hub-tabs" id="modal-hub-tabs" role="tablist">
           <div class="upcoming-indicator-glide" id="modal-tab-indicator"></div>
           <button type="button" class="upcoming-hub-tab active" id="modal-tab-btn-roadmap" data-action="switch-upcoming-tab" data-tab="roadmap">
-            <span>Roadmap</span>
+            <span>🚀 Roadmap</span>
           </button>
           <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-challenges" data-action="switch-upcoming-tab" data-tab="challenges">
-            <span>Challenges</span>
+            <span>🏆 Challenges</span>
+            <span class="upcoming-chip-tag" style="background:rgba(250,188,65,0.18);color:var(--gold);border-color:rgba(250,188,65,0.35);">Bootcamps</span>
           </button>
           <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-coach" data-action="switch-upcoming-tab" data-tab="coach">
-            <span>AI Coach</span>
+            <span>🤖 Gemini AI Coach</span>
+            <span class="upcoming-chip-tag">Demo</span>
           </button>
           <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-pro" data-action="switch-upcoming-tab" data-tab="pro">
-            <span>Pro Edition</span>
+            <span>💎 Pro Edition</span>
           </button>
         </div>
       </div>
@@ -175,7 +178,7 @@
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(73,220,201,0.22);border-radius:16px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                  <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+                  <span style="font-size:24px;">🤖</span>
                   <span style="font-size:9.5px;font-weight:800;background:rgba(73,220,201,0.15);color:var(--tide);padding:2px 8px;border-radius:10px;border:1px solid rgba(73,220,201,0.3);">IN DEV</span>
                 </div>
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Gemini 2.5 AI Habit Coach</div>
@@ -190,7 +193,7 @@
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,90,54,0.22);border-radius:16px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                  <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+                  <span style="font-size:24px;">💎</span>
                   <span style="font-size:9.5px;font-weight:800;background:rgba(255,90,54,0.15);color:var(--ember);padding:2px 8px;border-radius:10px;border:1px solid rgba(255,90,54,0.3);">PRO EDITION</span>
                 </div>
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Pro Edition &amp; Streaks</div>
@@ -205,7 +208,7 @@
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                  <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-weekly"></use></svg>
+                  <span style="font-size:24px;">📊</span>
                   <span style="font-size:9.5px;font-weight:800;background:rgba(73,220,201,0.15);color:var(--tide);padding:2px 8px;border-radius:10px;border:1px solid rgba(73,220,201,0.3);">ACTIVE</span>
                 </div>
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">52-Week Activity Heatmaps</div>
@@ -220,7 +223,7 @@
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(250,188,65,0.22);border-radius:16px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                  <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-trophy"></use></svg>
+                  <span style="font-size:24px;">🏆</span>
                   <span style="font-size:9.5px;font-weight:800;background:rgba(250,188,65,0.15);color:var(--gold);padding:2px 8px;border-radius:10px;border:1px solid rgba(250,188,65,0.3);">CHALLENGES</span>
                 </div>
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Cohort Challenges</div>
@@ -235,7 +238,7 @@
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                  <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-cloud"></use></svg>
+                  <span style="font-size:24px;">📱</span>
                   <span style="font-size:9.5px;font-weight:800;background:rgba(255,90,54,0.15);color:var(--ember);padding:2px 8px;border-radius:10px;border:1px solid rgba(255,90,54,0.3);">COMING SOON</span>
                 </div>
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Android Widgets &amp; Nudges</div>
@@ -248,7 +251,7 @@
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                  <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-friends"></use></svg>
+                  <span style="font-size:24px;">👥</span>
                   <span style="font-size:9.5px;font-weight:800;background:rgba(73,220,201,0.15);color:var(--tide);padding:2px 8px;border-radius:10px;border:1px solid rgba(73,220,201,0.3);">PLANNED</span>
                 </div>
                 <div style="font-size:13.5px;font-weight:800;color:var(--ink);margin-bottom:4px;">Social Accountability</div>
@@ -294,7 +297,7 @@
         <div>
           <div
             style="font-size:17px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:var(--ink);display:flex;align-items:center;gap:8px;">
-            <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-edit"></use></svg> Edit Profile
+            <span style="color:var(--ember);">✏️</span> Edit Profile
           </div>
           <div style="font-size:12px;color:var(--muted);margin-top:2px;">Update your personal details and account
             credentials</div>
@@ -501,7 +504,7 @@
   <div class="modal-overlay" id="logout-warning-modal" style="display:none;" aria-hidden="true" role="dialog">
     <div class="modal-card" style="max-width:360px;padding:24px;text-align:center;">
       <div style="width:52px;height:52px;border-radius:18px;background:rgba(255,90,54,0.14);border:1px solid rgba(255,90,54,0.28);display:flex;align-items:center;justify-content:center;font-size:26px;margin:0 auto 14px;">
-        <svg class="ui-icon" aria-hidden="true"><use href="assets/icons.svg#icon-logout"></use></svg>
+        🚪
       </div>
       <div style="font-size:18px;font-weight:800;color:var(--ink);margin-bottom:6px;">Log Out of HabbitTracker?</div>
       <p style="font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 20px;">
@@ -544,7 +547,7 @@
       <div id="alarm-modal-status"
         style="margin-bottom:16px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid var(--line);font-size:12.5px;color:var(--ink);display:flex;align-items:center;justify-content:space-between;">
         <span id="alarm-modal-status-text">No alarm set yet</span>
-        <span id="alarm-modal-status-badge" class="reminder-badge" style="display:none;margin-left:0;">08:00 AM</span>
+        <span id="alarm-modal-status-badge" class="reminder-badge" style="display:none;margin-left:0;">⏰ 08:00 AM</span>
       </div>
 
       <!-- Time Input Box -->
@@ -561,11 +564,11 @@
       <div style="margin-bottom:20px;">
         <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:8px;">Quick Suggestions:</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;">
-          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="07:00">07:00 AM</button>
-          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="09:00">09:00 AM</button>
-          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="13:00">01:00 PM</button>
-          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="18:00">06:00 PM</button>
-          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="21:00">09:00 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="07:00">🌅 07:00 AM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="09:00">☀️ 09:00 AM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="13:00">🍱 01:00 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="18:00">🏃 06:00 PM</button>
+          <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="21:00">🌆 09:00 PM</button>
           <button type="button" class="alarm-chip-btn" data-action="set-alarm-time" data-time="22:30">🌙 10:30 PM</button>
         </div>
       </div>
@@ -574,14 +577,14 @@
       <div style="display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--line);padding-top:16px;">
         <button type="button" id="alarm-modal-clear-btn" class="modal-btn secondary" data-action="clear-alarm"
           style="color:var(--danger);border-color:rgba(230,57,96,0.3);background:rgba(230,57,96,0.06);display:none;">
-          Clear Alarm
+          🗑️ Clear Alarm
         </button>
         <button type="button" class="modal-btn secondary" data-action="close-alarm-modal">
           Cancel
         </button>
         <button type="button" class="modal-btn primary" data-action="save-alarm"
           style="background:var(--ember);box-shadow:var(--glow-ember);font-weight:800;">
-          Save Alarm
+          💾 Save Alarm
         </button>
       </div>
     </div>
@@ -594,7 +597,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
         <div style="display:flex;align-items:center;gap:12px;">
           <div style="width:42px;height:42px;border-radius:14px;background:rgba(73,220,201,0.15);display:flex;align-items:center;justify-content:center;font-size:22px;border:1px solid rgba(73,220,201,0.3);flex-shrink:0;">
-            <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-cloud"></use></svg>
+            ☁️
           </div>
           <div>
             <div style="font-size:16px;font-weight:800;color:var(--ink);" id="gdrive-modal-title">Google Drive Backup Notice</div>
@@ -612,7 +615,7 @@
       <div style="display:flex;flex-direction:column;gap:10px;">
         <button type="button" class="cloud-action-btn primary" data-action="export-and-close-gdrive"
           style="width:100%;justify-content:center;padding:12px 16px;font-weight:800;font-size:13px;background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;border-radius:12px;cursor:pointer;box-shadow:0 4px 14px rgba(255,90,54,0.35);">
-          Download Backup JSON
+          💾 Download Backup JSON (100% Safe Offline)
         </button>
         <button type="button" data-action="close-gdrive-guide"
           style="width:100%;justify-content:center;padding:10px 16px;font-size:12.5px;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:12px;cursor:pointer;">
@@ -627,7 +630,7 @@
     <div class="modal-card" style="max-width:400px;text-align:left;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:8px;">
-          <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-shield"></use></svg>
+          <span style="font-size:22px;">🛡️</span>
           <div style="font-size:16px;font-weight:800;color:var(--ink);">Strict Privacy Model</div>
         </div>
         <button type="button" data-action="close-privacy-info" style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;">✕</button>
@@ -711,11 +714,11 @@
               <button type="button" class="chat-composer-cancel-btn" data-action="cancel-chat-composer-mode" aria-label="Cancel">✕</button>
             </div>
             <button type="button" class="chat-snapshot-share-btn" data-action="share-today-snapshot">
-              <span>Share today's progress</span>
+              <span>🔥 Share Today's Progress Snapshot</span>
             </button>
             <div class="chat-input-row">
               <input type="text" id="direct-chat-input" class="chat-input"
-                placeholder="Write a message..."
+                placeholder="Type an encouraging message to your habit partner..."
                 data-keydown-action="send-direct-message-enter" autocomplete="off" maxlength="500" />
               <button type="button" id="direct-chat-send-btn" class="chat-send-btn" data-action="send-direct-message">
                 <span id="direct-chat-send-label">Send</span>
@@ -744,7 +747,7 @@
           <div class="msg-inner-modal-layer" id="msg-unsend-confirm-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-unsend-title" data-action="close-unsend-confirm-backdrop">
             <div class="modal-card settings-sheet-card msg-inner-card" style="max-width:360px;" data-stop-propagation="true">
               <div class="settings-sheet-header">
-                <h2 id="msg-unsend-title" class="settings-sheet-title">Delete for everyone?</h2>
+                <h2 id="msg-unsend-title" class="settings-sheet-title">🗑️ Delete for everyone?</h2>
                 <button type="button" class="sheet-close-btn" id="msg-unsend-close-btn" data-action="close-unsend-confirm" aria-label="Cancel">✕</button>
               </div>
               <div class="settings-sheet-body">
@@ -761,7 +764,7 @@
           <div class="msg-inner-modal-layer" id="msg-info-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="msg-info-title" data-action="close-msg-info-backdrop">
             <div class="modal-card settings-sheet-card msg-inner-card" style="max-width:360px;" data-stop-propagation="true">
               <div class="settings-sheet-header">
-                <h2 id="msg-info-title" class="settings-sheet-title">Message Info</h2>
+                <h2 id="msg-info-title" class="settings-sheet-title">ℹ️ Message Info</h2>
                 <button type="button" class="sheet-close-btn" id="msg-info-close-btn" data-action="close-msg-info" aria-label="Close message info">✕</button>
               </div>
               <div class="settings-sheet-body" id="msg-info-body"></div>
@@ -774,7 +777,7 @@
       <div class="active-ringing-alarm-banner" id="active-ringing-alarm-banner" role="alert" aria-live="assertive">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div style="display:flex;align-items:center;gap:12px;">
-            <div class="pulsing-ringing-bell"><svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-bell"></use></svg></div>
+            <div class="pulsing-ringing-bell">🔔</div>
             <div>
               <div style="font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:0.1em;color:var(--ember);" id="active-alarm-badge">
                 ALARM RINGING (30s)
@@ -804,7 +807,7 @@
           <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(23,18,16,0.6);">
             <div style="display:flex;align-items:center;gap:10px;">
               <div style="width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--ember),#FF7252);display:flex;align-items:center;justify-content:center;box-shadow:var(--glow-ember);font-size:17px;">
-                <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-bell"></use></svg>
+                🔔
               </div>
               <div>
                 <div style="font-size:16px;font-weight:900;color:var(--ink);letter-spacing:0.02em;">Alarms &amp; Notifications</div>
@@ -820,7 +823,7 @@
             <!-- Notification & Alarms Overview Banner -->
             <div style="background:rgba(255,255,255,0.03);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <div>
-                <div style="font-size:12px;font-weight:800;color:var(--ink);" id="modal-notif-status-title">Today's Active Alarms</div>
+                <div style="font-size:12px;font-weight:800;color:var(--ink);" id="modal-notif-status-title">🔔 Today's Active Alarms</div>
                 <div style="font-size:11px;color:var(--muted);margin-top:2px;" id="modal-notif-status-desc">Loading active schedule...</div>
               </div>
               <button type="button" id="modal-req-notif-btn" data-action="request-modal-notif-perm" style="font-size:11px;font-weight:700;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:var(--ink);cursor:pointer;display:none;white-space:nowrap;">
@@ -865,7 +868,7 @@
                 <div class="ringtone-preset-card" id="preset-card-cyber" data-action="select-ringtone-preset" data-preset="cyber">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
-                    <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-bell"></use></svg>
+                    <span class="preset-icon">⚡</span>
                     <button type="button" data-action="preview-ringtone-preset" data-preset="cyber" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Cyber Pulse</div>
@@ -875,7 +878,7 @@
                 <div class="ringtone-preset-card" id="preset-card-energize" data-action="select-ringtone-preset" data-preset="energize">
                   <div class="check-badge">✓</div>
                   <div style="display:flex;align-items:center;justify-content:space-between;">
-                    <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-sparkles"></use></svg>
+                    <span class="preset-icon">🚀</span>
                     <button type="button" data-action="preview-ringtone-preset" data-preset="energize" style="background:rgba(255,255,255,0.08);border:none;border-radius:50%;width:26px;height:26px;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px;" title="Listen">▶</button>
                   </div>
                   <div class="preset-name">Energize</div>
@@ -971,7 +974,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
                 <button type="button" data-action="test-vibration" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:var(--ink);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;" title="Test device vibration">
-                  Test Vibration
+                  ⚡ Test Vibe
                 </button>
                 <label class="vibe-switch">
                   <input type="checkbox" id="alarm-vibration-toggle" checked data-change-action="vibration-toggle">
@@ -993,7 +996,7 @@
                 Cancel
               </button>
               <button type="button" data-action="save-ringtone-settings" style="background:linear-gradient(135deg,var(--ember),#FF7252);color:#fff;border:none;padding:10px 20px;border-radius:12px;font-weight:800;font-size:13px;cursor:pointer;box-shadow:var(--glow-ember);transition:transform .15s ease;" data-press-scale="0.96" >
-                Save Settings
+                💾 Save Settings
               </button>
             </div>
           </div>
@@ -1006,7 +1009,7 @@
         <div class="modal-card settings-sheet-card" data-stop-propagation="true">
           <div class="settings-sheet-header">
             <div>
-              <h2 id="settings-modal-title" class="settings-sheet-title">Settings</h2>
+              <h2 id="settings-modal-title" class="settings-sheet-title">⚙️ Settings</h2>
               <p class="settings-sheet-subtitle">Themes, alarms, backup &amp; account controls</p>
             </div>
             <button type="button" class="sheet-close-btn" id="settings-modal-close-btn" data-action="close-settings-modal" aria-label="Close settings">✕</button>
@@ -1020,7 +1023,7 @@
         <div class="modal-card settings-sheet-card" data-stop-propagation="true">
           <div class="settings-sheet-header">
             <div>
-              <h2 id="messages-hub-title" class="settings-sheet-title">Messages</h2>
+              <h2 id="messages-hub-title" class="settings-sheet-title">💬 Messages</h2>
               <p class="settings-sheet-subtitle">Direct chats with your habit partners</p>
             </div>
             <button type="button" class="sheet-close-btn" id="messages-hub-close-btn" data-action="close-messages-hub" aria-label="Close messages">✕</button>
@@ -1045,7 +1048,7 @@
         <div class="modal-card settings-sheet-card" data-stop-propagation="true">
           <div class="settings-sheet-header">
             <div>
-              <h2 id="help-modal-title" class="settings-sheet-title">Help &amp; Quick Guide</h2>
+              <h2 id="help-modal-title" class="settings-sheet-title">❓ Help &amp; Quick Guide</h2>
               <p class="settings-sheet-subtitle">Navigation, reminders, backups &amp; shortcuts</p>
             </div>
             <button type="button" class="sheet-close-btn" id="help-modal-close-btn" data-action="close-help-modal" aria-label="Close help">✕</button>
@@ -1056,11 +1059,11 @@
               <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Use the main tabs for Daily, Weekly, Monthly, and Friends. Tap the ☰ menu for Profile, Leaderboard, History, Alarms &amp; Notifications, and the Upcoming Hub.</p>
             </section>
             <section class="settings-section">
-              <h3 class="settings-section-title">Keeping Data Safe</h3>
-              <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Open Settings anytime to switch among 6 themes, trigger Cloud Backup/Restore, or export/import a local JSON snapshot.</p>
+              <h3 class="settings-section-title">🛡️ Keeping Data Safe</h3>
+              <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Open ⚙️ Settings anytime to switch among 6 themes, trigger Cloud Backup/Restore, or export/import a local JSON snapshot.</p>
             </section>
             <section class="settings-section">
-              <h3 class="settings-section-title">Keyboard &amp; Back Button</h3>
+              <h3 class="settings-section-title">⌨️ Keyboard &amp; Back Button</h3>
               <p style="margin:0;font-size:13px;line-height:1.6;color:var(--muted);">Press Escape (or Android Back) to close the drawer, Settings, or Messages sheet first. Pressing Back from another tab returns to Daily before exiting.</p>
             </section>
           </div>

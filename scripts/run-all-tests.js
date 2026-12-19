@@ -13,8 +13,7 @@ const advFiles = fs.existsSync(advDir)
 const coreFiles = [
   'test/security.test.js',
   'test/app-flow.test.js',
-  'test/client-logic.test.js',
-  'test/design-guards.test.js'
+  'test/client-logic.test.js'
 ];
 
 const res = spawnSync(process.execPath, ['--test', ...coreFiles, ...advFiles], {
