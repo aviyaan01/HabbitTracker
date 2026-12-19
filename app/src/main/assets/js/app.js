@@ -370,7 +370,28 @@
         let authMode = 'login';
         let accountAuthMode = 'login';
         let currentPlan = localStorage.getItem(STORAGE_PRO_KEY) || 'free';
-        let currentTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'default';
+        function migrateThemeId(raw) {
+          try {
+            if (typeof raw !== 'string') return 'khata';
+            const val = raw.trim().toLowerCase();
+            if (val === 'khata' || val === 'night' || val === 'auto') return val;
+            if (val === 'daylight') return 'khata';
+            if (val === 'default' || val === 'ember' || val === 'sunset' || val === 'sakura' || val === 'ocean' || val === 'matrix') return 'night';
+            return 'khata';
+          } catch (_) {
+            return 'khata';
+          }
+        }
+        let currentTheme = 'khata';
+        try {
+          const savedThemeRaw = localStorage.getItem(STORAGE_THEME_KEY);
+          currentTheme = migrateThemeId(savedThemeRaw);
+          if (savedThemeRaw && savedThemeRaw !== currentTheme) {
+            localStorage.setItem(STORAGE_THEME_KEY, currentTheme);
+          }
+        } catch (_) {
+          currentTheme = 'khata';
+        }
         let activeChallenges = JSON.parse(localStorage.getItem(STORAGE_ACTIVE_CHALL_KEY) || '[]');
         let referralCode = localStorage.getItem(STORAGE_REFERRAL_KEY) || generateReferralCode();
         const NAV_TABS = [
@@ -406,19 +427,23 @@
         const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
         const VISUAL_THEMES = [
-          { id: 'default', name: 'Ember & Tide', icon: '🔥', bg: '#171210', accent: '#ff5a36', desc: 'Roasted Charcoal & Ember Glow' },
-          { id: 'daylight', name: 'Daylight', icon: '☀️', bg: '#f8fafc', accent: '#0284c7', desc: 'Soft Porcelain & Sky Blue Glow' },
-          { id: 'sakura', name: 'Sakura', icon: '🌸', bg: '#1a0a1a', accent: '#f472b6', desc: 'Nocturnal Pink & Violet' },
-          { id: 'ocean', name: 'Ocean', icon: '🌊', bg: '#030d1a', accent: '#38bdf8', desc: 'Abyss Navy & Celestial Blue' },
-          { id: 'sunset', name: 'Sunset', icon: '🌅', bg: '#1c0a00', accent: '#fb923c', desc: 'Warm Amber & Horizon' },
-          { id: 'matrix', name: 'Matrix', icon: '💻', bg: '#000d00', accent: '#22c55e', desc: 'Terminal Cyber & Emerald' }
+          { id: 'khata', name: 'Khata', iconName: 'sun', bg: '#F3F4EE', accent: '#1D4B8F', desc: 'Ruled paper & ballpoint ink' },
+          { id: 'night', name: 'Night', iconName: 'moon', bg: '#14181F', accent: '#6CA0E8', desc: 'Calm study desk dark mode' },
+          { id: 'auto', name: 'Automatic', iconName: 'auto', bg: '#F3F4EE', accent: '#1D4B8F', desc: 'Follows system appearance' }
         ];
 
         // Restore saved theme on startup
-        if (currentTheme && currentTheme !== 'default') {
-          document.documentElement.setAttribute('data-theme', currentTheme);
-        } else {
-          document.documentElement.removeAttribute('data-theme');
+        document.documentElement.setAttribute('data-theme', currentTheme);
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+          const colorSchemeMq = window.matchMedia('(prefers-color-scheme: dark)');
+          const handleSystemThemeChange = () => {
+            if (currentTheme === 'auto') {
+              document.documentElement.setAttribute('data-theme', 'auto');
+            }
+          };
+          if (typeof colorSchemeMq.addEventListener === 'function') {
+            colorSchemeMq.addEventListener('change', handleSystemThemeChange);
+          }
         }
 
         // Referral code generator
@@ -1449,16 +1474,18 @@
         }
 
         function setTheme(themeId) {
-          currentTheme = themeId;
-          localStorage.setItem(STORAGE_THEME_KEY, themeId);
-          if (themeId === 'default') document.documentElement.removeAttribute('data-theme');
-          else document.documentElement.setAttribute('data-theme', themeId);
+          const nextId = migrateThemeId(themeId);
+          currentTheme = nextId;
+          try {
+            localStorage.setItem(STORAGE_THEME_KEY, nextId);
+          } catch (_) {}
+          document.documentElement.setAttribute('data-theme', nextId);
           isThemeMenuOpen = false;
           render();
-          const activeObj = VISUAL_THEMES.find(t => t.id === themeId);
+          const activeObj = VISUAL_THEMES.find(t => t.id === nextId);
           const sm = document.getElementById('settings-modal');
           if (sm && sm.classList.contains('open')) renderSettingsModalContent();
-          showToast(`${activeObj ? activeObj.icon : '🎨'} Theme applied: ${activeObj ? activeObj.name : themeId}`, 1500);
+          showToast(`Theme applied: ${activeObj ? activeObj.name : nextId}`, 1500);
         }
 
         let lastSettingsOpener = null;
@@ -1506,15 +1533,15 @@
           const themesHtml = VISUAL_THEMES.map(t => {
             const isActive = currentTheme === t.id;
             return `<button type="button" class="settings-theme-pill ${isActive ? 'active' : ''}" data-action="set-theme" data-theme-id="${t.id}" aria-pressed="${isActive}">
-              <span>${t.icon}</span>
+              <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-${t.iconName}"></use></svg>
               <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.name)}</span>
-              ${isActive ? '<span style="font-size:11px;font-weight:800;color:var(--ember);">✓</span>' : ''}
+              ${isActive ? '<svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-pen-tick"></use></svg>' : ''}
             </button>`;
           }).join("");
 
           body.innerHTML = `
             <section class="settings-section" aria-label="Appearance">
-              <h3 class="settings-section-title">🎨 Appearance (6 Themes)</h3>
+              <h3 class="settings-section-title">Appearance</h3>
               <div class="settings-theme-grid">${themesHtml}</div>
             </section>
             <section class="settings-section" aria-label="Backup and Data">
@@ -3536,22 +3563,22 @@
           const themeSwitcherHtml = `
       <div class="topbar-theme-wrap ${isThemeMenuOpen ? 'open' : ''}" id="topbar-theme-wrap">
         <button class="topbar-theme-btn" data-action="toggle-theme-menu" title="Theme: ${esc(activeThemeObj.name)} (Click to switch)" aria-label="Visual Theme Switcher" aria-haspopup="true">
-          <span class="topbar-theme-icon">${activeThemeObj.icon}</span>
-          <span class="topbar-theme-dot" style="background:${activeThemeObj.accent};box-shadow:0 0 8px ${activeThemeObj.accent};"></span>
+          <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-${activeThemeObj.iconName}"></use></svg>
+          <span class="topbar-theme-dot" style="background:${activeThemeObj.accent};"></span>
           <span class="topbar-theme-name">${esc(activeThemeObj.name)}</span>
           <svg class="topbar-theme-arrow" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="topbar-theme-menu" id="topbar-theme-menu" style="display:${isThemeMenuOpen ? 'flex' : 'none'};" >
           <div class="theme-menu-header">
-            <span class="theme-menu-title">🎨 Visual Theme</span>
-            <button class="theme-menu-cycle-btn" data-action="cycle-next-theme" title="Cycle to next palette">↻ Next</button>
+            <span class="theme-menu-title">Appearance</span>
+            <button class="theme-menu-cycle-btn" data-action="cycle-next-theme" title="Cycle to next palette">Next</button>
           </div>
           ${VISUAL_THEMES.map(t => {
             const isActive = currentTheme === t.id;
             return `
               <button class="theme-menu-item ${isActive ? 'active' : ''}" data-action="set-theme" data-theme-id="${t.id}" style="--item-accent:${t.accent};">
-                <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : (t.id === 'daylight' ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.12)')};">
-                  ${t.icon}
+                <div class="theme-menu-swatch" style="background:${t.bg};border-color:${isActive ? t.accent : 'var(--control-edge)'};">
+                  <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-${t.iconName}"></use></svg>
                 </div>
                 <div class="theme-menu-text">
                   <div class="theme-menu-name">

@@ -975,4 +975,26 @@ this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsMo
     assert.strictEqual(badgeNode, null, 'topbar unread badge must be removed when unread count drops to 0');
     assert.strictEqual(friendBadgeNode, null, 'friend card unread badge must be removed when read');
   });
+
+  test('migrateThemeId maps legacy 6 themes safely to khata/night/auto and never throws', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const vm = require('vm');
+    const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+    const m = appSrc.match(/function migrateThemeId\(raw\)\s*\{[\s\S]*?\n        \}/);
+    assert.ok(m, 'migrateThemeId function must exist in js/app.js');
+    const ctx = {};
+    vm.runInNewContext(`${m[0]}\nthis.migrateThemeId = migrateThemeId;`, ctx);
+
+    assert.strictEqual(ctx.migrateThemeId('khata'), 'khata');
+    assert.strictEqual(ctx.migrateThemeId('night'), 'night');
+    assert.strictEqual(ctx.migrateThemeId('auto'), 'auto');
+    assert.strictEqual(ctx.migrateThemeId('daylight'), 'khata');
+    for (const legacyDark of ['default', 'ember', 'sunset', 'sakura', 'ocean', 'matrix']) {
+      assert.strictEqual(ctx.migrateThemeId(legacyDark), 'night', `${legacyDark} must migrate to night`);
+    }
+    for (const corrupt of [null, undefined, '', '   ', 'unknown_theme', 123, {}, []]) {
+      assert.strictEqual(ctx.migrateThemeId(corrupt), 'khata', 'corrupt/unknown values must default safely to khata');
+    }
+  });
 });
