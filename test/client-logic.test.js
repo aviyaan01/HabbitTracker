@@ -726,6 +726,7 @@ this.openSettingsModal=openSettingsModal;this.closeSettingsModal=closeSettingsMo
       isDone: () => false,
       taskList: () => [],
       esc: s => String(s ?? ""),
+      svgIcon: n => `<svg>${n}</svg>`,
       renderAvatarHtml: () => "A",
       syncBodyScrollLock: () => {},
       lastDrawerOpener: null,

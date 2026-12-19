@@ -128,34 +128,32 @@
   <div class="modal-overlay" id="pricing-modal" aria-hidden="true" role="dialog">
     <div class="modal-card">
       <!-- Modal Header (Sticky) -->
-      <div style="padding:18px 20px 14px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(20,15,13,0.92);display:flex;flex-direction:column;gap:12px;">
+      <div style="padding:18px 20px 14px;border-bottom:1px solid var(--rule-line);background:var(--paper-elev);display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div style="display:inline-flex;align-items:center;gap:8px;">
-            <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(255,90,54,0.12);border:1px solid rgba(255,90,54,0.3);padding:3px 10px;border-radius:20px;font-size:10.5px;font-weight:800;color:var(--ember);letter-spacing:0.04em;">
-              <span>🚀 UPCOMING &amp; PRO HUB</span>
+            <div style="display:inline-flex;align-items:center;gap:6px;background:var(--paper-done);border:1px solid var(--control-edge);padding:4px 10px;border-radius:var(--radius-ctrl);font-size:12px;font-weight:700;color:var(--pen-blue);">
+              <span>Upcoming &amp; Pro Hub</span>
             </div>
           </div>
-          <button data-action="hide-pricing-modal"
-            style="background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:20px;line-height:1;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:all .15s ease;"
-            aria-label="Close">✕</button>
+          <button data-action="hide-pricing-modal" class="icon-btn" aria-label="Close">
+            <svg class="ui-icon ui-icon-sm" aria-hidden="true"><use href="assets/icons.svg#icon-close"></use></svg>
+          </button>
         </div>
 
         <!-- Segmented Tab Navigation -->
         <div class="upcoming-hub-tabs" id="modal-hub-tabs" role="tablist">
           <div class="upcoming-indicator-glide" id="modal-tab-indicator"></div>
           <button type="button" class="upcoming-hub-tab active" id="modal-tab-btn-roadmap" data-action="switch-upcoming-tab" data-tab="roadmap">
-            <span>🚀 Roadmap</span>
+            <span>Roadmap</span>
           </button>
           <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-challenges" data-action="switch-upcoming-tab" data-tab="challenges">
-            <span>🏆 Challenges</span>
-            <span class="upcoming-chip-tag" style="background:rgba(250,188,65,0.18);color:var(--gold);border-color:rgba(250,188,65,0.35);">Bootcamps</span>
+            <span>Challenges</span>
           </button>
           <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-coach" data-action="switch-upcoming-tab" data-tab="coach">
-            <span>🤖 Gemini AI Coach</span>
-            <span class="upcoming-chip-tag">Demo</span>
+            <span>AI Coach</span>
           </button>
           <button type="button" class="upcoming-hub-tab" id="modal-tab-btn-pro" data-action="switch-upcoming-tab" data-tab="pro">
-            <span>💎 Pro Edition</span>
+            <span>Pro Edition</span>
           </button>
         </div>
       </div>
@@ -713,11 +711,11 @@
               <button type="button" class="chat-composer-cancel-btn" data-action="cancel-chat-composer-mode" aria-label="Cancel">✕</button>
             </div>
             <button type="button" class="chat-snapshot-share-btn" data-action="share-today-snapshot">
-              <span>🔥 Share Today's Progress Snapshot</span>
+              <span>Share today's progress</span>
             </button>
             <div class="chat-input-row">
               <input type="text" id="direct-chat-input" class="chat-input"
-                placeholder="Type an encouraging message to your habit partner..."
+                placeholder="Write a message..."
                 data-keydown-action="send-direct-message-enter" autocomplete="off" maxlength="500" />
               <button type="button" id="direct-chat-send-btn" class="chat-send-btn" data-action="send-direct-message">
                 <span id="direct-chat-send-label">Send</span>

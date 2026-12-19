@@ -1572,51 +1572,51 @@
               <div class="settings-theme-grid">${themesHtml}</div>
             </section>
             <section class="settings-section" aria-label="Backup and Data">
-              <h3 class="settings-section-title">🛡️ Backup &amp; Data (${syncText})</h3>
+              <h3 class="settings-section-title">${svgIcon('cloud', 'ui-icon-sm')} Backup &amp; Data (${syncText})</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="backup-cloud">
-                  <span>☁️ Backup to Cloud Account</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('cloud', 'ui-icon-sm')}<span>Backup to cloud account</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn" data-action="restore-cloud">
-                  <span>📥 Restore from Cloud Account</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('download', 'ui-icon-sm')}<span>Restore from cloud account</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn" data-action="export-backup">
-                  <span>💾 Export Backup JSON</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('download', 'ui-icon-sm')}<span>Export backup JSON</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn" data-action="import-backup">
-                  <span>📂 Import Backup JSON</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('upload', 'ui-icon-sm')}<span>Import backup JSON</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn danger" data-action="clear-all-data">
-                  <span>🧹 Clear All Local Habit Data</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('trash', 'ui-icon-sm')}<span>Clear all local habit data</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
               </div>
             </section>
             <section class="settings-section" aria-label="Account and Privacy">
-              <h3 class="settings-section-title">🔐 Account &amp; Privacy</h3>
+              <h3 class="settings-section-title">${svgIcon('lock', 'ui-icon-sm')} Account &amp; Privacy</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="open-edit-profile-from-settings">
-                  <span>✏️ Edit Profile</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('edit', 'ui-icon-sm')}<span>Edit profile</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn" data-action="open-change-password-from-settings">
-                  <span>🔑 Change Password</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('lock', 'ui-icon-sm')}<span>Change password</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn" data-action="open-privacy-info">
-                  <span>🔒 Privacy &amp; Data Protection Info</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('shield', 'ui-icon-sm')}<span>Privacy &amp; data protection</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn" data-action="handle-logout">
-                  <span>🚪 Log Out (${esc(currentUser || "Guest")})</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('logout', 'ui-icon-sm')}<span>Log out (${esc(currentUser || "Guest")})</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
                 <button type="button" class="settings-row-btn danger" data-action="handle-delete-account">
-                  <span>🗑️ Delete Account &amp; All Data</span><span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('trash', 'ui-icon-sm')}<span>Delete account &amp; all data</span></span>${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
               </div>
             </section>
             <section class="settings-section" aria-label="Alarms and Notifications">
-              <h3 class="settings-section-title">🔔 Alarms &amp; Notifications</h3>
+              <h3 class="settings-section-title">${svgIcon('bell', 'ui-icon-sm')} Alarms &amp; Notifications</h3>
               <div class="settings-action-stack">
                 <button type="button" class="settings-row-btn" data-action="open-ringtone-from-settings">
-                  <span>🔔 Alarms &amp; Notifications (Ringtone, 30s Trimmer &amp; Vibration)</span>
-                  <span aria-hidden="true">›</span>
+                  <span class="settings-row-label">${svgIcon('bell', 'ui-icon-sm')}<span>Alarms &amp; notifications (ringtone &amp; vibration)</span></span>
+                  ${svgIcon('chevron-right', 'ui-icon-sm')}
                 </button>
               </div>
             </section>
@@ -1779,48 +1779,48 @@
             </button>
             <nav class="nav-drawer-group" aria-label="Primary drawer links">
               <button type="button" class="nav-drawer-item ${activeTab === 'account' ? 'active' : ''}" data-action="drawer-nav" data-tab="account">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">👤</span><span>Profile</span></span>
-                <span aria-hidden="true">›</span>
+                <span class="nav-drawer-item-left">${svgIcon('user', 'ui-icon-sm')}<span>Profile</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
               <button type="button" class="nav-drawer-item ${activeTab === 'friends' ? 'active' : ''}" data-action="drawer-nav" data-tab="friends">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">👥</span><span>Friends &amp; Requests</span></span>
-                ${pendingReqCount > 0 ? `<span class="nav-drawer-badge">${pendingReqCount}</span>` : '<span aria-hidden="true">›</span>'}
+                <span class="nav-drawer-item-left">${svgIcon('friends', 'ui-icon-sm')}<span>Friends &amp; Requests</span></span>
+                ${pendingReqCount > 0 ? `<span class="nav-drawer-badge">${pendingReqCount}</span>` : svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
               <button type="button" class="nav-drawer-item" data-action="drawer-nav" data-tab="leaderboard">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">🏆</span><span>Leaderboard</span></span>
-                <span aria-hidden="true">›</span>
+                <span class="nav-drawer-item-left">${svgIcon('trophy', 'ui-icon-sm')}<span>Leaderboard</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
               <button type="button" class="nav-drawer-item ${activeTab === 'history' ? 'active' : ''}" data-action="drawer-nav" data-tab="history">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">📜</span><span>History</span></span>
-                <span aria-hidden="true">›</span>
+                <span class="nav-drawer-item-left">${svgIcon('history', 'ui-icon-sm')}<span>History</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
             </nav>
             <div class="nav-drawer-divider" role="separator"></div>
             <div class="nav-drawer-group">
               <button type="button" class="nav-drawer-item" data-action="drawer-open-alarms">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">🔔</span><span>Alarms &amp; Notifications</span></span>
-                ${activeAlarmsCount > 0 ? `<span class="nav-drawer-badge">${activeAlarmsCount}</span>` : '<span aria-hidden="true">›</span>'}
+                <span class="nav-drawer-item-left">${svgIcon('bell', 'ui-icon-sm')}<span>Alarms &amp; Notifications</span></span>
+                ${activeAlarmsCount > 0 ? `<span class="nav-drawer-badge">${activeAlarmsCount}</span>` : svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
               <button type="button" class="nav-drawer-item" data-action="drawer-open-upcoming">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">🚀</span><span>Challenges, AI Coach &amp; Upgrade</span></span>
-                <span aria-hidden="true">›</span>
+                <span class="nav-drawer-item-left">${svgIcon('sparkles', 'ui-icon-sm')}<span>Challenges, AI Coach &amp; Upgrade</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
             </div>
             <div class="nav-drawer-divider" role="separator"></div>
             <div class="nav-drawer-group">
               <button type="button" class="nav-drawer-item" data-action="drawer-open-help">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">❓</span><span>Help</span></span>
-                <span aria-hidden="true">›</span>
+                <span class="nav-drawer-item-left">${svgIcon('help', 'ui-icon-sm')}<span>Help</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
               <a class="nav-drawer-item" href="privacy-policy.html" target="_blank" rel="noopener noreferrer">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">🛡️</span><span>Privacy Policy</span></span>
-                <span aria-hidden="true">↗</span>
+                <span class="nav-drawer-item-left">${svgIcon('shield', 'ui-icon-sm')}<span>Privacy Policy</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </a>
             </div>
             <div class="nav-drawer-footer">
               <button type="button" class="nav-drawer-item logout" data-action="drawer-logout">
-                <span class="nav-drawer-item-left"><span aria-hidden="true">🚪</span><span>Log out</span></span>
-                <span aria-hidden="true">›</span>
+                <span class="nav-drawer-item-left">${svgIcon('logout', 'ui-icon-sm')}<span>Log out</span></span>
+                ${svgIcon('chevron-right', 'ui-icon-sm')}
               </button>
             </div>
           `;
@@ -7498,10 +7498,10 @@
             return `<div class="card section">
       <h2 class="stitle">Overall Progress</h2>
       <div class="empty-state-box" style="margin:0;">
-        <div class="empty-state-icon">📈</div>
-        <div class="empty-state-title">Weekly Progress Tracking</div>
-        <div class="empty-state-desc">Add habits on the Daily tab to track your 7-day consistency chart and achieve weekly goals.</div>
-        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Add Habits</button>
+        <div class="empty-state-icon">${svgIcon('weekly')}</div>
+        <div class="empty-state-title">This week's check-ins</div>
+        <div class="empty-state-desc">Add habits on the Daily tab to track your 7-day consistency.</div>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">Add habits</button>
       </div>
     </div>`;
           }
@@ -7535,9 +7535,9 @@
             return `<div class="card section">
       <h2 class="stitle">Weekly Habit Grid</h2>
       <div class="empty-state-box" style="margin:0;">
-        <div class="empty-state-icon">📅</div>
-        <div class="empty-state-title">Your 7-Day Matrix is Ready</div>
-        <div class="empty-state-desc">Build your weekly rhythm. Add your first habit below to monitor completion every day of the week.</div>
+        <div class="empty-state-icon">${svgIcon('monthly')}</div>
+        <div class="empty-state-title">Weekly habit grid</div>
+        <div class="empty-state-desc">Add your first habit below to monitor completion each day.</div>
         <div class="add-row" style="max-width:380px;margin:0 auto;">
           <input id="new-habit-input" placeholder="Add new habit..." aria-label="New habit name"
             data-keydown-action="add-habit-enter"/>
@@ -7759,10 +7759,10 @@
           if (!habits.length) {
             return `<div class="card section">
       <div class="empty-state-box" style="padding:48px 16px;">
-        <div class="empty-state-icon">📜</div>
-        <div class="empty-state-title">No Activity History</div>
-        <div class="empty-state-desc">Every time you complete a habit, a permanent completion log with timestamps will appear here.</div>
-        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">⚡ Add Habits</button>
+        <div class="empty-state-icon">${svgIcon('history')}</div>
+        <div class="empty-state-title">No past check-ins yet</div>
+        <div class="empty-state-desc">Completed habits and timestamps will appear here.</div>
+        <button class="empty-state-btn" data-action="set-tab" data-tab="daily">Add habits</button>
       </div>
     </div>`;
           }

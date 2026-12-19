@@ -1800,7 +1800,12 @@ border: 1px solid var(--line-active);
     }
 
     /* === NOTIFICATION BANNER === */
-    .notif-banner {
+    .settings-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.notif-banner {
       background: rgba(31, 194, 176, 0.08);
       border: 1px solid rgba(31, 194, 176, 0.25);
       border-radius: var(--radius-2xl);
@@ -7326,6 +7331,11 @@ a:focus-visible {
 /* Semantic Status Usage */
 .btn-danger, .settings-row-btn.danger, .msg-action-item.danger {
   color: var(--danger) !important;
+}
+.settings-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .notif-banner {
   background: var(--warning-bg) !important;
